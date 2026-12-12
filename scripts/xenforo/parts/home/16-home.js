@@ -612,9 +612,10 @@
         const titleCell = it.querySelector('.structItem-title');
         const titleLink = titleCell && titleCell.querySelector('a[href*="/threads/"]');
         if (!titleLink) return null;
-        const lastA = it.querySelector('a.structItem-latestDate[href], .structItem-cell--latest a[href*="/post-"]');
+        const lastA = latestThreadPostLink(it);
         const href = safeHref((lastA && lastA.getAttribute('href'))
             || (titleLink.getAttribute('href').replace(/\/(unread|latest|page-\d+|post-\d+).*$/, '').replace(/\/$/, '') + '/latest'));
+        const threadHref = titleLink.getAttribute('href');
         const thumbUrl = threadThumbUrl(it);   // só a thumb da THREAD (nunca o avatar do autor)
         const labels = [];
         titleCell.querySelectorAll('.label, .prefix').forEach(s => {
@@ -625,7 +626,16 @@
         const time = it.querySelector('.structItem-latestDate') || it.querySelector('.structItem-cell--latest time');
         const metaUser = lastUser ? lastUser.textContent.trim() : '';
         const metaTime = time ? time.textContent.trim() : '';
-        return { href, thumbUrl, labels, titleText, metaUser, metaTime };
+        return { href, threadHref, thumbUrl, labels, titleText, metaUser, metaTime };
+    }
+
+    function cacheHomeThreadThumbs(items, feedKey) {
+        const source = feedKey === 'latest' ? 'latest' : 'listing';
+        let changed = false;
+        items.forEach(item => {
+            if (thumbCachePut(item.threadHref, item.thumbUrl, source, item.href)) changed = true;
+        });
+        if (changed) repaintThreadThumbs();
     }
 
     // renderiza 1 card vertical refinado a partir dos dados do item
@@ -747,6 +757,7 @@
         });
         if (!append) panel.innerHTML = '';
         if (n) panel.appendChild(frag);
+        cacheHomeThreadThumbs(parsedItems, feed.key);
         return { count: n, items: parsedItems };
     }
 
@@ -809,6 +820,7 @@
                 if (c) frag.appendChild(c);
             });
             panel.appendChild(frag);
+            cacheHomeThreadThumbs(cached.items, feed.key);
             pager.reset(cached.nextUrl || null);
             finish();
 
@@ -822,7 +834,10 @@
                         const data = extractFeedItemData(it);
                         if (data) parsed.push(data);
                     });
-                    if (parsed.length) setCachedFeed(feed.key, parsed, feedNextUrl(doc));
+                    if (parsed.length) {
+                        cacheHomeThreadThumbs(parsed, feed.key);
+                        setCachedFeed(feed.key, parsed, feedNextUrl(doc));
+                    }
                 }).catch(() => {});
             }
             return;

@@ -18,9 +18,9 @@ async function threadIn(t, lang, extra) {
     return page;
 }
 const settingsTexts = page => ({
-    sections: page.$$('#smg-settings-pop .smg-set-sectitle').map(e => e.textContent),
-    labels: page.$$('#smg-settings-pop .smg-set-label').map(e => e.textContent),
-    descs: page.$$('#smg-settings-pop .smg-set-desc').map(e => e.textContent),
+    sections: page.$$('#smg-settings-modal .smg-set-sectitle').map(e => e.textContent),
+    labels: page.$$('#smg-settings-modal .smg-set-label').map(e => e.textContent),
+    descs: page.$$('#smg-settings-modal .smg-set-desc').map(e => e.textContent),
 });
 
 scenario('an English forum gets English UI', async t => {
@@ -28,8 +28,8 @@ scenario('an English forum gets English UI', async t => {
     assert.equal(page.$('#smg-thread-media').getAttribute('aria-label'), 'Media');
     assert.equal(page.text('.smg-inf-sep'), 'Page 2');
     const s = settingsTexts(page);
-    assert.ok(s.sections.includes('Appearance') && s.labels.includes('Redesigned top bar'));
-    assert.ok(s.descs[0].startsWith('Replaces the original header'));
+    assert.ok(s.sections.includes('Navigation') && s.labels.includes('Redesigned top bar'));
+    assert.ok(s.descs.some(text => text.startsWith('Replaces the original header')));
 });
 
 scenario('a Portuguese forum gets Portuguese UI in the same places', async t => {
@@ -37,8 +37,8 @@ scenario('a Portuguese forum gets Portuguese UI in the same places', async t => 
     assert.equal(page.$('#smg-thread-media').getAttribute('aria-label'), 'Mídia');
     assert.equal(page.text('.smg-inf-sep'), 'Página 2');
     const s = settingsTexts(page);
-    assert.ok(s.sections.includes('Aparência') && s.labels.includes('Barra superior redesenhada'));
-    assert.ok(s.descs[0].startsWith('Substitui o cabeçalho original'));
+    assert.ok(s.sections.includes('Navegação') && s.labels.includes('Barra superior redesenhada'));
+    assert.ok(s.descs.some(text => text.startsWith('Substitui o cabeçalho original')));
 });
 
 scenario('settings sections, labels and descriptions have Portuguese versions', async t => {

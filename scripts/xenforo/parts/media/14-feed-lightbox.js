@@ -6,7 +6,7 @@
     // FEATURE: modo mídia — a mídia da thread num overlay com DUAS vistas sobre UMA lista
     //
     // Mapa interno:
-    //   coleta ....... feedEmbedUrl · collectMediaFrom (acha imgs/vídeos/embeds num root)
+    //   coleta ....... collectMediaFrom (acha imgs/vídeos/embeds num root)
     //   lista ........ mediaState + galFetch/galRenderPage (páginas da thread → itens, em ordem de post)
     //   galeria ...... gal* (galPageUrl/Observe/Tile/RenderPage/JumpTo/…) — vista padrão, mosaico por página
     //   overlay ...... mediaRoot (root + dock + Esc) · openMedia/openMediaFeed/closeMedia · setMediaView
@@ -14,30 +14,51 @@
     //                  buildSlide, addItems, mute/filtro
     // =========================================================
 
-    // autoplay + mudo nos players suportados (param na URL; o iframe já tem allow="autoplay")
-    function feedEmbedUrl(url, muted) {
+    // YouTube supports starting a muted embed. For providers whose audio the parent
+    // cannot control, defer the frame itself until an explicit play action.
+    function parseViewerMediaUrl(src) {
         try {
-            const u = new URL(url);
-            const q = new URLSearchParams(u.search);
-            if (/redgifs/i.test(u.hostname)) { q.set('autoplay', '1'); q.set('muted', muted ? '1' : '0'); }
-            else if (/turbo\.cr/i.test(u.hostname)) { q.set('autoplay', '1'); }      // mute: sem param conhecido
-            else if (/imagepond\.net/i.test(u.hostname)) { q.set('autoplay', '1'); } // mute: sem param conhecido
-            else if (/youtube|youtu\.be/i.test(u.hostname)) { q.set('autoplay', '1'); q.set('mute', muted ? '1' : '0'); }
-            else return url;
-            u.search = q.toString();
-            return u.toString();
-        } catch { return url; }
+            const url = new URL(src, location.href);
+            return /^https?:$/.test(url.protocol) ? url : null;
+        } catch { return null; }
     }
 
+    function makeViewerFrame(src, autoplay, mute) {
+        const url = parseViewerMediaUrl(src);
+        if (!url) return null;
+        url.searchParams.set('autoplay', autoplay ? '1' : '0');
+        if (mute) url.searchParams.set('mute', '1');
+        const frame = document.createElement('iframe');
+        frame.src = url.href;
+        frame.title = i18n('Video player');
+        frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+        frame.allowFullscreen = true;
+        return frame;
+    }
 
+    function makeProviderPlay(src, onPlay) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'smg-provider-load';
+        button.textContent = i18n('Play video');
+        button.addEventListener('click', event => {
+            event.stopPropagation();
+            const frame = makeViewerFrame(src, true, false);
+            if (!frame) return;
+            button.replaceWith(frame);
+            onPlay?.();
+            frame.focus({ preventScroll: true });
+        });
+        return button;
+    }
 
     // extrai mídia (imagens + embeds) de um documento/elemento — vale na página viva e em páginas buscadas
     function collectMediaFrom(root) {
         const items = [];
         const local = new Set();
-        const add = (type, url) => { if (url && !local.has(url)) { local.add(url); items.push({ type, url }); } };
+        const add = (type, url, native) => { if (url && !local.has(url)) { local.add(url); items.push({ type, url, native }); } };
 
-        root.querySelectorAll('img.bbImage, video.smg-rg-v, iframe.saint-iframe, iframe[src*="turbo.cr"], iframe[src*="saint"], iframe[src*="imagepond.net"], span[data-s9e-mediaembed] iframe, span[data-s9e-mediaembed-iframe], .generic2wide-iframe-div iframe, .generic2wide-iframe-div[onclick*="redgifs"], .bbCodeBlock--unfurl[data-url], a[href*="turbo.cr/"]:not(.smg-turbo-fallback), a[href*="saint.cr/"]:not(.smg-turbo-fallback), a[href*="saint2.cr/"]:not(.smg-turbo-fallback), a[href*="saint.su/"]:not(.smg-turbo-fallback), a[href*="saint2.su/"]:not(.smg-turbo-fallback)').forEach(el => {
+        root.querySelectorAll('img.bbImage, video.smg-rg-v, iframe.saint-iframe, iframe[src*="turbo.cr"], iframe[src*="saint"], iframe[src*="imagepond.net"], span[data-s9e-mediaembed] iframe, span[data-s9e-mediaembed-iframe], iframe[src*="cyberdrop."], .generic2wide-iframe-div iframe, .generic2wide-iframe-div[onclick*="redgifs"], .bbCodeBlock--unfurl[data-url], a[href*="turbo.cr/"]:not(.smg-turbo-fallback), a[href*="saint.cr/"]:not(.smg-turbo-fallback), a[href*="saint2.cr/"]:not(.smg-turbo-fallback), a[href*="saint.su/"]:not(.smg-turbo-fallback), a[href*="saint2.su/"]:not(.smg-turbo-fallback)').forEach(el => {
             if (el.closest('[hidden]')) return;
             // FORMA CRUA (a galeria re-busca a página do servidor, SEM nosso processamento):
             if (el.matches('span[data-s9e-mediaembed-iframe]')) {   // redgifs = <span data-s9e-mediaembed-iframe='[...,"src","https:\/\/…/ifr/ID"]'> (sem <iframe> nem .generic2wide)
@@ -67,7 +88,13 @@
                 add('image', url);
             } else if (el.tagName === 'VIDEO') {   // nosso player já montado: redgifs pelo id; turbo (Simp nativo) pelo _rgFeed
                 if (el.dataset.rgid) add('embed', 'https://www.redgifs.com/ifr/' + el.dataset.rgid);
-                else if (el._rgFeed) add('embed', el._rgFeed);
+                else if (el._rgFeed) {
+                    const native = el._rgUrl ? {
+                        src: el._rgUrl, referer: el._rgRef, referrerPolicy: el._rgKeepRef,
+                        source: el._rgSource, poster: el.getAttribute('poster'), external: el._rgExt,
+                    } : null;
+                    add('embed', el._rgFeed, native);
+                }
             } else if (el.tagName === 'IFRAME') {
                 let src = absUrl(el.getAttribute('src') || '');
                 if (src) {
@@ -194,15 +221,6 @@
                 if (tile.dataset.loaded) return;
                 tile.dataset.loaded = '1';
                 const ph = tile.querySelector('.smg-gallery-play'); if (ph) ph.remove();
-                const toIframe = () => {
-                    if (!tile.isConnected || tile.querySelector('.smg-rg, iframe')) return;
-                    const iframe = document.createElement('iframe');
-                    iframe.src = it.url;
-                    iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;';
-                    iframe.allowFullscreen = true;
-                    iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen');
-                    tile.insertBefore(iframe, maxBtn);
-                };
                 // tile ganha o aspect REAL do vídeo (vertical = tile alto, não esmagado em 16:9)
                 // (acima da tela a grade devolve a diferença no scroll: mediaResizeKeep, 08-images-masonry)
                 const setRelh = (w, h) => {
@@ -221,8 +239,8 @@
                     tile.insertBefore(wrap, maxBtn);
                     fitTile(video);
                     rgStart(video, true);
-                } else {   // imagepond/youtube/etc → iframe (não temos player nativo)
-                    toIframe();
+                } else {   // A click starts provider playback in the gallery tile.
+                    tile.insertBefore(makeProviderPlay(it.url), maxBtn);
                     // turbo: o iframe nasce 16:9; a thumb do og:image da /embed/ tem a proporção do vídeo (a MESMA
                     // busca do turbo no post, turboThumbSize, com cache por id) → tile vertical sem tarjas
                     const tid = GMX && (it.url.match(/turbo\.cr\/embed\/([a-zA-Z0-9_-]+)/) || [])[1];
@@ -256,6 +274,7 @@
     function galClearScroller(sc) {
         sc.querySelectorAll('.smg-gallery-cols').forEach(masonryUnmount);
         sc.innerHTML = '';
+        sc.parentElement.querySelector('.smg-feed-strip')?.replaceChildren();
     }
     function galMakeSection(n, skel) {
         const sec = document.createElement('div');
@@ -296,6 +315,8 @@
         // layout SÍNCRONO dentro do mutate: o galKeepStable mede a altura nova logo depois
         galKeepStable(keep, () => { cols.innerHTML = ''; cols.appendChild(frag); sec.classList.remove('is-skel'); masonryLayout(cols); });
         mediaState.items = where === 'prepend' ? fresh.concat(mediaState.items) : mediaState.items.concat(fresh);
+        galAddPreviews(fresh, where);
+
         // a vista Feed (se montada) recebe o que entrou no FIM da lista; um prepend ela pega ao ser remontada
         const fd = where === 'append' && document.getElementById('smg-feed');
         if (fd && fd._ctrl) fd._ctrl.addItems(fresh);
@@ -329,8 +350,16 @@
         const sec = galMakeSection(n, true);
         const cols = sec.querySelector('.smg-gallery-cols');
         for (let i = 0; i < 9; i++) cols.appendChild(galSkelTile(i));
-        if (where === 'prepend') { galKeepStable(sc.firstElementChild, () => sc.insertBefore(sec, sc.firstChild)); mediaState.lo = n; }
-        else { sc.appendChild(sec); mediaState.hi = Math.max(mediaState.hi, n); }
+        if (where === 'prepend') {
+            galKeepStable(sc.firstElementChild, () => {
+                sc.prepend(sec);
+                masonryRefresh(cols);
+            });
+            mediaState.lo = n;
+        } else {
+            sc.appendChild(sec);
+            mediaState.hi = Math.max(mediaState.hi, n);
+        }
         galUpdatePager();
         fetchDoc(galPageUrl(n, mediaState.order), { credentials: 'same-origin' })   // SEM X-Requested-With: garante a página COMPLETA (com paginador), igual ao infinite scroll
             .then(doc => {
@@ -378,7 +407,7 @@
             else break;
         }
         mediaState.viewPage = page;
-        if (galDockGotoBtn) setBtnIcon(galDockGotoBtn, `${page} / ${(mediaState && mediaState.max) || page}`);
+        if (galDockGotoBtn) setBtnIcon(galDockGotoBtn, `${page}/${(mediaState && mediaState.max) || page}`);
     }
     function feedSyncEmpty() {
         const fd = document.getElementById('smg-feed');
@@ -392,7 +421,7 @@
         galJumpTo(1);   // nova ordem → volta pra página 1 e pro topo (não faz sentido manter a página atual numa ordem diferente)
     }
     // ---- overlay: UM root, UMA dock, UM Esc ----
-    // #smg-media > #smg-gallery (vista Galeria) + #smg-feed (vista Feed) + .smg-media-dock (flutuante, comum às duas).
+    // One overlay with a shared view toolbar and a separate gallery pager.
     // Criado 1x; os listeners persistentes falam com mediaState / feed._ctrl (trocados a cada sessão/vista).
     function mediaView() {
         const root = document.getElementById('smg-media');
@@ -406,9 +435,10 @@
         root.dataset.view = 'gallery';
         const gal = document.createElement('div');
         gal.id = 'smg-gallery';
-        gal.innerHTML = '<div class="smg-gallery-grid"></div>';
+        gal.innerHTML = '<div class="smg-media-header"></div><div class="smg-gallery-grid"></div>';
         const feed = feedBuildShell();
         const gdock = document.createElement('div'); gdock.className = 'smg-media-dock';
+        const actions = document.createElement('div'); actions.className = 'smg-media-dock-panel smg-media-actions';
         const gpanel = document.createElement('div'); gpanel.className = 'smg-media-dock-panel';
 
         // seletor de vista: DOIS botões da dock (segmentado), o da vista atual com aria-pressed + .smg-active
@@ -434,16 +464,14 @@
         const gpager = makeGroup(gPrev, gGoto, gNext);   // paginador = cápsula, igual à dock da thread
         gpager.classList.add('smg-nav-pager');
         const gnav = makeGroup(gSort, gpager);
-        gnav.classList.add('smg-media-gal-only');
-        const gnavDiv = makeDivider();
-        gnavDiv.classList.add('smg-media-gal-only');
 
         // fechar = .smg-nav-btn com label VISÍVEL (pílula) — o ÚNICO caminho de fechar (botão, Esc, puxar no feed)
         const gClose = makeDockButton({ id: 'smg-media-close', icon: ICONS.close, label: 'Close' });
         gClose.classList.add('smg-media-close'); gClose.removeAttribute('data-label');
         gClose.appendChild(Object.assign(document.createElement('span'), { className: 'smg-media-close-label', textContent: i18n('Close') }));
 
-        gpanel.append(views, makeDivider(), gnav, gnavDiv, gClose);
+        actions.append(views, makeDivider(), gClose);
+        gpanel.appendChild(gnav);
 
         const gGotoPop = document.createElement('div');
         gGotoPop.className = 'smg-gallery-goto-pop';
@@ -451,14 +479,16 @@
             '<span class="smg-goto-title">Go to page</span>' +
             '<div class="smg-goto-stepper">' +
                 '<button type="button" class="smg-goto-step" data-dir="-1" aria-label="Decrease">−</button>' +
-                '<input type="number" class="smg-goto-input" min="1" value="1">' +
+                '<input type="number" class="smg-goto-input" min="1" value="1" aria-label="Page">' +
                 '<button type="button" class="smg-goto-step" data-dir="1" aria-label="Increase">+</button>' +
             '</div>' +
             '<span class="smg-goto-max"></span>' +
             '<button type="button" class="smg-goto-btn">Go</button>';
         gdock.append(gpanel, gGotoPop);
 
-        root.append(gal, feed, gdock);
+        gal.querySelector('.smg-media-header').append(actions, gdock);
+        buildMediaPreviews(gal);
+        root.append(gal, feed);
         document.body.appendChild(root);
         i18nDom(root);
 
@@ -472,14 +502,19 @@
         const gIn = gGotoPop.querySelector('.smg-goto-input');
         const gMax = gGotoPop.querySelector('.smg-goto-max');
         const galClamp = n => { if (!n || n < 1) n = 1; const mx = mediaState ? mediaState.max : 1; if (mx && n > mx) n = mx; return n; };
-        const galCloseGoto = () => gdock.classList.remove('goto-open');
+        const galCloseGoto = () => {
+            const restoreFocus = gGotoPop.contains(document.activeElement);
+            gdock.classList.remove('goto-open');
+            if (restoreFocus) gGoto.focus({ preventScroll: true });
+        };
         const galOpenGoto = () => {
             const mx = mediaState ? mediaState.max : 1;
             gIn.max = mx || '';
             gIn.value = mediaState ? (mediaState.viewPage || mediaState.lo) : 1;
             gMax.textContent = mx ? 'of ' + mx + ' pages' : '';
             gdock.classList.add('goto-open');
-            setTimeout(() => { gIn.focus(); gIn.select(); }, 0);
+            gIn.focus({ preventScroll: true });
+            gIn.select();
         };
         const galDoGoto = () => { galJumpTo(galClamp(parseInt(gIn.value, 10))); galCloseGoto(); };
         gGoto.addEventListener('click', e => { e.stopPropagation(); if (gdock.classList.contains('goto-open')) galCloseGoto(); else galOpenGoto(); });
@@ -511,6 +546,7 @@
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             if (e.key === 'v') { setMediaView(root.dataset.view === 'feed' ? 'gallery' : 'feed'); return; }
             if (root.dataset.view !== 'feed' || !feed._ctrl) return;
+            if (e.key === ' ' && t instanceof Element && t.closest('button, a[href]')) return;
             if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); feed._ctrl.step(1); }
             else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); feed._ctrl.step(-1); }
             else if (e.key === 'm') feed._ctrl.toggleMute();
@@ -546,9 +582,10 @@
     }
     function mediaBegin(root, st) {
         mediaTeardown(root);
+        inlineGifPlayers.forEach((portal, img) => img._smgGifPause?.());
         mediaState = Object.assign({ scroller: root.querySelector('.smg-gallery-grid'), seen: new Set(), items: [], loading: false, gen: 0 }, st);
         galSyncSortBtn();   // a dock é criada 1x → sincroniza o toggle com a ordem (data/reações) a cada abertura
-        if (galDockGotoBtn) setBtnIcon(galDockGotoBtn, `${mediaState.lo} / ${mediaState.max}`);
+        if (galDockGotoBtn) setBtnIcon(galDockGotoBtn, `${mediaState.lo}/${mediaState.max}`);
         root.classList.add('open');
         document.documentElement.style.overflow = 'hidden';
     }
@@ -586,6 +623,9 @@
         if (!wasOpen) return;
         document.documentElement.style.overflow = '';
         smgSetNavParam(null);   // saiu pra thread → limpa a URL
+        if (inlineGifObserver) inlineGifPlayers.forEach((portal, img) => {
+            if (img.isConnected) { inlineGifObserver.unobserve(img); inlineGifObserver.observe(img); }
+        });
     }
     // tile da galeria por URL de mídia (só na troca de vista → varrer é barato)
     function galTileFor(url) {
@@ -612,6 +652,9 @@
         const from = root.dataset.view;
         const feed = root.querySelector('#smg-feed');
         const at = opts.at || (view === 'feed' ? (from === 'feed' ? null : galFirstVisibleUrl()) : (feed._ctrl ? feed._ctrl.curUrl() : null));
+        const header = root.querySelector('#smg-' + view + ' .smg-media-header');
+        const actions = root.querySelector('.smg-media-actions');
+        const focused = document.activeElement;
         root.dataset.view = view;
         [['gallery', 'smg-media-view-gallery'], ['feed', 'smg-media-view-feed']].forEach(([v, id]) => {
             const b = document.getElementById(id);
@@ -619,10 +662,21 @@
             b.setAttribute('aria-pressed', v === view ? 'true' : 'false');
             b.classList.toggle('smg-active', v === view);
         });
+        if (actions.parentElement !== header) {
+            header.prepend(actions);
+            if (root.contains(focused)) {
+                const target = actions.contains(focused) ? focused : header.querySelector('#smg-media-view-' + view);
+                target.focus({ preventScroll: true });
+            }
+        }
         const dock = root.querySelector('.smg-media-dock');
         if (dock) dock.classList.remove('goto-open');
         if (view === 'feed') {
-            root.querySelectorAll('#smg-gallery video').forEach(v => { try { v.pause(); } catch (e) {} });   // o inline da galeria não toca por baixo
+            root.querySelectorAll('#smg-gallery video').forEach(v => { try { v.pause(); } catch (e) {} });
+            root.querySelectorAll('#smg-gallery .smg-gallery-tile iframe').forEach(frame => {
+                const tile = frame.closest('.smg-gallery-tile');
+                frame.replaceWith(makeProviderPlay(tile.dataset.url));
+            });
             feedMount(at);
         } else {
             feedUnmount();   // sai do feed → players dele param e são soltos
@@ -631,15 +685,194 @@
             const tile = galTileFor(at);
             if (tile) sc.scrollTop += tile.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 3;
             galUpdatePager();
+            root.querySelector('#smg-gallery')._updateStripArrows();
         }
         if (opts.persist !== false) smgSetNavParam(view, mediaState.order);   // F5 reabre na mesma vista e ordem
     }
 
     // zoom/pan de uma imagem do feed: UM lugar escreve o transform (pinça, arrasto e clique usavam 3 cópias)
     function feedZoomTransform(img, z) { img.style.transform = 'translate(' + z.x + 'px,' + z.y + 'px) scale(' + z.scale + ')'; }
+
+    // GIF images have no native seek bar. Decode on demand, one frame at a time,
+    // and leave the original image visible whenever decoding is unavailable.
+    const inlineGifPlayers = new Map();
+    let inlineGifObserver = null, inlineGifResizeObserver = null, inlineGifPositionPending = false, inlineGifPositionBound = false;
+    function mountGifControls(slide, img, url, inline = false) {
+        if (typeof ImageDecoder !== 'function' || !GMX || !/\.gif(?:[?#]|$)/i.test(url)) return;
+        const open = document.createElement('button');
+        open.type = 'button'; open.className = 'smg-gif-open';
+        open.textContent = i18n('GIF controls');
+        open.hidden = inline;
+        slide.appendChild(open);
+        let decoder = null, request = null, timer = null, frame = 0, count = 0, playing = false, generation = 0, attempted = false;
+        let panel = null, canvas = null, seek = null, position = null, play = null;
+        const syncPlay = () => {
+            if (!play) return;
+            const label = i18n(playing ? 'Pause' : 'Play');
+            play.innerHTML = playing ? ICONS.rgPause : ICONS.rgPlay;
+            play.setAttribute('aria-label', label); play.title = label;
+        };
+        const stop = () => { playing = false; clearTimeout(timer); timer = null; syncPlay(); };
+        const originalVisibility = img.style.visibility;
+        const dispose = () => {
+            generation++; stop();
+            if (request && typeof request.abort === 'function') request.abort();
+            request = null;
+            if (decoder) { try { decoder.close(); } catch (e) {} decoder = null; }
+            panel?.remove(); panel = null;
+            if (inline) img.style.visibility = originalVisibility; else img.hidden = false;
+            open.hidden = inline; open.disabled = false;
+            open.textContent = i18n('GIF controls');
+            attempted = false;
+        };
+        slide._smgGifDispose = dispose;
+        slide._smgGifActivate = () => {
+            if (attempted || request || decoder) return;
+            attempted = true;
+            open.click();
+        };
+        async function draw(index) {
+            if (!decoder || !count) return;
+            const mine = ++generation;
+            frame = Math.max(0, Math.min(count - 1, index));
+            seek.value = String(frame); position.textContent = `${frame + 1} / ${count}`;
+            try {
+                const result = await decoder.decode({ frameIndex: frame });
+                const image = result.image;
+                if (mine !== generation || !panel?.isConnected) { image.close(); return; }
+                canvas.width = image.displayWidth; canvas.height = image.displayHeight;
+                canvas.getContext('2d').drawImage(image, 0, 0);
+                const duration = Math.max(20, (image.duration || 100000) / 1000);
+                image.close();
+                if (playing) timer = setTimeout(() => draw((frame + 1) % count), duration);
+            } catch (e) { if (mine === generation) dispose(); }
+        }
+        open.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (request || decoder) return;
+            open.disabled = true;
+            open.textContent = i18n('Loading…');
+            const opening = ++generation;
+            request = GMX({ method: 'GET', url, responseType: 'arraybuffer', timeout: 30000,
+                onload: async response => {
+                    if (opening !== generation) return;
+                    request = null; open.disabled = false;
+                    open.textContent = i18n('GIF controls');
+                    if (!slide.isConnected || response.status < 200 || response.status >= 300 || !response.response) return;
+                    try {
+                        const openedDecoder = new ImageDecoder({ data: response.response, type: 'image/gif' });
+                        decoder = openedDecoder;
+                        await openedDecoder.tracks.ready;
+                        if (opening !== generation || !slide.isConnected || decoder !== openedDecoder) {
+                            try { openedDecoder.close(); } catch (e) {}
+                            return;
+                        }
+                        count = decoder.tracks.selectedTrack?.frameCount || 0;
+                        if (!count) { dispose(); return; }
+                        panel = document.createElement('div'); panel.className = 'smg-gif-player';
+                        panel.innerHTML = '<canvas class="smg-gif-canvas"></canvas><div class="smg-gif-controls"><input class="smg-gif-seek" type="range" min="0" aria-label="GIF frame"><div class="smg-gif-row"><button type="button" class="smg-gif-play"></button><button type="button" class="smg-gif-prev" aria-label="Previous frame">' + ICONS.rgSkipBack + '</button><button type="button" class="smg-gif-next" aria-label="Next frame">' + ICONS.rgSkipFwd + '</button><span class="smg-gif-position"></span>' + (inline ? '<button type="button" class="smg-gif-expand" aria-label="Expand">' + ICONS.rgExpand + '</button>' : '') + '</div></div>';
+                        i18nDom(panel);
+                        canvas = panel.querySelector('canvas'); seek = panel.querySelector('input');
+                        if (inline) {
+                            const style = getComputedStyle(img);
+                            canvas.style.objectFit = style.objectFit;
+                            canvas.style.objectPosition = style.objectPosition;
+                        }
+                        position = panel.querySelector('.smg-gif-position'); play = panel.querySelector('.smg-gif-play');
+                        seek.max = String(count - 1);
+                        panel.addEventListener('click', e => {
+                            e.stopPropagation();
+                            if (e.target === canvas && window.matchMedia('(hover: none)').matches) {
+                                panel.classList.toggle('smg-gif-controls-visible');
+                            } else if (inline && e.target === canvas) { dispose(); openMediaFeed(url); }
+                        });
+                        panel.addEventListener('pointerdown', e => e.stopPropagation());
+                        ['touchstart', 'touchmove', 'touchend'].forEach(type => panel.addEventListener(type, e => e.stopPropagation(), { passive: true }));
+                        seek.addEventListener('input', () => { stop(); draw(Number(seek.value)); });
+                        panel.querySelector('.smg-gif-prev').addEventListener('click', () => { stop(); draw(frame - 1); });
+                        panel.querySelector('.smg-gif-next').addEventListener('click', () => { stop(); draw(frame + 1); });
+                        panel.querySelector('.smg-gif-expand')?.addEventListener('click', () => { dispose(); openMediaFeed(url); });
+                        play.addEventListener('click', () => { if (playing) stop(); else { playing = true; syncPlay(); draw(frame); } });
+                        slide.appendChild(panel);
+                        if (inline) img.style.visibility = 'hidden'; else img.hidden = true;
+                        open.hidden = true;
+                        playing = true; syncPlay(); draw(0);
+                    } catch (e) { if (opening === generation) dispose(); }
+                }, onerror: () => { if (opening === generation) { request = null; open.disabled = false; open.textContent = i18n('GIF controls'); } },
+                ontimeout: () => { if (opening === generation) { request = null; open.disabled = false; open.textContent = i18n('GIF controls'); } },
+            });
+        });
+    }
+
+    function positionInlineGifPlayers() {
+        inlineGifPositionPending = false;
+        inlineGifPlayers.forEach((portal, img) => {
+            if (!img.isConnected) { img._smgGifCleanup?.(); return; }
+            if (portal.hidden) return;
+            const rect = img.getBoundingClientRect();
+            portal.style.left = rect.left + 'px'; portal.style.top = rect.top + 'px';
+            portal.style.width = rect.width + 'px'; portal.style.height = rect.height + 'px';
+            portal.style.borderRadius = getComputedStyle(img).borderRadius;
+        });
+    }
+    function scheduleInlineGifPositions() {
+        if (inlineGifPositionPending) return;
+        inlineGifPositionPending = true;
+        requestAnimationFrame(positionInlineGifPlayers);
+    }
+    function applyInlineGifPlayers(roots) {
+        if (typeof ImageDecoder !== 'function' || !GMX) return;
+        if (!inlineGifPositionBound) {
+            inlineGifPositionBound = true;
+            window.addEventListener('scroll', scheduleInlineGifPositions, { passive: true, capture: true });
+            window.addEventListener('resize', scheduleInlineGifPositions, { passive: true });
+            document.addEventListener('load', scheduleInlineGifPositions, true);
+            if (document.fonts?.addEventListener) document.fonts.addEventListener('loadingdone', scheduleInlineGifPositions);
+            if (typeof ResizeObserver === 'function') inlineGifResizeObserver = trackObserver(new ResizeObserver(scheduleInlineGifPositions));
+        }
+        if (!inlineGifObserver && typeof IntersectionObserver === 'function') {
+            inlineGifObserver = trackObserver(new IntersectionObserver(entries => entries.forEach(entry => {
+                const portal = inlineGifPlayers.get(entry.target);
+                if (!portal) return;
+                if (entry.isIntersecting && entry.target.isConnected && !document.getElementById('smg-media')?.classList.contains('open')) {
+                    portal.hidden = false;
+                    positionInlineGifPlayers();
+                    portal._smgGifActivate?.();
+                } else {
+                    portal.hidden = true;
+                    portal._smgGifDispose?.();
+                }
+            })));
+        }
+        eachIn(roots, 'img.bbImage:not([data-smg-gif-inline])', img => {
+            if (img.closest('#smg-media, .smg-gif-inline, [hidden]')) return;
+            const url = imageUrlOf(img);
+            if (!/\.gif(?:[?#]|$)/i.test(url)) return;
+            if (!img.isConnected) return;
+            img.dataset.smgGifInline = '1';
+            const portal = document.createElement('span');
+            portal.className = 'smg-gif-inline'; portal.hidden = true;
+            document.body.appendChild(portal);
+            inlineGifPlayers.set(img, portal);
+            mountGifControls(portal, img, url, true);
+            img._smgGifPause = () => { portal.hidden = true; portal._smgGifDispose?.(); };
+            img._smgGifCleanup = () => {
+                inlineGifObserver?.unobserve(img);
+                inlineGifResizeObserver?.unobserve(img);
+                img._smgGifPause();
+                inlineGifPlayers.delete(img); portal.remove();
+                delete img._smgGifPause; delete img._smgGifCleanup; delete img.dataset.smgGifInline;
+            };
+            inlineGifResizeObserver?.observe(img);
+            if (inlineGifObserver) inlineGifObserver.observe(img);
+            else { portal.hidden = false; positionInlineGifPlayers(); portal._smgGifActivate?.(); }
+        });
+    }
     // esvazia os slides e a fita, desmontando os players antes (sair do feed, fechar e reabrir passam por aqui)
     function feedClearReel(feed) {
         const reelEl = feed.querySelector('.smg-feed-reel');
+        reelEl.querySelectorAll('.smg-feed-slide').forEach(slide => slide._smgGifDispose?.());
         reelEl.querySelectorAll('video.smg-rg-v').forEach(rgDispose);
         reelEl.innerHTML = '';
         feed.querySelector('.smg-feed-strip').innerHTML = '';
@@ -651,46 +884,101 @@
         feedClearReel(feed);   // teardown completo dos players antes do wipe
         rgReleaseDetachedBlobs();   // os <video> do feed saíram do DOM → libera os objectURLs de blob agora
     }
+    function buildMediaPreviews(view) {
+        const footer = document.createElement('div');
+        footer.className = 'smg-media-previews';
+        const panelId = view.id + '-previews';
+        footer.innerHTML =
+            '<button class="smg-feed-strip-toggle" type="button" aria-controls="' + panelId + '">' + ICONS.hide + '</button>' +
+            '<div class="smg-media-preview-panel" id="' + panelId + '">' +
+                '<button class="smg-feed-striparrow smg-feed-striparrow--prev" type="button" aria-label="' + i18n('Previous previews') + '">' + ICONS.pagePrev + '</button>' +
+                '<div class="smg-feed-strip"></div>' +
+                '<button class="smg-feed-striparrow smg-feed-striparrow--next" type="button" aria-label="' + i18n('Next previews') + '">' + ICONS.pageNext + '</button>' +
+            '</div>';
+        view.appendChild(footer);
+
+        const panel = footer.querySelector('.smg-media-preview-panel');
+        const toggle = footer.querySelector('.smg-feed-strip-toggle');
+        const strip = footer.querySelector('.smg-feed-strip');
+        const prev = footer.querySelector('.smg-feed-striparrow--prev');
+        const next = footer.querySelector('.smg-feed-striparrow--next');
+        view._updateStripArrows = () => {
+            prev.disabled = strip.scrollLeft <= 2;
+            next.disabled = strip.scrollLeft >= strip.scrollWidth - strip.clientWidth - 2;
+        };
+        const setExpanded = expanded => {
+            panel.hidden = !expanded;
+            toggle.setAttribute('aria-expanded', String(expanded));
+            const label = i18n(expanded ? 'Hide previews' : 'Show previews');
+            toggle.setAttribute('aria-label', label);
+            toggle.title = label;
+            if (expanded) {
+                strip.querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+                view._updateStripArrows();
+            }
+        };
+        setExpanded(true);
+        toggle.addEventListener('click', () => setExpanded(panel.hidden));
+        prev.addEventListener('click', () => strip.scrollBy({ left: -strip.clientWidth * .7, behavior: 'smooth' }));
+        next.addEventListener('click', () => strip.scrollBy({ left: strip.clientWidth * .7, behavior: 'smooth' }));
+        strip.addEventListener('scroll', view._updateStripArrows, { passive: true });
+        if ('ResizeObserver' in window) {
+            const resize = new ResizeObserver(view._updateStripArrows);
+            resize.observe(strip);
+        }
+    }
+
+    function makeMediaPreview(it, position, open) {
+        const thumb = document.createElement('button');
+        thumb.type = 'button';
+        thumb.className = 'smg-feed-thumb';
+        thumb.setAttribute('aria-label', i18n(it.type === 'image' ? 'Open image' : 'Open video') + ' ' + position);
+        thumb.addEventListener('click', open);
+        if (it.type === 'image') {
+            const image = document.createElement('img');
+            image.alt = '';
+            image.loading = 'lazy';
+            image.src = getMedUrl(it.url);
+            image.addEventListener('error', () => { if (image.src !== it.url) image.src = it.url; }, { once: true });
+            thumb.appendChild(image);
+        } else {
+            thumb.innerHTML = '<span class="smg-feed-thumb-embed" aria-hidden="true">' + ICONS.typeVideo + '</span>';
+        }
+        return thumb;
+    }
+
+    function galAddPreviews(items, where) {
+        const gallery = document.getElementById('smg-gallery');
+        const strip = gallery.querySelector('.smg-feed-strip');
+        const previews = items.map((it, index) =>
+            makeMediaPreview(it, i18n('Page') + ' ' + it.page + ' · ' + (index + 1), () => setMediaView('feed', { at: it.url })));
+        if (where === 'prepend') strip.prepend(...previews);
+        else strip.append(...previews);
+        gallery._updateStripArrows();
+    }
+
     // casca da vista Feed (1x, dentro do #smg-media): sem botão de fechar próprio — fecha pela dock do overlay
     function feedBuildShell() {
         const feed = document.createElement('div');
         feed.id = 'smg-feed';
         feed.innerHTML =
-            '<div class="smg-feed-tools">' +
-                '<button class="smg-feed-tool smg-feed-filter" type="button" aria-label="Filter media">' + ICONS.layers + '</button>' +
-                '<button class="smg-feed-tool smg-feed-mute" type="button" aria-label="Sound">' + ICONS.volumeMute + '</button>' +
+            '<div class="smg-media-header">' +
+                '<div class="smg-feed-tools">' +
+                    '<button class="smg-feed-tool smg-feed-filter" type="button" aria-label="Filter media">' + ICONS.layers + '</button>' +
+                    '<button class="smg-feed-tool smg-feed-mute" type="button" aria-label="Sound">' + ICONS.volumeMute + '</button>' +
+                    '<button class="smg-feed-tool smg-feed-prev" type="button" aria-label="Previous">' + ICONS.pagePrev + '</button>' +
+                    '<div class="smg-feed-counter" aria-live="polite" aria-atomic="true"></div>' +
+                    '<button class="smg-feed-tool smg-feed-next" type="button" aria-label="Next">' + ICONS.pageNext + '</button>' +
+                '</div>' +
             '</div>' +
-            '<button class="smg-feed-nav smg-feed-prev" type="button" aria-label="Previous">' + svgIcon('<path d="m18 15-6-6-6 6"/>') + '</button>' +
-            '<button class="smg-feed-nav smg-feed-next" type="button" aria-label="Next">' + svgIcon('<path d="m6 9 6 6 6-6"/>') + '</button>' +
-            '<div class="smg-feed-counter"></div>' +
-            '<div class="smg-feed-track"><div class="smg-feed-reel"></div><div class="smg-feed-empty" hidden></div></div>' +
-            '<button class="smg-feed-striparrow smg-feed-striparrow--prev" type="button" aria-label="Previous">' + svgIcon('<path d="m15 18-6-6 6-6"/>') + '</button>' +
-            '<div class="smg-feed-strip"></div>' +
-            '<button class="smg-feed-striparrow smg-feed-striparrow--next" type="button" aria-label="Next">' + svgIcon('<path d="m9 18 6-6-6-6"/>') + '</button>';
+            '<div class="smg-feed-track"><div class="smg-feed-reel"></div><div class="smg-feed-empty" hidden></div></div>';
+        buildMediaPreviews(feed);
 
         const trackEl = feed.querySelector('.smg-feed-track');
-        feed.querySelector('.smg-feed-prev').addEventListener('click', () => feed._ctrl && feed._ctrl.step(-1));
-        feed.querySelector('.smg-feed-next').addEventListener('click', () => feed._ctrl && feed._ctrl.step(1));
-        feed.querySelector('.smg-feed-mute').addEventListener('click', () => feed._ctrl && feed._ctrl.toggleMute());
-        feed.querySelector('.smg-feed-filter').addEventListener('click', () => feed._ctrl && feed._ctrl.cycleFilter());
-
-        // filmstrip (miniaturas) SEMPRE visível por padrão (toggle removido)
-        feed.classList.add('strip-open');
-
-        // setas < > de navegação do filmstrip: rolam a fita ~70% da largura; somem nas pontas
-        const stripEl = feed.querySelector('.smg-feed-strip');
-        const stripPrev = feed.querySelector('.smg-feed-striparrow--prev');
-        const stripNext = feed.querySelector('.smg-feed-striparrow--next');
-        const updateStripArrows = () => {
-            const max = stripEl.scrollWidth - stripEl.clientWidth;
-            stripPrev.classList.toggle('is-hidden', stripEl.scrollLeft <= 2);
-            stripNext.classList.toggle('is-hidden', max <= 2 || stripEl.scrollLeft >= max - 2);
-        };
-        feed._updateStripArrows = updateStripArrows;   // o per-open chama após montar os thumbs (setActive)
-        stripPrev.addEventListener('click', () => stripEl.scrollBy({ left: -stripEl.clientWidth * 0.7, behavior: 'smooth' }));
-        stripNext.addEventListener('click', () => stripEl.scrollBy({ left: stripEl.clientWidth * 0.7, behavior: 'smooth' }));
-        let stripRaf = 0;
-        stripEl.addEventListener('scroll', () => { if (stripRaf) return; stripRaf = requestAnimationFrame(() => { stripRaf = 0; updateStripArrows(); }); }, { passive: true });
+        feed.querySelector('.smg-feed-prev').addEventListener('click', () => feed._ctrl?.step(-1));
+        feed.querySelector('.smg-feed-next').addEventListener('click', () => feed._ctrl?.step(1));
+        feed.querySelector('.smg-feed-mute').addEventListener('click', () => feed._ctrl?.toggleMute());
+        feed.querySelector('.smg-feed-filter').addEventListener('click', () => feed._ctrl?.cycleFilter());
 
         // roda do mouse → 1 slide por vez, suave
         trackEl.addEventListener('wheel', e => {
@@ -752,7 +1040,7 @@
                     if (Math.abs(dragDy) > 8) moved = true;
                     let dy = dragDy;
                     if ((c.cur() === 0 && dy > 0) || (c.cur() === c.len() - 1 && dy < 0)) dy *= 0.3; // resistência nas pontas
-                    c.reel.style.transform = 'translateY(calc(' + (-c.cur() * 100) + 'vh + ' + dy + 'px))';
+                    c.reel.style.transform = 'translateY(calc(' + (-c.cur() * 100) + '% + ' + dy + 'px))';
                     e.preventDefault();
                 }
             }, { passive: false });
@@ -838,7 +1126,6 @@
         const FILTERS = ['all', 'image', 'embed'];
         const FILTER_ICON = { all: ICONS.layers, image: ICONS.typeImage, embed: ICONS.playCircle };
         const FILTER_LABEL = { all: i18n('Filter: all'), image: i18n('Filter: images'), embed: i18n('Filter: videos') };
-        setMuteIcon();
         setFilterIcon();
 
         const seen = new Set();
@@ -850,6 +1137,7 @@
         let lastActive = -1;   // último slide ativado: setActive só mexe nele + no novo + vizinhos (não em todos os N)
         let animating = false;
         let navTimer;
+        syncFeedAudio();
         // ---- filtro de mídia (tudo / imagens / vídeos) ----
         const mtypeOf = idx => slides[idx] && slides[idx].dataset.mtype; // 'image' | 'embed'
         let visibleIndices = [], visiblePositions = new Map(), visibleCacheDirty = true;
@@ -890,27 +1178,15 @@
             [prev, current - 1, current, current + 1].forEach((j, k, arr) => {
                 if (j < 0 || j >= slides.length || arr.indexOf(j) !== k) return;   // fora do range, ou índice repetido (já tratado)
                 const s = slides[j];
+                s.classList.toggle('active', j === current);
                 const emb = s.querySelector('.smg-feed-embed');
                 const img = s.querySelector('.smg-feed-media');
+                if (j !== current) s._smgGifDispose?.();
+                else s._smgGifActivate?.();
                 if (emb) {
-                    emb.classList.remove('is-live'); // ao navegar, volta pro modo swipe
+                    if (j !== current) emb.classList.remove('is-live');
                     if (j === current && !emb.firstChild) {
-                        const rid = (FEATURES.redgifsPlayer && GMX) ? rgIdFrom(emb.dataset.src) : null;
-                        if (rid) {   // redgifs → player NOSSO (mp4 HD da API), não o iframe; fallback p/ iframe na falha (rgRestore via _rgFeedHost)
-                            const { wrap, video } = rgBuild(rid);
-                            wrap._rgFeedHost = emb;
-                            video._rgSd = false;   // feed = HD
-                            video._rgInFeed = true;   // feed = slide ativo TOCA (autoplay off vale só pro inline)
-                            video.muted = muted;
-                            emb.appendChild(wrap);
-                            rgLoad(video);   // slide ativo → carrega e toca já (sem IO)
-                        } else {
-                            const f = document.createElement('iframe');
-                            f.src = feedEmbedUrl(emb.dataset.src, muted);
-                            f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
-                            f.allowFullscreen = true;
-                            emb.appendChild(f);
-                        }
+                        mountFeedVideo(emb, s._smgMedia);
                     } else if (j !== current && emb.firstChild) {
                         emb.querySelectorAll('video.smg-rg-v').forEach(rgDispose);   // teardown (pausa/solta src/poster blob/IOs/Set) ANTES de descartar — senão cada slide visitado deixava um <video> zumbi retido a sessão toda
                         emb.innerHTML = '';
@@ -921,8 +1197,9 @@
                     if (j !== current && img._zoom) { img._zoom = { scale: 1, x: 0, y: 0 }; img.style.transform = ''; } // reseta zoom ao sair
                 }
             });
-            if (thumbs[prev]) thumbs[prev].classList.remove('active');
-            if (thumbs[current]) thumbs[current].classList.add('active');
+            syncFeedAudio();
+            thumbs[prev]?.removeAttribute('aria-current');
+            thumbs[current]?.setAttribute('aria-current', 'true');
             revealActiveThumb();
             if (feed._updateStripArrows) feed._updateStripArrows();   // atualiza as setas < > do filmstrip
             const vc = visibleCount();
@@ -933,7 +1210,7 @@
 
         function revealActiveThumb() {
             const t = thumbs[current];
-            if (t && feed.classList.contains('strip-open')) t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+            if (t && !strip.parentElement.hidden) t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
         }
 
         function buildSlide(it) {
@@ -946,33 +1223,21 @@
             const slide = document.createElement('div');
             slide.className = 'smg-feed-slide';
             slide.dataset.mtype = it.type; // 'image' | 'embed'
+            slide._smgMedia = it;
 
-            const thumb = document.createElement('button');
-            thumb.type = 'button';
-            thumb.className = 'smg-feed-thumb';
-            thumb.addEventListener('click', () => goTo(idx));
+            const thumb = makeMediaPreview(it, idx + 1, () => goTo(idx));
 
             if (it.type === 'image') {
                 const img = document.createElement('img');
                 img.className = 'smg-feed-media';
                 img.dataset.src = it.url; // lazy: src setado no setActive
                 slide.appendChild(img);
-
-                const ti = document.createElement('img');
-                ti.loading = 'lazy';
-                ti.src = getMedUrl(it.url);   // tier MÉDIO num tile de 64px (igual galTile): full-res aqui baixava+decodificava MBs por thumb, no meio da transição de slide
-                ti.addEventListener('error', () => { if (ti.src !== it.url) ti.src = it.url; }, { once: true });   // host sem .md. → full
-                thumb.appendChild(ti);
+                mountGifControls(slide, img, it.url);
             } else {
                 const emb = document.createElement('div');
                 emb.className = 'smg-feed-embed';
                 emb.dataset.src = it.url;
                 slide.appendChild(emb);
-
-                const badge = document.createElement('span');
-                badge.className = 'smg-feed-thumb-embed';
-                badge.innerHTML = ICONS.typeVideo;
-                thumb.appendChild(badge);
             }
 
             reel.appendChild(slide);
@@ -1007,14 +1272,14 @@
         function goStart() {
             current = startSlideIdx >= 0 ? startSlideIdx : 0;   // começa no item pedido (índice capturado no próprio build)
             reel.style.transition = 'none';
-            reel.style.transform = 'translateY(' + (-current * 100) + 'vh)';
+            reel.style.transform = 'translateY(' + (-current * 100) + '%)';
             setActive(current);
         }
 
         function goTo(i) {
             current = Math.max(0, Math.min(slides.length - 1, i));
             reel.style.transition = 'transform .34s cubic-bezier(.22,.61,.36,1)';
-            reel.style.transform = 'translateY(' + (-current * 100) + 'vh)';
+            reel.style.transform = 'translateY(' + (-current * 100) + '%)';
             setActive(current);
         }
 
@@ -1071,18 +1336,75 @@
             return true;
         }
 
-        // ---- mudo (redgifs/youtube; turbo/imagepond não têm param conhecido) ----
-        function setMuteIcon() {
-            muteBtn.innerHTML = muted ? ICONS.volumeMute : ICONS.volume;
-            muteBtn.title = muted ? i18n('Unmute') : i18n('Mute');
-            muteBtn.classList.toggle('smg-active', !muted);
+        function syncFeedAudio() {
+            const video = slides[current]?.querySelector('.smg-feed-embed video');
+            muteBtn.disabled = !video;
+            const silent = !video || video.muted || video.volume === 0;
+            muteBtn.innerHTML = silent ? ICONS.volumeMute : ICONS.volume;
+            muteBtn.title = i18n(video ? (silent ? 'Unmute' : 'Mute') : 'Audio controls are in the video player');
+            muteBtn.setAttribute('aria-label', muteBtn.title);
+            muteBtn.classList.toggle('smg-active', !silent);
         }
+
         function toggleMute() {
-            muted = !muted;
-            gmSet('smg-feed-muted', muted ? '1' : '0');
-            setMuteIcon();
-            const emb = slides[current] && slides[current].querySelector('.smg-feed-embed');
-            if (emb) { emb.innerHTML = ''; setActive(current); } // recarrega o player com o novo parâmetro
+            const video = slides[current]?.querySelector('.smg-feed-embed video');
+            if (video) video.closest('.smg-rg')._rgc?.setMuted(!video.muted && video.volume > 0);
+        }
+
+        function mountFeedVideo(host, item) {
+            const { url, native } = item;
+            const mount = (wrap, video) => {
+                video._rgInFeed = true;
+                video.muted = muted;
+                video._rgFeedAudioChanged = () => {
+                    muted = video.muted || video.volume === 0;
+                    gmSet('smg-feed-muted', muted ? '1' : '0');
+                    syncFeedAudio();
+                };
+                video.addEventListener('volumechange', syncFeedAudio, { signal: video._rgcAc.signal });
+                host.replaceChildren(wrap);
+                syncFeedAudio();
+            };
+            const fallback = () => {
+                host.replaceChildren(makeProviderPlay(url, () => host.classList.add('is-live')));
+                syncFeedAudio();
+            };
+            const playNative = info => {
+                const { wrap, video } = buildNativeVideo(info.src, info.referer, fallback, info.source);
+                video._rgUrl = info.src;
+                video._rgKeepRef = info.referrerPolicy;
+                video._rgExt = info.external || url;
+                if (info.poster) video.poster = info.poster;
+                mount(wrap, video);
+                rgLoadUrl(video, info.src, wrap);
+            };
+            const parsed = parseViewerMediaUrl(url);
+            const rid = FEATURES.redgifsPlayer && GMX ? rgIdFrom(url) : null;
+            if (rid) {
+                const { wrap, video } = rgBuild(rid);
+                wrap._rgFeedFallback = fallback;
+                wrap._rgFeedAudioSync = syncFeedAudio;
+                mount(wrap, video);
+                rgLoad(video);
+            } else if (native) {
+                playNative(native);
+            } else if (FEATURES.imagepondEmbeds && GMX && parsed && /(?:^|\.)imagepond\.net$/i.test(parsed.hostname)) {
+                const pending = document.createElement('span');
+                pending.className = 'smg-feed-provider-status';
+                pending.textContent = i18n('Loading…');
+                host.appendChild(pending);
+                imagepondResolve(url, result => {
+                    if (!pending.isConnected || pending.parentNode !== host) return;
+                    if (result?.mp4) {
+                        playNative({ src: result.mp4, source: 'ImagePond', referer: location.origin + '/',
+                            referrerPolicy: 'origin', poster: result.poster });
+                    } else fallback();
+                });
+            } else if (parsed && /(?:^|\.)youtube(?:-nocookie)?\.com$/i.test(parsed.hostname) && parsed.pathname.startsWith('/embed/')) {
+                host.appendChild(makeViewerFrame(url, true, true));
+            } else {
+                fallback();
+            }
         }
 
         // ---- filtro de mídia ----

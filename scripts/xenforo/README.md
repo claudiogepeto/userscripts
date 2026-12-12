@@ -26,6 +26,37 @@ node build.mjs
 file is generated output: install it from `dist/xenforo.user.js`, and do not
 edit `script.js` directly.
 
+## Search
+
+Relevance ranks exact normalized titles first, then whole-word phrases,
+all whole words in any order, and matches that use enabled word prefixes.
+Other title matches rank before results matched only in the post body.
+For equally complete matches, shorter titles come first. Remaining ties
+keep the server's order. The newest option keeps the forum's date order.
+Search titles only requires each search term in the title, independent of
+word order. Case and accents are ignored when comparing titles.
+
+The forum determines which results are returned and can limit the number
+of pages. The dock reorders the pages already loaded, while native search
+reorders the current page. The toolbar's Tags filter uses exact labels,
+including labels found in loaded results, and leaves pagination available.
+Known forum prefixes can also
+be sent to the server. The dock keeps the loaded pages when the title
+filter can be applied to an existing full-text search. If a search has
+no usable results and no further pages, it retries with plain terms.
+A title search can also retry without XenForo's title flag and check
+the returned titles locally. Native results keep that local title filter
+while paging within the same search.
+
+Search starts across the forum on every page. An explicitly selected
+thread or forum scope applies while that context is available. For a
+single three-character relevance query, the dock checks up to two pages
+of literal title results if the initial page lacks an exact title. If
+the literal search is already active, its pager loads the next page
+once. Otherwise only exact titles from the extra search are added and
+the original pagination stays available. Results beyond those pages
+depend on the active search's remaining pages.
+
 ## Source layout
 
 Each file in `parts/` contributes one section to the same userscript IIFE. The

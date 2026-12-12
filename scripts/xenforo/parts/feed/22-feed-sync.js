@@ -156,7 +156,7 @@
                 }
             }
             if (!thumb) {
-                thumb = thumbCacheGet(path, threadTitle) || '';
+                thumb = thumbCacheGet(path) || '';
             }
 
             const meta = { title: threadTitle, prefixesHtml: prefixesHtml, thumb: thumb, lastTs: Math.floor(Date.now() / 1000) };

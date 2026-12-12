@@ -189,10 +189,6 @@
 
     // fim comum das cargas (incremental e do zero): fotos das threads seguidas, warm, contador, status
     function afterAlertsLoad(tab) {
-        dbFollowedGetAll().then(items => {
-            indexFollowedThumbs(items);
-            repaintAlertThumbs(alertsList(tab));
-        }).catch(() => {});
         // a carga pode chegar depois de o cache já ter enchido → repinta sempre, e só então decide o warm
         repaintAlertThumbs(alertsList(tab));
         warmAlertThumbs();
@@ -271,15 +267,27 @@
     // todas elas. Quando sobra alerta sem foto e essa lista ainda está vazia, busca /watched/threads
     // UMA vez (a ingestão indexa as fotos e repinta o popover sozinha). Nunca uma requisição por item.
     let alertsWarmDone = false;
+    let alertsRefreshRequested = false;
+    function refreshAlertThumbs() {
+        if (alertsRefreshRequested) return;
+        alertsRefreshRequested = true;
+        fetchAndIngestFollowed().catch(() => {});
+    }
     function warmAlertThumbs() {
         if (alertsWarmDone) return;
         const list = alertsList('alerts');
         if (!list) return;
-        alertsWarmDone = true;
         const missing = list.querySelectorAll('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed])').length;
-        if (missing < 3) return;                                       // cobertura boa → nada a buscar
+        if (!missing) return;
+        alertsWarmDone = true;
         dbFollowedGetAll().then(items => {
-            if (!items.length) return fetchAndIngestFollowed();
+            items.forEach(item => {
+                if (item.path && item.thumbnail_url) thumbCachePut(item.path, item.thumbnail_url, 'listing');
+            });
+            repaintAlertThumbs(alertsList('alerts'));
+            if (alertsList('alerts')?.querySelector('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed])')) {
+                refreshAlertThumbs();
+            }
         }).catch(() => {});
     }
 
@@ -339,9 +347,17 @@
         alpop = el;
 
 
-        // No celular, o popover vira um drawer modal com detentes de meia tela e tela cheia.
         addSwipeClose(el, () => closeAlertsPopover(false), () => alpopPhone() && alpopOpen(),
-            { setFull: full => el.classList.toggle('is-full', full) });
+            { startRatio: 0.92, setFull: full => el.classList.toggle('is-full', full) });
+        el.addEventListener('keydown', event => {
+            if (!alpopPhone() || event.key !== 'Tab') return;
+            const items = Array.from(el.querySelectorAll('a[href], button:not(:disabled)'))
+                .filter(item => item.getClientRects().length > 0 && !item.closest('[hidden]'));
+            const active = document.activeElement;
+            if (active !== (event.shiftKey ? items[0] : items.at(-1))) return;
+            event.preventDefault();
+            (event.shiftKey ? items.at(-1) : items[0])?.focus({ preventScroll: true });
+        });
 
         const applyMarkAllReadSuccess = () => {
             el.querySelectorAll('li.alert.is-unread').forEach(row => {
@@ -468,10 +484,13 @@
         if (scrim) scrim.classList.toggle('open', alpopPhone());
         if (alpopPhone()) {
             alpop.classList.remove('is-full');
+            alpop.setAttribute('role', 'dialog');
+            alpop.setAttribute('aria-modal', 'true');
             if (!alpopPhoneOpen) {
                 alpopPhoneOpen = true;
                 smgModalOpen(alpopModalKey, () => closeAlertsPopover(false, true));
             }
+            alpop.querySelector('.smg-alpop-close').focus({ preventScroll: true });
         } else {
             placeAlertsPopover();
         }
@@ -480,7 +499,11 @@
 
     function closeAlertsPopover(_persist, fromPop) {
         if (!alpop) return;
+        const restoreFocus = alpopPhoneOpen && alpop.contains(document.activeElement);
         alpop.classList.remove('open', 'is-full');
+        alpop.removeAttribute('role');
+        alpop.removeAttribute('aria-modal');
+        if (restoreFocus) document.getElementById('smg-nav-bell')?.focus({ preventScroll: true });
         const scrim = document.querySelector('.smg-alpop-scrim');
         if (scrim) scrim.classList.remove('open');
         if (alpopPhoneOpen) {
@@ -496,20 +519,16 @@
     function setupAlertsPopover() {
         if (alpopBound) return;
         alpopBound = true;
-        dbFollowedGetAll().then(items => {
-            indexFollowedThumbs(items);
-            repaintAlertThumbs(alertsList('alerts'));
-        }).catch(() => {});
         const scrim = document.createElement('div');
         scrim.className = 'smg-alpop-scrim';
         scrim.addEventListener('click', () => closeAlertsPopover());
         document.body.appendChild(scrim);
         smgPopover({
-            inside: target => !!(target && ((document.querySelector('.smg-tb-bellbtn') || {}).contains(target) || (document.querySelector('#smg-alpop') || {}).contains(target))),
+            inside: target => !!target.closest?.('.smg-tb-bellbtn, #smg-nav-bell, #smg-alpop'),
             isOpen: alpopOpen,
             close: () => closeAlertsPopover(),
             place: placeAlertsPopover,
-            alive: () => !!document.querySelector('.smg-tb-bellbtn'),
+            alive: () => !!document.querySelector('.smg-tb-bellbtn, #smg-nav-bell'),
         });
         window.addEventListener('resize', placeAlertsPopover);
         setInterval(() => { if (alpopOpen() && !document.hidden) refreshAlertsIncremental('alerts'); }, ALPOP_POLL_MS);

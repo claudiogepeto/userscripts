@@ -15,6 +15,8 @@ function firstPaint(t, url, html, extra) {
             seen.pending = root.classList.contains('smg-page-pending');
             seen.shellClass = shell ? shell.className : null;
             seen.hasCriticalGate = root.classList.contains('smg-critical-paint');
+            seen.inlineNotice = !!shell?.querySelector('.smg-home-skeleton-notices, .smg-page-skeleton-inline-notices');
+            seen.filter = !!shell?.querySelector('.smg-page-skeleton-filter');
         },
     }, extra)).then(page => Object.assign(page, { firstPaint: seen }));
 }
@@ -99,4 +101,33 @@ scenario('with the kill switch on, nothing is painted or hidden', async t => {
     assert.equal(page.$('#smg-topbar'), null, 'no topbar');
     assert.equal(page.$('#smg-styles'), null, 'no stylesheet');
     assert.ok(!page.document.documentElement.classList.contains('smg-critical-paint'), 'page not left invisible');
+});
+
+scenario('the home skeleton omits inline notices when the topbar owns them, with or without announcements', async t => {
+    const { homePage } = require('../lib');
+    for (const host of ['https://forums.socialmediagirls.com/', 'https://simpcity.cr/']) {
+        for (const withNotice of [true, false]) {
+            const html = withNotice ? homePage() : homePage().replace(/<ul class="[^"]*\bnotices--block\b[^"]*"[^>]*>[\s\S]*?<\/ul>/, '');
+            const page = await firstPaint(t, host, html, { gm: { 'smg-notices-expanded': '1' } });
+            assert.equal(page.firstPaint.inlineNotice, false);
+            assert.ok(await page.waitFor(() => !page.$('#smg-page-skeleton')));
+            const button = page.$('.smg-tb-actions .smg-tb-notices-btn');
+            assert.equal(Boolean(button), withNotice, host + ' hydrated announcement trigger');
+            if (button) {
+                assert.equal(button.getAttribute('aria-label'), 'Notices');
+                assert.equal(button.querySelector('.smg-tb-badge'), null);
+                page.click(button);
+                assert.equal(page.$('#smg-topbar-notices .smg-notices-collapse-badge').textContent, '1');
+            }
+        }
+    }
+});
+
+scenario('the thread skeleton reserves a toolbar only when the dock is hidden', async t => {
+    const url = 'https://simpcity.cr/threads/sample-thread.100/';
+    const html = threadPage({ posts: [{ id: 1 }], of: 2 });
+    const docked = await firstPaint(t, url, html);
+    assert.equal(docked.firstPaint.filter, false);
+    const fallback = await firstPaint(t, url, html, { before: w => w.localStorage.setItem('smg-dock-hidden', '1') });
+    assert.equal(fallback.firstPaint.filter, true);
 });

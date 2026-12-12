@@ -1,6 +1,6 @@
     // core/04-icons.js
     // Owns: every inline SVG icon, the logo, thumbnail placeholders and the favicon.
-    // Exposes: svgIcon, ICONS, SMG_LOGO_HTML, smgThumbPh, smgPostKind, smgThreadKind, SMG_FAVICON.
+    // Exposes: svgIcon, ICONS, SMG_LOGO_HTML, smgThumbPh, smgPostKind, smgThreadKind, SIMP_FAVICON, SMG_FAVICON.
     // Depends on: nothing.
     // =========================================================
     // ÍCONES: svgIcon() (wrapper SVG) + ICONS{} (todos os ícones inline)
@@ -71,6 +71,7 @@
         layers: svgIcon('<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.57 3.9a2 2 0 0 0 1.66 0l8.57-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.81-9.17 4.16a2 2 0 0 1-1.66 0L2 12.81"/>'),
         playCircle: svgIcon('<circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/>'),
         sliders: svgIcon('<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>'),
+        keyboard: svgIcon('<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h8"/>'),
         list: svgIcon('<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>'),
         compass: svgIcon('<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>'),
         flame: svgIcon('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>'),
@@ -118,6 +119,47 @@
         if (/\b(?:pics?|photos?|images?|albums?|galler(?:y|ies)|sets?|leaks?)\b/i.test(s)) return 'media';
         return 'text';
     }
+    // SimpCity public favicon for cross-forum links.
+    const SIMP_FAVICON =
+        'data:image/png;base64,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' +
+        '3D4jD4D2YwGf9XHX31AAAAAElFTkSuQmCC';
+
     // favicon SVG (data-URI, nada hospedado): quadrado arredondado rosa + "S" branca (legível a 16px)
     const SMG_FAVICON = 'data:image/svg+xml,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +

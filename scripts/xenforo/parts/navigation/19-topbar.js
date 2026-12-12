@@ -1,6 +1,6 @@
     // navigation/19-topbar.js
     // Owns: the rebuilt topbar, Explore mega-menu, account popover, mobile sheets and header notices.
-    // Exposes: buildTopbar, setupHeaderNotices, syncMobileThreadbar.
+    // Exposes: buildTopbar, setupHeaderNotices.
     // Depends on: core/06-helpers (popovers, sheets), alerts/19-alerts-popover, listing/15-listing.
     // =========================================================
     // FEATURE: topbar reformulada (ícones + popovers agrupados)
@@ -11,87 +11,6 @@
     //   "// ----" abrir/fechar popovers · docked→flutuante · sheets mobile (sino/Discover/User)
     // =========================================================
     let topbarBuilt = false;
-
-    function smgThreadBack() {
-        let sameOriginReferrer = false;
-        try {
-            sameOriginReferrer = !!document.referrer
-                && new URL(document.referrer, location.href).origin === location.origin;
-        } catch (e) {}
-
-        if (sameOriginReferrer && history.length > 1) {
-            history.back();
-            return;
-        }
-
-        const breadcrumbLinks = document.querySelectorAll('.p-breadcrumbs a[href], .breadcrumb a[href]');
-        const forumHref = breadcrumbLinks[breadcrumbLinks.length - 1]?.getAttribute('href');
-        location.href = safeHref(forumHref || '/');
-    }
-
-    // The title can arrive after the topbar (document-start/streaming). Keep the shell
-    // independent from when the native XF header appears. Prefix badges are copied as
-    // inert elements so the topbar keeps the forum's color class without copying the
-    // whole native heading (which also contains notices/actions on some themes).
-    function syncMobileThreadbar() {
-        const titleEl = document.querySelector('#smg-mobile-threadbar-title');
-        if (!titleEl) return;
-        const nativeTitle = document.querySelector('.p-body-header .p-title-value');
-        if (!nativeTitle) {
-            if (titleEl.dataset.smgThreadbarSignature === 'fallback') return;
-            titleEl.dataset.smgThreadbarSignature = 'fallback';
-            titleEl.replaceChildren();
-            const fallback = document.createElement('span');
-            fallback.className = 'smg-mobile-threadbar-title-text';
-            fallback.textContent = i18n('Thread');
-            titleEl.appendChild(fallback);
-            return;
-        }
-
-        const header = document.querySelector('.p-body-header');
-        const badgeNodes = Array.from(header ? header.querySelectorAll('.smg-thead-badges-row .label, .smg-thead-badges-row .prefix, .p-title-value .label, .p-title-value .prefix') : (nativeTitle ? nativeTitle.querySelectorAll('.label, .prefix') : []));
-        const badgeSignature = badgeNodes.map(node => (node.getAttribute('class') || '') + ':' + (node.textContent || '').replace(/\s+/g, ' ').trim()).join('|');
-        const walker = document.createTreeWalker(nativeTitle, 4, {
-            acceptNode(node) {
-                return node.parentElement && node.parentElement.closest('.smg-notices, .p-title-pageAction, .label, .prefix')
-                    ? 2 : 1;
-            }
-        });
-        const titleText = [];
-        while (walker.nextNode()) titleText.push(walker.currentNode.nodeValue);
-        const title = titleText.join(' ').replace(/\s+/g, ' ').trim();
-        const signature = [
-            title,
-            badgeSignature,
-        ].join('\u001e');
-        // processAll() also runs after DOM mutations. Do not rewrite the shell when the
-        // source title did not change: replacing children here would create a new mutation
-        // on every frame and make the observer chase its own work.
-        if (titleEl.dataset.smgThreadbarSignature === signature) return;
-        titleEl.dataset.smgThreadbarSignature = signature;
-        titleEl.replaceChildren();
-        const badgeRoots = [];
-        badgeNodes.forEach(node => {
-            // A label can be wrapped by an anchor in XenForo. Copy only the visual
-            // label, never its link, to keep the mobile topbar a single action area.
-            if (badgeRoots.some(b => b.textContent.trim() === node.textContent.trim())) return;
-            const badge = node.cloneNode(true);
-            badge.removeAttribute('id');
-            badge.removeAttribute('href');
-            badge.removeAttribute('target');
-            badge.removeAttribute('rel');
-            badge.removeAttribute('role');
-            badge.removeAttribute('tabindex');
-            badge.removeAttribute('data-xf-click');
-            badgeRoots.push(badge);
-        });
-        badgeRoots.forEach(badge => titleEl.appendChild(badge));
-
-        const text = document.createElement('span');
-        text.className = 'smg-mobile-threadbar-title-text';
-        text.textContent = (badgeRoots.length ? ' ' : '') + (title || i18n('Thread'));
-        titleEl.appendChild(text);
-    }
 
     function buildTopbar() {
         if (topbarBuilt || document.getElementById('smg-topbar-wrap')) return;
@@ -132,27 +51,6 @@
         wrap.id = 'smg-topbar-wrap';
         const bar = document.createElement('div');
         bar.id = 'smg-topbar';
-
-        // Mobile thread shell following the app-topbar pattern: back on the left, context
-        // in the center, and an empty right column to keep the title truly centered.
-        const mobileThreadbar = document.createElement('div');
-        mobileThreadbar.className = 'smg-mobile-threadbar';
-        const mobileBack = document.createElement('button');
-        mobileBack.type = 'button';
-        mobileBack.className = 'smg-mobile-threadbar-back';
-        mobileBack.setAttribute('aria-label', i18n('Back'));
-        mobileBack.title = i18n('Back');
-        mobileBack.innerHTML = ICONS.back;
-        mobileBack.addEventListener('click', smgThreadBack);
-        const mobileThreadTitle = document.createElement('span');
-        mobileThreadTitle.id = 'smg-mobile-threadbar-title';
-        mobileThreadTitle.className = 'smg-mobile-threadbar-title';
-        mobileThreadTitle.textContent = i18n('Thread');
-        const mobileThreadbarEnd = document.createElement('span');
-        mobileThreadbarEnd.className = 'smg-mobile-threadbar-end';
-        mobileThreadbarEnd.setAttribute('aria-hidden', 'true');
-        mobileThreadbar.append(mobileBack, mobileThreadTitle, mobileThreadbarEnd);
-        bar.appendChild(mobileThreadbar);
 
         // inner alinhado à largura do conteúdo (ehentai): barra é full-width, inner é centralizado
         const inner = document.createElement('div');
@@ -339,8 +237,6 @@
             return a;
         };
 
-
-        // NOTICES: ficam no banner nativo DENTRO da página (.notices--block) — não são mais recolhidos pra topbar.
 
         // ZONA DIREITA, ícone 1 — Search: abre o overlay que ocupa a topbar (Following saiu daqui → virou nav central)
         const searchBtn = iconAct(ICONS.search, 'Search');
@@ -593,7 +489,7 @@
         // traduz TODA a UI da topbar + sheets mobile (Discover/User) de uma vez.
         // só casa chaves em inglês → nome de usuário e conteúdo nativo passam intactos.
         [wrap, dSheet, uSheet].filter(Boolean).forEach(i18nDom);
-        syncMobileThreadbar();
+        document.dispatchEvent(new Event('smg:account-menu-ready'));
     }
 
     // NOTICES COLLAPSE: transforma os avisos do XenForo (.notices--block) em um collapse moderno
@@ -659,14 +555,18 @@
         const collapse = document.createElement('div');
         collapse.className = 'smg-notices-collapse';
 
-        const isExpanded = gmGet('smg-notices-expanded', '0') === '1';
+        const topbar = document.getElementById('smg-topbar-wrap');
+        const isExpanded = !topbar && gmGet('smg-notices-expanded', '0') === '1';
+        let openTrigger = null;
         if (isExpanded) collapse.classList.add('is-expanded');
 
         const head = document.createElement('div');
         head.className = 'smg-notices-collapse-head';
-        head.setAttribute('role', 'button');
-        head.setAttribute('tabindex', '0');
-        head.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'smg-notices-toggle';
+        trigger.setAttribute('aria-expanded', String(isExpanded));
+        trigger.setAttribute('aria-controls', 'smg-notices-panel');
 
         const left = document.createElement('div');
         left.className = 'smg-notices-collapse-left';
@@ -678,18 +578,38 @@
         const right = document.createElement('div');
         right.className = 'smg-notices-collapse-right';
         right.innerHTML =
-            '<span class="smg-notices-collapse-chevron" aria-hidden="true">' + ICONS.hide + '</span>' +
             '<button type="button" class="smg-notices-collapse-dismiss" title="' + i18n('Dismiss all') + '" aria-label="' + i18n('Dismiss all') + '">' +
                 ICONS.close +
             '</button>';
 
-        head.appendChild(left);
-        head.appendChild(right);
+        const chevron = document.createElement('span');
+        chevron.className = 'smg-notices-collapse-chevron';
+        chevron.setAttribute('aria-hidden', 'true');
+        chevron.innerHTML = ICONS.hide;
+        if (topbar) {
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'smg-notices-panel-close smg-notices-collapse-dismiss';
+            close.setAttribute('aria-label', i18n('Close'));
+            close.innerHTML = ICONS.close;
+            right.prepend(close);
+            right.lastElementChild.classList.add('smg-notices-dismiss-all');
+            head.append(left, right);
+            collapse.id = 'smg-topbar-notices';
+            collapse.classList.add('smg-tb-pop', 'smg-tb-pop--notices');
+            collapse.setAttribute('role', 'region');
+            collapse.setAttribute('aria-label', i18n('Notices'));
+            close.addEventListener('click', () => setTopbarOpen(false, true));
+        } else {
+            trigger.append(left, chevron);
+            head.append(trigger, right);
+        }
         collapse.appendChild(head);
 
         const body = document.createElement('div');
         body.className = 'smg-notices-collapse-body';
-        if (!isExpanded) body.hidden = true;
+        body.id = 'smg-notices-panel';
+        body.hidden = !topbar && !isExpanded;
 
         const sendDismissReq = href => {
             if (!href) return;
@@ -701,6 +621,28 @@
                 }
             } catch {}
         };
+
+        function setTopbarOpen(open, restoreFocus = false) {
+            collapse.classList.toggle('open', open);
+            openTrigger?.setAttribute('aria-expanded', String(open));
+            if (open) collapse.querySelector('.smg-notices-panel-close').focus({ preventScroll: true });
+            else if (restoreFocus) openTrigger?.focus({ preventScroll: true });
+        }
+
+        function updateNoticeCount(count) {
+            collapse.querySelector('.smg-notices-collapse-badge').textContent = count;
+
+        }
+
+        function removeNotices() {
+            setTopbarOpen(false);
+            const restore = collapse.contains(document.activeElement);
+            topbar?.querySelector('.smg-tb-notices-btn')?.remove();
+            collapse.remove();
+            if (restore && topbar) {
+                topbar.querySelector('.smg-tb-logo')?.focus({ preventScroll: true });
+            }
+        }
 
         notices.forEach(n => {
             const item = document.createElement('div');
@@ -743,11 +685,11 @@
                             collapse.style.opacity = '0';
                             collapse.style.transform = 'translateY(-6px)';
                             setTimeout(() => {
-                                if (collapse.parentNode) collapse.remove();
+                                if (collapse.parentNode) removeNotices();
                             }, 250);
                         } else {
-                            const badge = collapse.querySelector('.smg-notices-collapse-badge');
-                            if (badge) badge.textContent = remaining.length;
+                            updateNoticeCount(remaining.length);
+                            if (topbar && !collapse.contains(document.activeElement)) collapse.querySelector('.smg-notices-panel-close').focus({ preventScroll: true });
                         }
                     }, 200);
                 });
@@ -764,25 +706,14 @@
             const willExpand = body.hidden;
             body.hidden = !willExpand;
             collapse.classList.toggle('is-expanded', willExpand);
-            head.setAttribute('aria-expanded', willExpand ? 'true' : 'false');
+            trigger.setAttribute('aria-expanded', String(willExpand));
             gmSet('smg-notices-expanded', willExpand ? '1' : '0');
         };
 
-        head.addEventListener('click', e => {
-            if (e.target.closest('.smg-notices-collapse-dismiss')) return;
-            toggle();
-        });
-
-        head.addEventListener('keydown', e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                if (e.target.closest('.smg-notices-collapse-dismiss')) return;
-                e.preventDefault();
-                toggle();
-            }
-        });
+        trigger.addEventListener('click', toggle);
 
         // Botão de dispensar tudo
-        const dismissAllBtn = collapse.querySelector('.smg-notices-collapse-dismiss');
+        const dismissAllBtn = collapse.querySelector(topbar ? '.smg-notices-dismiss-all' : '.smg-notices-collapse-dismiss');
         if (dismissAllBtn) {
             dismissAllBtn.addEventListener('click', e => {
                 e.stopPropagation();
@@ -795,12 +726,36 @@
                 collapse.style.opacity = '0';
                 collapse.style.transform = 'translateY(-6px)';
                 setTimeout(() => {
-                    if (collapse.parentNode) collapse.remove();
+                    if (collapse.parentNode) removeNotices();
                 }, 250);
             });
         }
 
-        if (firstBlock && firstBlock.parentNode) {
+        if (!topbar) {
             firstBlock.parentNode.insertBefore(collapse, firstBlock);
+            return;
         }
+
+        topbar.appendChild(collapse);
+        const slot = topbar.querySelector('.smg-tb-actions');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'smg-tb-act smg-tb-notices-btn';
+        button.title = i18n('Notices');
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-controls', collapse.id);
+        button.setAttribute('aria-expanded', 'false');
+        button.innerHTML = '<span class="smg-tb-ico" aria-hidden="true">' + ICONS.megaphone + '</span>';
+        button.addEventListener('click', () => {
+            openTrigger = button;
+            setTopbarOpen(!collapse.classList.contains('open'));
+        });
+        slot.insertBefore(button, slot.querySelector('.smg-tb-bellbtn, .smg-tb-loginbtn'));
+        smgPopover({
+            inside: [collapse, button],
+            alive: () => collapse.isConnected,
+            isOpen: () => collapse.classList.contains('open'),
+            close: () => setTopbarOpen(false, collapse.contains(document.activeElement)),
+        });
+
     }

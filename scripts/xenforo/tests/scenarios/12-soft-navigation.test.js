@@ -213,7 +213,7 @@ scenario('a post link that redirects lands on the thread URL with the thread doc
     assert.equal(page.window.location.hash, '#post-9001', 'the post it pointed at stays the target');
     assert.ok(page.document.documentElement.classList.contains('smg-thread'));
     assert.ok(dockShowsThread(page), 'the dock switches to the thread arrangement');
-    assert.equal(page.$('#smg-post-goto').textContent.trim(), '2 / 9', 'the pager reads the landed page');
+    assert.equal(page.$('#smg-post-goto').textContent.trim(), '2/9', 'the pager reads the landed page');
 });
 
 scenario('a latest-post thread link that redirects shows the landed page in the pager', async t => {
@@ -222,5 +222,5 @@ scenario('a latest-post thread link that redirects shows the landed page in the 
     await go(page, '/threads/sample-thread.100/latest');
     assert.equal(page.window.location.pathname, '/threads/sample-thread.100/page-2');
     assert.ok(dockShowsThread(page));
-    assert.equal(page.$('#smg-post-goto').textContent.trim(), '2 / 9');
+    assert.equal(page.$('#smg-post-goto').textContent.trim(), '2/9');
 });

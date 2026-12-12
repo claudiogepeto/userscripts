@@ -16,6 +16,7 @@
     try { state.filter = (new URLSearchParams(location.search).get("q") || "").trim().toLowerCase(); } catch {}
 
     function teardownPlayer() {
+        document.querySelector(".pdx-download-only")?.remove();
         if (!cur) return;
         try { cur.ac.abort(); } catch {}
         clearTimeout(cur.watchdog);
@@ -102,43 +103,48 @@
         probeDurIO.observe(watchEl);
     }
 
+    function officialDownloadLink(file) {
+        return el("a", { class: "pdx-mini", href: fileDownloadUrl(file), target: "_blank", rel: "noopener" }, "Baixar no Pixeldrain");
+    }
+
     function mountPlayer(f) {
         const preview = document.querySelector(".file_preview");
         if (!preview) return;
+        if (f.allow_video_player === false) {
+            const existing = preview.querySelector(".pdx-download-only");
+            if (existing?.dataset.fileId === String(f.id)) return;
+            teardownPlayer();
+            preview.append(el("section", { class: "pdx-download-only", "data-file-id": f.id },
+                el("p", { role: "status" }, "O Pixeldrain não disponibiliza a reprodução deste vídeo."),
+                officialDownloadLink(f)));
+            return;
+        }
         if (cur && cur.kind === "video" && cur.id === f.id && cur.host.isConnected) { hideNative(preview); return; }
         teardownPlayer();
         hideNative(preview);
-        gIdx = prefIdx;
 
         const ac = new AbortController();
         const on = (e, ev, fn) => e.addEventListener(ev, fn, { signal: ac.signal });
         const video = el("video", { class: "pdx-video", playsinline: "", preload: "metadata" });
         video.volume = prefs.volume; video.muted = prefs.muted;
         on(video, "volumechange", () => { prefs.volume = video.volume; prefs.muted = video.muted; saveP(); });
-        ALIVE.forEach(ev => on(video, ev, () => { if (cur) { cur.alive = true; clearTimeout(cur.watchdog); cur.fail.style.display = "none"; } setMirrorLoading(false); }));
-        on(video, "error", () => nextMirror("Erro no player"));
-
-        const fail = el("div", { class: "pdx-fail" },
-            el("div", null, "Todos os mirrors falharam para este arquivo."),
-            el("div", { class: "pdx-failrow" },
-                el("button", { class: "pdx-mini", onClick: () => { gIdx = prefIdx; applyMirror(cur.media); } }, "↻ Tentar de novo"),
-                el("a", { class: "pdx-mini", href: "https://pixeldrain.com/api/file/" + f.id, target: "_blank", rel: "noopener" }, "Abrir no oficial")));
-        fail.style.display = "none";
-
-        const host = el("div", { class: "pdx-host pdx-pl" }, video, fail);
+        const host = el("div", { class: "pdx-host pdx-pl" }, video);
+        on(video, "error", () => {
+            if (cur?.media !== video || host.querySelector(".pdx-fail")) return;
+            host.append(el("div", { class: "pdx-fail" },
+                el("div", { role: "status" }, "Não foi possível reproduzir este vídeo no Pixeldrain."),
+                el("div", { class: "pdx-failrow" }, officialDownloadLink(f))));
+        });
         buildPlayerControls(host, video, "", ac, {
             nav: navItem,
             sideNav: (() => { const al = albumInfo(); return !!(al && al.files.length > 1); })(),
-            // download pelo mirror atual; o widget de mirror fica sobre o player
-            download: () => { const cf = state.file; if (cf) window.open(M().dl(cf.id), "_blank"); },
-            downloadTitle: "Baixar via mirror",
-            overlay: [buildPlayerMirrorWidget()],
+            download: () => window.open(fileDownloadUrl(f), "_blank", "noopener"),
+            downloadTitle: "Baixar no Pixeldrain",
             ignoreKeys: inGallery,
-            quietSeek: () => !!(cur && cur.restoring),
         });
         preview.appendChild(host);
-        cur = { id: f.id, kind: "video", preview, host, media: video, fail, ac, alive: false, watchdog: null, file: f };
-        applyMirror(video);
+        cur = { id: f.id, kind: "video", preview, host, media: video, ac };
+        video.src = OFFICIAL.file(encodeURIComponent(f.id));
     }
 
     function appendImageChrome(host, f) {

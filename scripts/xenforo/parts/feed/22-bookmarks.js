@@ -77,7 +77,7 @@
             }
 
             // thumb da THREAD (da linha, se ela tiver, ou do cache); o avatar do autor nunca vira thumb
-            const thumb = threadThumbUrl(row) || thumbCacheGet(href, title) || '';
+            const thumb = threadThumbUrl(row) || thumbCacheGet(href) || '';
             const authorA = row.querySelector('.contentRow-minor a.username, .contentRow-minor a[href*="/members/"], .structItem-parts a.username, a.username, a[href*="/members/"]');
             const author = (authorA && authorA.textContent.trim()) || (row.querySelector('.contentRow-figure .avatar[title], .avatar[title]') || {}).title || '';
             let note = ((row.querySelector('.contentRow-snippet, .structItem-snippet') || {}).textContent || '').replace(/\s+/g, ' ').trim();

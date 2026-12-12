@@ -201,6 +201,91 @@
         return (s || '').toLowerCase().replace(/^[#\s]+|[#\s]+$/g, '').trim();
     }
 
+    const SEARCH_RESULT_TITLE = '.contentRow-title, .contentRow-header, h3, .structItem-title';
+    const SEARCH_RESULT_BADGE = '.labelLink, .label, .prefix, [class*="label--"], [class*="prefix--"], .tagItem, a[href*="/tags/"]';
+
+    function searchSocialHandle(str) {
+        if (!str) return '';
+        let s = str.trim();
+        const m = s.match(/(?:https?:\/\/)?(?:www\.)?(?:instagram\.com|threads\.net|twitter\.com|x\.com|tiktok\.com|onlyfans\.com|fansly\.com|patreon\.com|t\.me|telegram\.me|youtube\.com|reddit\.com\/(?:user|u))\/(?:@)?([a-zA-Z0-9_.-]+)/i);
+        if (m && m[1]) {
+            s = m[1];
+        } else if (/^@([a-zA-Z0-9_.-]+)$/.test(s)) {
+            s = s.slice(1);
+        }
+        return s.replace(/[/?#].*$/, '').replace(/[/]$/, '').trim();
+    }
+
+    function forumSearchAction() {
+        const action = document.querySelector('form[data-xf-init="quick-search"]')?.getAttribute('action');
+        if (!action) return '/search/search';
+        try {
+            const base = document.querySelector('base[href]') ? document.baseURI : new URL('/', location.href);
+            const url = new URL(action, base);
+            if (url.origin === location.origin && /\/search\/search\/?$/.test(url.pathname)) return url.pathname;
+        } catch {}
+        return '/search/search';
+    }
+
+    function flexibleSearchKeywords(text, prefix) {
+        return [...new Set(searchWords(searchSocialHandle(text)))].map(word =>
+            prefix && word.length >= 3 ? word + '*' : word).join(' OR ');
+    }
+
+    function searchWords(text) {
+        return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    }
+
+    function searchTitleLink(row) {
+        const sections = ['.contentRow-title', '.structItem-title', 'h3', '.contentRow-header', '.contentRow-main'];
+        for (const selector of sections) {
+            const section = row.matches(selector) ? row : row.querySelector(selector);
+            if (!section) continue;
+            const links = section.matches('a[href]') ? [section] : section.querySelectorAll('a[href]');
+            const title = Array.from(links).find(link => !link.matches('.username, .avatar, ' + SEARCH_RESULT_BADGE) &&
+                !link.closest('.contentRow-snippet, .contentRow-minor, .contentRow-extra'));
+            if (title) return title;
+        }
+        return null;
+    }
+
+    function searchTitleText(link) {
+        if (!link) return '';
+        const clone = link.cloneNode(true);
+        clone.querySelectorAll(SEARCH_RESULT_BADGE).forEach(el => el.remove());
+        return clone.textContent.replace(/\s+/g, ' ').trim();
+    }
+
+    function searchBadgeKey(value) {
+        return normalizeTag(value).replace(/^[\[\]\s]+|[\[\]\s]+$/g, '').replace(/\s+/g, ' ');
+    }
+
+    // Match tiers first, then term coverage and title length. Equal scores keep server order.
+    function orderSearchResults(rows, query, options) {
+        const phrase = query.join(' ');
+        const compact = query.join('');
+        const terms = [...new Set(query)];
+        if (!terms.length) return rows;
+        const scored = rows.map(row => {
+            const words = searchWords(row.title);
+            const title = words.join(' ');
+            const whole = terms.filter(term => words.includes(term)).length;
+            const matched = terms.filter(term => words.some(word =>
+                word === term || (options.prefix && term.length >= 3 && word.startsWith(term)))).length;
+            const exact = title === phrase;
+            const joinedMatch = (words.length === 1 || query.length === 1) && words.join('') === compact;
+            const partial = terms.some(term => term.length >= 3 && words.some(word => word.includes(term)));
+            const tier = exact ? 7 : joinedMatch ? 6 : (' ' + title + ' ').includes(' ' + phrase + ' ') ? 5
+                : whole === terms.length ? 4 : matched === terms.length ? 3 : matched ? 2 : partial ? 1 : 0;
+            return { row, tier, whole, matchesTitle: exact || joinedMatch || matched === terms.length, matched, length: words.length };
+        }).filter(entry => !options.titles || entry.matchesTitle);
+        if (!options.date) {
+            scored.sort((a, b) => b.tier - a.tier || b.whole - a.whole || b.matched - a.matched ||
+                (a.tier >= 2 ? a.length - b.length : 0));
+        }
+        return scored.map(entry => entry.row);
+    }
+
     // posição do 1º padrão que casa com o texto (ordem de prioridade); 999 = nenhum
     function getPatternOrder(patterns, text) {
         for (let i = 0; i < patterns.length; i++) {
@@ -700,8 +785,9 @@
     function addSwipeClose(panel, closeFn, isActive, drawer) {
         if (!panel || typeof closeFn !== 'function') return;
         let y0 = 0, dy = 0, h0 = 0, drag = false;
-        const halfH = () => Math.round(window.innerHeight * DRAWER_HALF);
-        const fullH = () => window.innerHeight - 12;
+        const viewportHeight = () => window.visualViewport?.height || window.innerHeight;
+        const halfH = () => Math.round(viewportHeight() * (drawer?.startRatio || DRAWER_HALF));
+        const fullH = () => viewportHeight() - (drawer?.startRatio ? 0 : 12);
         panel.addEventListener('touchstart', e => {
             drag = false;
             if (e.touches.length !== 1) return;
@@ -763,8 +849,14 @@
     // consome o estado (history.back). key = o elemento; onPop = como a UI fecha quando o voltar chega.
     // fromPop/fromNav: quem já mexeu no history (popstate, navegação) não pode dar outro back.
     const smgModalIsOpen = key => smgSheets.open.some(m => m.key === key);
-    function smgModalOpen(key, onPop) {
+    function smgModalOpen(key, onPop, replaceKey) {
         if (!key || smgModalIsOpen(key)) return;
+        const top = smgSheets.open[smgSheets.open.length - 1];
+        if (top && top.key === replaceKey) {
+            // Reuse the history entry when the options sheet opens the settings dialog.
+            smgSheets.open[smgSheets.open.length - 1] = { key, onPop };
+            return;
+        }
         smgLockScroll();
         smgSheets.open.push({ key, onPop });
         try { history.pushState({ smgSheet: true }, ''); } catch (e) {}
@@ -792,10 +884,11 @@
         }
         return closed;
     }
-    function smgSheetOpen(sheet) {
+    function smgSheetOpen(sheet, replaceSheet) {
         if (!sheet || smgModalIsOpen(sheet)) return;
-        sheet.classList.remove('is-full');   // drawer sempre abre na metade
-        smgModalOpen(sheet, () => sheet.classList.remove('open'));
+        replaceSheet?.classList.remove('open');
+        sheet.classList.remove('is-full');
+        smgModalOpen(sheet, () => sheet.classList.remove('open'), replaceSheet);
         sheet.classList.add('open');
     }
     function smgSheetClose(sheet, fromPop) {
@@ -911,10 +1004,10 @@
     // mapa e a thread 12345 de um viraria a foto da thread 12345 do outro. Cada fórum tem o seu.
     const THUMBC_SITE = /socialmediagirls/i.test(location.hostname) ? 'smg' : 'sc';
     const THUMBC_KEY = 'smg-thumb-cache-' + THUMBC_SITE;
-    const THUMBTPL_KEY = 'smg-thumb-tpl-' + THUMBC_SITE;
-    const THUMBC_MAX = 1400, THUMBC_KEEP = 1000;   // ~2 chaves por thread (id + título) → teto em ~700 threads
+    const THUMBC_MAX = 1400, THUMBC_KEEP = 1000;
+    const THUMBC_PRIORITY = { header: 1, listing: 2, latest: 3 };
     let thumbCache = null, thumbCacheT = 0, thumbCacheBound = false;
-    const followedThumbsMap = new Map();
+    const thumbCachePending = Object.create(null);
 
     // URL da thumb da THREAD (não do avatar do autor): simpcity põe no background-image de um <img>
     // 1x1 (.dcThumbnail), SMG usa <img src> real (.dtt-thread-thumbnail). Só esses dois holders contam
@@ -929,35 +1022,41 @@
         // a imagem padrão do fórum (no_image, o logo do site) não é foto da thread: sem URL, quem chama usa o placeholder
         return (/^data:/i.test(u) || /defaultThumbnailImage|no_image/i.test(u)) ? '' : u;
     }
-    // chave da thread: o ID quando a URL tem (o normal no XF: /threads/slug.123/). O SLUG só entra
-    // quando NÃO há id — usá-lo como reserva geral seria pior que perder a foto: dois tópicos de
-    // mesmo título (comum) colidiriam e um mostraria a foto do outro.
-    function threadIdOf(href) {
-        const seg = String(href || '').match(/\/threads\/([^/?#]+)/);
-        const id = seg && seg[1].match(/(\d+)$/);
-        return id ? id[1] : '';
+    function latestThreadPostLink(row) {
+        return row.querySelector('.structItem-latestDate')?.closest('a[href]')
+            || row.querySelector('.structItem-cell--latest a[href*="/post-"], .structItem-cell--latest a[href*="/posts/"]');
     }
-    function threadSlugOf(href) {
-        const seg = String(href || '').match(/\/threads\/([^/?#]+)/);
-        if (!seg) return '';
-        const slug = seg[1].replace(/\.\d+$/, '').toLowerCase();
-        return (slug && !/^\d+$/.test(slug)) ? 's:' + slug : '';
+
+    function sameSiteThumbTarget(href) {
+        if (!href) return null;
+        try {
+            const url = new URL(href, location.origin);
+            return url.origin === location.origin ? url : null;
+        } catch { return null; }
     }
-    // chave por TÍTULO. Os alertas do XF linkam pro POST (/posts/50320449/) e não dizem em lugar
-    // nenhum de que thread se trata — o único elo com a listagem é o texto do título. Normalizado
-    // igual dos dois lados (o limpador de alertas troca | e / por vírgula), casa alerta × listagem.
-    // Ressalva: dois tópicos de MESMO título dividem a chave; na prática são a mesma modelo em
-    // fóruns diferentes, então a foto sai plausível — e é melhor que linha nenhuma ter foto.
-    function threadTitleKey(t) {
-        const s = String(t || '').replace(/ /g, ' ')   // &nbsp; (o alerta separa os chips com ele)
-            .replace(/[|/]/g, ',').replace(/\s*,\s*/g, ', ')
-            .replace(/\s+/g, ' ').trim().toLowerCase();
-        return s.length >= 3 ? 't:' + s : '';
+
+    function thumbThreadKey(url) {
+        return url?.pathname.match(/\/threads\/(?:[^/]+\.)?(\d+)(?:\/|$)/)?.[1] || '';
     }
+
+    function thumbPostKey(url) {
+        if (!url) return '';
+        const match = url.pathname.match(/\/posts\/(\d+)\/?$/)
+            || (thumbThreadKey(url) && (url.pathname.match(/\/post-(\d+)\/?$/) || url.hash.match(/^#(?:js-)?post-(\d+)$/)));
+        if (match) return 'p:' + match[1];
+        const id = /\/goto\/post\/?$/.test(url.pathname) && url.searchParams.get('id');
+        return id && /^\d+$/.test(id) ? 'p:' + id : '';
+    }
+
+    function readThumbCache() {
+        try {
+            const cache = JSON.parse(gmGet(THUMBC_KEY, '{}'));
+            return cache && typeof cache === 'object' && !Array.isArray(cache) ? cache : {};
+        } catch { return {}; }
+    }
+
     function thumbCacheAll() {
-        if (thumbCache) return thumbCache;
-        try { thumbCache = JSON.parse(gmGet(THUMBC_KEY, '{}')) || {}; } catch (e) { thumbCache = {}; }
-        return thumbCache;
+        return thumbCache || (thumbCache = readThumbCache());
     }
     // ZOOM NO HOVER: a foto do cabeçalho do tópico e as fotos do rail de alertas abrem ampliadas num preview
     // flutuante enquanto o mouse está em cima. Um listener delegado no document (cabeçalho e rail se refazem a
@@ -998,126 +1097,83 @@
         document.addEventListener('smg:page', hide);
     }
 
-    // ordem: id da thread (exato) → título (único elo quando o link é de /posts/N) → padrão de URL
-    function thumbCacheGet(href, title) {
-        const id = threadIdOf(href);
-        const slug = (!id && threadSlugOf(href));
-        const titleK = threadTitleKey(title);
-        const canon = (href) ? canonicalThreadPath(href) : '';
-
-        // 1. In-memory followed thumbs (IndexedDB)
-        if (followedThumbsMap.size) {
-            if (id && followedThumbsMap.has(id)) return followedThumbsMap.get(id);
-            if (canon && followedThumbsMap.has(canon)) return followedThumbsMap.get(canon);
-            if (slug && followedThumbsMap.has(slug)) return followedThumbsMap.get(slug);
-            if (titleK && followedThumbsMap.has(titleK)) return followedThumbsMap.get(titleK);
-        }
-
-        // 2. Persistent thumbCache (localStorage)
+    function thumbCacheGet(href) {
+        const target = sameSiteThumbTarget(href);
         const all = thumbCacheAll();
-        const keys = [id, slug, titleK].filter(Boolean);
-        for (const k of keys) { const rec = all[k]; if (rec && rec.u) return rec.u; }
-        return id ? thumbTplApply(id) : '';
+        const id = thumbThreadKey(target) || all[thumbPostKey(target)]?.thread;
+        const rec = all[id];
+        return rec && Object.hasOwn(THUMBC_PRIORITY, rec.source) ? rec.u : '';
     }
 
-    // PADRÃO de URL das thumbs. Nos dois fóruns a thumb é um arquivo derivado do ID da thread
-    // (ex.: /data/thread_thumbnails/12/12345.jpg). Aprendendo esse formato a partir do que já foi
-    // colhido, dá pra montar a URL de QUALQUER thread — inclusive as que nunca apareceram numa
-    // listagem, que é o caso da maioria dos alertas quando se está lendo uma thread.
-    // Só vale depois de CONFERIDO contra outras entradas do cache: se a URL tiver hash/assinatura
-    // (não derivável), nenhum padrão passa na conferência e tudo segue como antes (glifo).
-    // Errar é barato: a imagem 404 cai no onerror e a linha volta pro glifo.
-    let thumbTpl = null;   // null = ainda não tentei · '' = não derivável
-    const thumbTplFill = (tpl, id) =>
-        tpl.split('%id%').join(id).split('%b%').join(String(Math.floor(parseInt(id, 10) / 1000)));
-    function thumbTplLearn() {
+    function thumbCachePut(href, url, source, postHref) {
+        const id = thumbThreadKey(sameSiteThumbTarget(href));
+        if (!id || !url || !Object.hasOwn(THUMBC_PRIORITY, source)) return false;
+        try { url = new URL(url, location.origin).href; } catch { return false; }
+        if (!/^https?:/i.test(url)) return false;
+
         const all = thumbCacheAll();
-        const ids = Object.keys(all).filter(k => /^\d+$/.test(k) && all[k] && all[k].u);   // só as chaves de ID (as de slug não derivam nada)
-        if (ids.length < 4) return '';   // amostra pequena demais pra conferir
-        for (const id of ids.slice(0, 10)) {
-            const url = all[id].u;
-            let tpl = url.split(id).join('%id%');
-            if (tpl === url) continue;                       // o id nem aparece na URL → não é derivável
-            const bucket = String(Math.floor(parseInt(id, 10) / 1000));
-            tpl = tpl.replace('/' + bucket + '/', '/%b%/');   // pasta de "milhar", quando o host usa uma
-            const hits = ids.filter(x => x !== id && thumbTplFill(tpl, x) === all[x].u).length;
-            if (hits >= 3) return tpl;                        // reproduziu outras 3 → é o padrão da casa
+        const old = all[id];
+        let changed = false;
+        const write = (key, rec) => {
+            all[key] = rec;
+            thumbCachePending[key] = rec;
+            changed = true;
+        };
+        if ((!old || (THUMBC_PRIORITY[old.source] || 0) <= THUMBC_PRIORITY[source]) &&
+            (old?.source !== source || old.u !== url)) {
+            write(id, { u: url, source, t: Date.now() });
         }
-        return '';
-    }
-    function thumbTplApply(id) {
-        if (thumbTpl === null) {
-            thumbTpl = gmGet(THUMBTPL_KEY, '') || '';
-            const learned = thumbTplLearn();                  // re-aprende quando o cache cresce (padrão pode mudar)
-            if (learned && learned !== thumbTpl) { thumbTpl = learned; gmSet(THUMBTPL_KEY, learned); }
+
+        const postTarget = sameSiteThumbTarget(postHref);
+        const postKey = thumbPostKey(postTarget);
+        const postThread = thumbThreadKey(postTarget);
+        if (postKey && (!postThread || postThread === id) && all[postKey]?.thread !== id) {
+            write(postKey, { thread: id, t: Date.now() });
         }
-        return thumbTpl ? thumbTplFill(thumbTpl, id) : '';
-    }
-    function thumbCachePut(href, url, title) {
-        if (!url) return false;
-        const keys = [threadIdOf(href) || threadSlugOf(href), threadTitleKey(title)].filter(Boolean);
-        if (!keys.length) return false;
-        const all = thumbCacheAll();
-        if (keys.every(k => all[k] && all[k].u === url)) return false;   // nada mudou → não suja o cache nem agenda gravação
-        const rec = { u: url, t: Date.now() };
-        keys.forEach(k => { all[k] = rec; });
-        thumbTpl = null;   // amostra nova → o padrão é re-aprendido no próximo lookup
-        if (!thumbCacheBound) {   // sair da página antes do debounce não pode jogar fora o que já foi colhido
+        if (!changed) return false;
+        if (!thumbCacheBound) {
             thumbCacheBound = true;
             window.addEventListener('pagehide', () => { if (thumbCacheT) { clearTimeout(thumbCacheT); thumbCacheFlush(); } });
         }
-        if (!thumbCacheT) thumbCacheT = setTimeout(thumbCacheFlush, 1500);   // grava em lote (uma listagem inteira = 1 escrita)
+        if (!thumbCacheT) thumbCacheT = setTimeout(thumbCacheFlush, 1500);
         return true;
     }
+
     function thumbCacheFlush() {
         thumbCacheT = 0;
-        const all = thumbCacheAll();
+        const all = readThumbCache();
+        Object.entries(thumbCachePending).forEach(([key, rec]) => {
+            const current = all[key];
+            const priority = THUMBC_PRIORITY[rec.source] || 0;
+            const currentPriority = THUMBC_PRIORITY[current?.source] || 0;
+            if (priority > currentPriority || (priority === currentPriority && rec.t >= (current?.t || 0))) all[key] = rec;
+            delete thumbCachePending[key];
+        });
         const keys = Object.keys(all);
-        if (keys.length > THUMBC_MAX) {   // LRU simples: mantém os KEEP mais recentes
+        if (keys.length > THUMBC_MAX) {
             keys.sort((a, b) => (all[b].t || 0) - (all[a].t || 0)).slice(THUMBC_KEEP).forEach(k => { delete all[k]; });
         }
+        thumbCache = all;
         gmSet(THUMBC_KEY, JSON.stringify(all));
+        repaintThreadThumbs();
     }
 
-    function indexFollowedThumbs(items) {
-        if (!Array.isArray(items)) return;
-        let fresh = 0;
-        items.forEach(it => {
-            if (!it || !it.thumbnail_url) return;
-            const thumb = it.thumbnail_url;
-            const path = it.path || '';
-            const title = it.thread_name || '';
-            const id = threadIdOf(path);
-            const slug = threadSlugOf(path);
-            const titleK = threadTitleKey(title);
-            const canon = (path) ? canonicalThreadPath(path) : path;
-
-            if (id) followedThumbsMap.set(id, thumb);
-            if (slug) followedThumbsMap.set(slug, thumb);
-            if (canon) followedThumbsMap.set(canon, thumb);
-            if (titleK) followedThumbsMap.set(titleK, thumb);
-            if (thumbCachePut(path, thumb, title)) fresh++;
-        });
-        if (fresh) {
-            const dock = document.getElementById('smg-alpop');
-            if (dock) repaintAlertThumbs(dock);
-        }
+    function repaintThreadThumbs() {
+        repaintAlertThumbs(document.getElementById('smg-alpop'));
+        if (location.pathname.includes('/account/alerts')) repaintAlertThumbs(document.querySelector('.p-body'));
+        const hero = document.querySelector('.smg-thead-hero');
+        if (hero) paintThreadHeaderThumb(hero);
     }
-    // pass do processAll: colhe as thumbs das listagens que aparecerem (guard por elemento → idle é NodeList vazia)
+
     function harvestThreadThumbs(roots) {
-        let fresh = 0;
+        let fresh = false;
         eachIn(roots, '.structItem--thread:not([data-smg-tc])', it => {
-            it.setAttribute('data-smg-tc', '1');   // marca ANTES dos guards (REGRA DE OURO)
-            const a = it.querySelector('.structItem-title a[href*="/threads/"]');
-            if (!a) return;
-            const u = threadThumbUrl(it);
-            if (u && thumbCachePut(a.getAttribute('href'), u, a.textContent)) fresh++;
+            it.dataset.smgTc = '1';
+            const href = it.querySelector('.structItem-title a[href*="/threads/"]')?.getAttribute('href');
+            const latest = latestThreadPostLink(it);
+            if (thumbCachePut(href, threadThumbUrl(it), 'listing', latest?.getAttribute('href'))) fresh = true;
         });
-        // colheu foto nova → os alertas JÁ na tela que esperavam por ela pintam agora (sem refresh).
-        // Escopado no painel: é onde alerta mora, e evita varrer o documento a cada pass.
-        if (!fresh) return;
-        const dock = document.getElementById('smg-alpop');
-        if (dock) repaintAlertThumbs(dock);
+        if (fresh) repaintThreadThumbs();
     }
 
     // IntersectionObserver "once": ao entrar na viewport (rootMargin/threshold em opts), des-observa o
@@ -1342,6 +1398,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'smg-multiselect-btn';
+        btn.setAttribute('aria-expanded', 'false');
         btn.innerHTML =
             `<span class="smg-multiselect-btn-icon">${ICONS.filter || ICONS.sliders}</span>` +
             `<span>${opts.buttonLabel || i18n('Tags')}</span>` +
@@ -1398,8 +1455,15 @@
                 const b = currentBadges.find(x => (x.name || '').toLowerCase() === tagKey) || { name: tagKey, type: 'prefix' };
                 const pill = document.createElement('span');
                 pill.className = 'smg-multiselect-pill';
-                pill.innerHTML = `<span>${(b.type === 'tag' ? '#' : '') + b.name}</span><button type="button" class="smg-multiselect-pill-del" data-tag="${tagKey}">✕</button>`;
-                pill.querySelector('.smg-multiselect-pill-del').addEventListener('click', (e) => {
+                const name = document.createElement('span');
+                name.textContent = (b.type === 'tag' ? '#' : '') + b.name;
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'smg-multiselect-pill-del';
+                remove.setAttribute('aria-label', i18n('Remove') + ' ' + b.name);
+                remove.textContent = '✕';
+                pill.append(name, remove);
+                remove.addEventListener('click', (e) => {
                     e.stopPropagation();
                     activeSet.delete(tagKey);
                     updateBadgeCount();
@@ -1486,7 +1550,9 @@
             const willOpen = open != null ? open : pop.hidden;
             pop.hidden = !willOpen;
             btn.classList.toggle('is-open', willOpen);
+            btn.setAttribute('aria-expanded', String(willOpen));
             if (willOpen) {
+                if (opts.getBadges) currentBadges = opts.getBadges();
                 renderList();
                 updateBadgeCount();
                 setTimeout(() => searchInput.focus(), 50);
@@ -1498,8 +1564,12 @@
             toggleOpen();
         });
 
-        pop.addEventListener('click', (e) => {
+        pop.addEventListener('click', e => e.stopPropagation());
+        pop.addEventListener('keydown', e => {
+            if (e.key !== 'Escape') return;
             e.stopPropagation();
+            toggleOpen(false);
+            btn.focus();
         });
 
         searchInput.addEventListener('input', () => {
@@ -1527,6 +1597,7 @@
         smgPopover({   // antes: um listener por instância, nunca removido (as instâncias são recriadas)
             inside: [container],
             isOpen: () => !pop.hidden,
+            escape: false,
             close: () => toggleOpen(false),
             alive: () => { if (container.isConnected) msMounted = true; return container.isConnected || !msMounted; },
         });

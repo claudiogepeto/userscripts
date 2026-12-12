@@ -54,6 +54,7 @@ const PART_FILES = [
     'styles/07-feed.js',
     'styles/08-alertpopover.js',
     'styles/09-paint.js',
+    'styles/10-footer.js',
     'core/06-helpers.js',
     'feed/06b-feed-db.js',
     'thread/07-posts-misc.js',

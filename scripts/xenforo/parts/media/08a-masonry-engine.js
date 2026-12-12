@@ -197,7 +197,6 @@
         const maxVideoHeight = videoItems && videoItems.some(Boolean) ? masonryMediaHeight() : 0;
         const res = masonryPlace(ratios, st.width, { gap: st.gap, spans, videoItems, maxVideoHeight });
         if (container.dataset.smgCols !== String(res.cols)) container.dataset.smgCols = res.cols;
-        container.dataset.smgRelayoutDone = '1';
         if (!st.width) return res;
         items.forEach((it, i) => {
             const b = res.boxes[i];
@@ -215,6 +214,7 @@
         });
         const hv = res.height + 'px';
         if (container.style.height !== hv) container.style.setProperty('height', hv, 'important');
+        if (container.dataset.smgRelayoutDone !== '1') container.dataset.smgRelayoutDone = '1';
         return res;
     }
     // a container coming back from display:none is laid out NOW from its current width (the observer

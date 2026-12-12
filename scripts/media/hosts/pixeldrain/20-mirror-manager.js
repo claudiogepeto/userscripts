@@ -15,26 +15,11 @@
     }
 
     function applyMirror(media) {
-        if (!cur || cur.media !== media) return;
+        if (!cur || cur.kind === "video" || cur.media !== media) return;
         cur.fail.style.display = "none";
         const mirror = M();
-        log("→ Aplicando mirror:", mirror.name, cur.id);
 
-        if (cur.kind === "video") {
-            const t = media.currentTime, paused = media.paused;
-            media.src = mirror.file(cur.id);
-            try { media.load(); } catch {}
-            if (t > 0) {
-                media.addEventListener("loadedmetadata", function once() {
-                    if (cur) cur.restoring = true;
-                    try {
-                        media.currentTime = t;
-                        if (!paused) media.play().catch(() => {});
-                    } catch {}
-                    media.addEventListener("seeked", () => { if (cur) cur.restoring = false; }, { once: true });
-                }, { once: true });
-            }
-        } else if (cur.kind === "image") {
+        if (cur.kind === "image") {
             media.src = mirror.file(cur.id);
         } else if (cur.kind === "text") {
             loadTextContent(cur.host, cur.file);
@@ -46,7 +31,7 @@
     }
 
     function armWatchdog() {
-        if (!cur) return;
+        if (!cur || cur.kind === "video") return;
         clearTimeout(cur.watchdog);
         cur.alive = false;
         cur.watchdog = setTimeout(() => {
@@ -58,7 +43,7 @@
     }
 
     function nextMirror(reason = "Erro no carregamento") {
-        if (!cur) return;
+        if (!cur || cur.kind === "video") return;
         const oldName = M().name;
         if (gIdx < MIRRORS.length - 1) {
             gIdx++;

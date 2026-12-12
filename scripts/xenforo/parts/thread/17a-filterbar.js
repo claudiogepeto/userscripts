@@ -1,7 +1,7 @@
     // thread/17a-filterbar.js
     // Owns: the filter bar (pager, sort, actions), thread header, sticky sync, follow button and THE thread card (decorateThreadCard).
     // Exposes: buildThreadHeader, unifyThreadHeader, createStickySync, threadFollowButton, decorateThreadCard, smgPopHost, smgPagerShow.
-    // Depends on: core/06-helpers, feed/06b-feed-db, feed/22-feed-sync, following/17b-watched-list.
+    // Depends on: core/06-helpers, feed/06b-feed-db, feed/22-feed-sync, following/17b-watched-list, runtime/21-init-features (cross-forum search).
     // =========================================================
     // BARRA ÚNICA SEGMENTADA (filter bar) — SMG · thread + fórum
     // Um componente só (pager · ordenar · ações). Espelha os links do XF e
@@ -55,47 +55,58 @@
         return el;
     }
 
-    // popover ancorado num botão (abre no clique, fecha clicando fora). pop é position:fixed →
-    // posiciono acima do botão na hora de abrir (escapa o overflow:hidden da barra).
+    let activeBarPopover = null;
+    let barPopoverSequence = 0;
+
+    // Keep bar popovers in the body so the toolbar cannot clip them.
     function smgPopHost(triggerBtn, popEl) {
         const host = document.createElement('span');
         host.className = 'smg-bar-pophost';
-        // O POPOVER MORA NO <body>, não dentro da barra: o header tem clip-path (é ele que faz o fundo
-        // ir de ponta a ponta sem criar scroll lateral) e clip em ancestral RECORTA descendentes, mesmo
-        // com position:fixed — o popover aparecia cortado logo abaixo da barra.
+        popEl.id = 'smg-bar-popover-' + ++barPopoverSequence;
+        triggerBtn.setAttribute('aria-controls', popEl.id);
+        triggerBtn.setAttribute('aria-expanded', 'false');
         document.body.appendChild(popEl);
         const place = () => {
-            const r = triggerBtn.getBoundingClientRect();
-            popEl.style.left = Math.round(r.left + r.width / 2) + 'px';
-            // ABAIXO do botão: a barra vive no topo da tela (header sticky), então abrir pra cima
-            // jogava o popover pra fora da viewport. Se não couber embaixo, aí sim abre pra cima.
-            const espacoAbaixo = window.innerHeight - r.bottom;
-            const alturaPop = popEl.offsetHeight || 56;
-            if (espacoAbaixo >= alturaPop + 12) {
-                popEl.style.top = Math.round(r.bottom + 8) + 'px';
-                popEl.style.transform = 'translate(-50%, 0)';
-            } else {
-                popEl.style.top = Math.round(r.top - 8) + 'px';
-                popEl.style.transform = 'translate(-50%, -100%)';
-            }
+            const rect = triggerBtn.getBoundingClientRect();
+            const halfWidth = popEl.offsetWidth / 2;
+            const center = Math.max(halfWidth + 8, Math.min(rect.left + rect.width / 2, innerWidth - halfWidth - 8));
+            popEl.style.left = Math.round(center) + 'px';
+            const below = innerHeight - rect.bottom >= (popEl.offsetHeight || 56) + 12;
+            popEl.style.top = Math.round(below ? rect.bottom + 8 : rect.top - 8) + 'px';
+            popEl.style.transform = below ? 'translate(-50%, 0)' : 'translate(-50%, -100%)';
         };
+        const close = (restore = popEl.contains(document.activeElement)) => {
+            if (activeBarPopover === close) activeBarPopover = null;
+            host.classList.remove('open');
+            popEl.classList.remove('open');
+            triggerBtn.setAttribute('aria-expanded', 'false');
+            if (restore && triggerBtn.isConnected) triggerBtn.focus({ preventScroll: true });
+        };
+        const focusable = () => Array.from(popEl.querySelectorAll('input:not(:disabled), button:not(:disabled)'));
         triggerBtn.addEventListener('click', e => {
-            e.preventDefault(); e.stopPropagation();
-            const abrir = !popEl.classList.contains('open');
-            document.querySelectorAll('.smg-bar-pop.open').forEach(p => p.classList.remove('open'));   // um por vez
-            host.classList.toggle('open', abrir);
-            popEl.classList.toggle('open', abrir);
-            if (abrir) { place(); setTimeout(() => { const i = popEl.querySelector('input'); if (i) { i.focus(); i.select(); } }, 0); }
+            e.preventDefault();
+            e.stopPropagation();
+            if (activeBarPopover === close) { close(true); return; }
+            activeBarPopover?.(false);
+            activeBarPopover = close;
+            host.classList.add('open');
+            popEl.classList.add('open');
+            triggerBtn.setAttribute('aria-expanded', 'true');
+            place();
+            const first = focusable()[0];
+            first?.focus({ preventScroll: true });
+            if (first?.matches('input')) first.select();
         });
-        // fechar clicando fora / Esc / reposicionar no scroll: registro único (smgPopover). O popover não é
-        // descendente do host, então os dois entram na checagem; quando a barra sai com a página
-        // (soft-nav), o popover que mora no <body> sai junto.
+        popEl.addEventListener('keydown', e => {
+            if (e.key !== 'Tab') return;
+            const controls = focusable();
+            if (document.activeElement === (e.shiftKey ? controls[0] : controls.at(-1))) close(true);
+        });
         smgPopover({
-            inside: [host, popEl], place,
+            inside: [host, popEl], place, close,
             isOpen: () => popEl.classList.contains('open'),
-            close: () => { host.classList.remove('open'); popEl.classList.remove('open'); },
             alive: () => host.isConnected,
-            onDispose: () => popEl.remove(),
+            onDispose: () => { close(false); popEl.remove(); },
         });
         host.append(triggerBtn);
         return host;
@@ -312,31 +323,46 @@
         return n ? g : null;
     }
 
-    // GRUPO 4 — "Mais" (•••): menu nativo + botões diretos não-primários (ex.: Bump), deduplicados.
-    // Cada linha PROXY-CLICA o nativo (preserva overlay/menu do XF) → nada some.
-    function smgMoreButton(bo) {
-        const moreTrigger = bo.querySelector('.menuTrigger, button[data-xf-click="menu"]');
-        const moreMenu = moreTrigger && (moreTrigger.parentElement?.querySelector('.menu .menu-content')
-            || (moreTrigger.closest('.buttonGroup-buttonWrapper') || {}).querySelector?.('.menu-content'));
-        const items = [], seen = new Set();
-        const push = (el, label) => {
-            const key = (label || '').toLowerCase().replace(/\s+/g, ' ').trim();
-            if (!key || seen.has(key)) return; seen.add(key);
-            items.push({ label: (label || '').trim(), el });
-        };
-        if (moreMenu) moreMenu.querySelectorAll('.menu-linkRow').forEach(r => push(r, r.textContent));
-        bo.querySelectorAll('.buttonGroup .button--link, .buttonGroup a.button, .buttonGroup button.button').forEach(b => {
-            if (b.classList.contains('menuTrigger') || b.hasAttribute('data-sk-watch') || b.classList.contains('smgTranslator-globalBtn')
-                || b.getAttribute('data-xf-click') === 'scroll-to' || (b.getAttribute('href') || '').indexOf('mark-read') >= 0) return;
-            push(b, (b.querySelector('.button-text') || b).textContent);
+    function smgNativeThreadActions(scopes, omit) {
+        const seen = new Set();
+        const items = [];
+        const controls = '.menu-linkRow, .buttonGroup .button, .block-outer-opposite > :is(a, button), '
+            + '.p-title-pageAction :is(a, button), .smg-discussion-toggle, .smgTranslator-globalBtn, .tabs-tab';
+        scopes.forEach(scope => {
+            const candidates = scope.matches(controls) ? [scope] : scope.querySelectorAll(controls);
+            candidates.forEach(el => {
+                if (el.closest('.smg-bar') || el.hidden || el.matches('.menuTrigger, [data-xf-click="menu"]') || omit(el)) return;
+                const text = el.querySelector('.button-text') || el;
+                const label = text.textContent.replace(/\s+/g, ' ').trim()
+                    || el.getAttribute('aria-label') || el.getAttribute('title');
+                if (!label) return;
+                const href = el.getAttribute('href');
+                const key = href && href !== '#' ? absUrl(href) : label.toLowerCase();
+                if (seen.has(key)) return;
+                seen.add(key);
+                items.push({ el, label });
+            });
         });
+        return items;
+    }
+
+    // More actions in the standalone bar are the native actions it does not already show.
+    function smgMoreButton(bo) {
+        const items = smgNativeThreadActions([bo], el => el.matches(
+            '[data-sk-watch], .smgTranslator-globalBtn, .smg-discussion-toggle, [data-xf-click="scroll-to"], a[href*="mark-read"], .tabs-tab'
+        ));
         if (!items.length) return null;
         const g = document.createElement('div'); g.className = 'smg-bar-group';
         const btn = smgBarBtn({ label: '⋯', title: 'More' });
         const pop = document.createElement('div'); pop.className = 'smg-bar-pop';
         items.forEach(it => {
             const row = document.createElement('button'); row.type = 'button'; row.className = 'smg-bar-poprow'; row.textContent = it.label;
-            row.addEventListener('click', e => { e.stopPropagation(); btn.closest('.smg-bar-pophost').classList.remove('open'); it.el.click(); });
+            row.disabled = it.el.matches(':disabled, [aria-disabled="true"], .is-disabled');
+            row.addEventListener('click', e => {
+                e.stopPropagation();
+                activeBarPopover?.(true);
+                it.el.click();
+            });
             pop.appendChild(row);
         });
         g.appendChild(smgPopHost(btn, pop));
@@ -385,17 +411,55 @@
         // the unification without rebuilding the actions already mounted on it.
         if (header.dataset.smgThead) {
             if (!header.dataset.smgUnified) unifyThreadHeader(header);
+            else placeThreadHeroMetadata(header, header.querySelector('.smg-thead-info'));
             return;
         }
         header.setAttribute('data-smg-thead', '1');
-        // tira autor + data da .p-description (mantém as tags)
-        const desc = header.querySelector('.p-description');
-        if (desc) {
-            const u = desc.querySelector('a.username'); const ul = u && u.closest('li'); if (ul) ul.remove();
-            const t = desc.querySelector('time'); const tl = t && t.closest('li'); if (tl) tl.remove();
-            groupThreadTags(desc);
-        }
         unifyThreadHeader(header);
+    }
+
+    function threadCreationTime(desc) {
+        if (!desc) return null;
+        const published = desc.querySelector('time[itemprop="datePublished"]');
+        if (published) return published;
+        // The XenForo thread description places its start date immediately after
+        // the author in the same metadata list.
+        const author = desc.querySelector('.listInline--bullet > li > a.username');
+        const dateItem = author?.parentElement.nextElementSibling;
+        const time = dateItem?.querySelector('time');
+        if (!time || time.matches('.structItem-latestDate, [itemprop="dateModified"]')) return null;
+        const href = time.closest('a[href]')?.getAttribute('href') || '';
+        if (/\/(?:latest|unread)(?:[/?#]|$)|\/posts\//i.test(href)) return null;
+        const label = dateItem.querySelector('.u-srOnly, .visually-hidden')?.textContent.trim();
+        if (label) return /^(start date|data de in[ií]cio|data de cria[çc][ãa]o)$/i.test(label) ? time : null;
+        const text = dateItem.textContent.replace(/\s+/g, ' ').trim();
+        return text === time.textContent.replace(/\s+/g, ' ').trim() ? time : null;
+    }
+
+    function placeThreadHeroMetadata(header, info) {
+        const desc = Array.from(header.querySelectorAll('.p-description'))
+            .find(el => !el.closest('.smg-thead-tags'));
+        if (!info || !desc) return;
+        const creationTime = threadCreationTime(desc);
+        if (creationTime) {
+            const dateItem = creationTime.closest('li');
+            const permalink = creationTime.closest('a[href]');
+            const date = document.createElement('div');
+            date.className = 'smg-thead-created';
+            date.append(i18n('Created on') + ' ', permalink && desc.contains(permalink) ? permalink : creationTime);
+            if (dateItem?.matches('.listInline--bullet > li') || (dateItem && !dateItem.textContent.trim())) dateItem.remove();
+            info.appendChild(date);
+        }
+        desc.querySelector('.listInline--bullet > li > a.username')?.parentElement.remove();
+        groupThreadTags(desc);
+        if (desc.textContent.trim() || desc.querySelector('.tagList')) {
+            const tagsBox = document.createElement('div');
+            tagsBox.className = 'smg-thead-tags smg-thead-tags-bar';
+            tagsBox.appendChild(desc);
+            info.appendChild(tagsBox);
+        } else {
+            desc.remove();
+        }
     }
 
     /* THREAD HEADER — the title, image and tags stay in normal document flow. A separate fixed
@@ -443,39 +507,10 @@
                 }
             }
             const pageTitleText = (tv ? tv.textContent : '').replace(/\s+/g, ' ').trim();
-            const thumbUrl = (() => {
-                let u = (thumbCacheGet(location.href, pageTitleText) || '');
-                if (!u) {
-                    const holder = document.querySelector('.dcThumbnail img, .dtt-thread-thumbnail img');
-                    if (holder) {
-                        const bg = (holder.style.backgroundImage || '').match(/url\(\s*["']?([^"')]+)/i);
-                        u = (bg && bg[1]) || holder.getAttribute('data-src') || holder.getAttribute('src') || '';
-                    }
-                }
-                if (!u) {
-                    const firstPostImg = document.querySelector('.message-inner .message-body img.bbImage, .message-inner .message-body img[src*="attachment"], .message-inner .message-body img:not(.smg-emoji):not(.smilie):not(.avatar)');
-                    if (firstPostImg) {
-                        u = firstPostImg.getAttribute('data-src') || firstPostImg.getAttribute('data-url') || firstPostImg.getAttribute('src') || '';
-                    }
-                }
-                if (u && /^data:/i.test(u)) u = '';
-                return u;
-            })();
-
             const hero = document.createElement('div');
             hero.className = 'smg-thead-hero';
-
-            if (thumbUrl) {
-                const thumbSpan = document.createElement('span');
-                thumbSpan.className = 'smg-thead-thumb';
-                const thumbImg = document.createElement('img');
-                thumbImg.src = thumbUrl;
-                thumbImg.alt = '';
-                thumbImg.onerror = () => { thumbSpan.remove(); };
-                thumbSpan.appendChild(thumbImg);
-                hero.appendChild(thumbSpan);
-                thumbCachePut(location.href, thumbUrl, pageTitleText);
-            }
+            thumbCachePut(location.href, threadThumbUrl(header), 'header');
+            paintThreadHeaderThumb(hero);
 
             const info = document.createElement('div');
             info.className = 'smg-thead-info';
@@ -490,16 +525,10 @@
             const line = document.createElement('div');
             line.className = 'smg-thead-titleline';
             if (tv) line.appendChild(tv);
+            if (pageTitleText) line.appendChild(threadCrossSiteSearchLink(pageTitleText));
             info.appendChild(line);
 
-            // Tags da thread: inseridas em .smg-thead-info ao lado da imagem e do título
-            const desc = header.querySelector('.p-description');
-            if (desc) {
-                const tagsBox = document.createElement('div');
-                tagsBox.className = 'smg-thead-tags smg-thead-tags-bar';
-                tagsBox.appendChild(desc);
-                info.appendChild(tagsBox);
-            }
+            placeThreadHeroMetadata(header, info);
 
             hero.appendChild(info);
             title.insertBefore(hero, title.firstChild);
@@ -524,18 +553,55 @@
         header.dataset.smgStructureRecorded = '1';
     }
 
+    function paintThreadHeaderThumb(hero) {
+        const source = thumbCacheGet(location.href);
+        const current = hero.querySelector('.smg-thead-thumb');
+        if (current?.firstChild.getAttribute('src') === source) return;
+        current?.remove();
+        if (!source || hero.dataset.failedThumb === source) return;
+        const thumb = document.createElement('span');
+        thumb.className = 'smg-thead-thumb';
+        const image = document.createElement('img');
+        image.src = source;
+        image.alt = '';
+        image.addEventListener('error', () => {
+            if (thumb.parentNode !== hero) return;
+            hero.dataset.failedThumb = source;
+            thumb.remove();
+        }, { once: true });
+        thumb.appendChild(image);
+        hero.prepend(thumb);
+    }
+
+    function threadCrossSiteSearchLink(title) {
+        const { name, icon } = CROSS_SITE_SEARCH_TARGET;
+        const link = document.createElement('a');
+        link.className = 'smg-thead-cross-search';
+        link.href = crossSiteSearchUrl({ q: title, titles: true, threads: true });
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.title = i18n('Search on') + ' ' + name;
+        link.setAttribute('aria-label', link.title);
+        const logo = document.createElement('img');
+        logo.src = icon;
+        logo.alt = '';
+        link.appendChild(logo);
+        return link;
+    }
+
     function createStickyTitle(header) {
         const source = header.querySelector('.smg-thead-title-text, .p-title-value');
-        if (!source) return null;
+        const text = (source?.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text) return null;
         const sticky = document.createElement('div');
         sticky.className = 'smg-thead-sticky';
-        sticky.setAttribute('aria-hidden', 'true');
         const inner = document.createElement('div');
         inner.className = 'smg-thead-sticky-inner';
         const title = document.createElement('span');
         title.className = 'smg-thead-sticky-title';
-        title.textContent = (source.textContent || '').replace(/\s+/g, ' ').trim();
-        inner.appendChild(title);
+        title.setAttribute('aria-hidden', 'true');
+        title.textContent = text;
+        inner.append(title, threadCrossSiteSearchLink(text));
         sticky.appendChild(inner);
         document.body.appendChild(sticky);
         return sticky;

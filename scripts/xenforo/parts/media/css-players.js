@@ -346,6 +346,12 @@
                 height: auto !important;
                 padding: 0 !important;
             }
+            ${VIDEO_S9E_SELECTOR} > span > [data-s9e-mediaembed-iframe] {
+                position: relative;
+                display: block;
+                width: 100%;
+                aspect-ratio: 16 / 9;
+            }
             ${VIDEO_S9E_SELECTOR} iframe {
                 position: static !important;
                 display: block !important;

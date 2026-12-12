@@ -24,18 +24,21 @@
         const sp = new URLSearchParams(location.search);
         const q0 = sp.get('q') || '';
         const by0 = sp.get('c[users]') || '';
-        if (!q0 && !by0) return;   // busca sem params reconstruíveis (ex.: /search/member) → não monta
+        if (!q0 && !by0 && !Array.from(sp.keys()).some(key => key.startsWith('c['))) return;   // busca sem params reconstruíveis (ex.: /search/member) → não monta
         rsPanelDone = true;
 
         // estado atual lido da URL
-        let titlesOn = sp.get('c[title_only]') === '1';
+        const nativeTitles = sp.get('c[title_only]') === '1';
+        let titlesOn = nativeTitles;
         let orderDate = (sp.get('o') || '') === 'date';
         const nodeIds = [];
         sp.forEach((v, k) => { if (/^c\[nodes\]/.test(k) && v) nodeIds.push(v); });
         const inThread = sp.get('c[thread]') || '';
         const tParam = sp.get('t') || '';
-        let scope = inThread ? 'thread' : nodeIds.length ? 'forum' : tParam === 'thread' ? 'threads' : tParam ? 'type' : 'everywhere';
+        let scope = inThread ? 'thread' : nodeIds.length ? 'forum' : sp.get('c[watched]') === '1' ? 'watched'
+            : tParam === 'thread' ? 'threads' : tParam ? 'type' : 'everywhere';
         const SCOPES = [{ v: 'everywhere', label: i18n('Everywhere') }, { v: 'threads', label: i18n('Threads') }];
+        if (isLoggedIn() || scope === 'watched') SCOPES.push({ v: 'watched', label: i18n('Watched') });
         if (nodeIds.length) SCOPES.push({ v: 'forum', label: i18n('This forum') });
         if (inThread) SCOPES.push({ v: 'thread', label: i18n('This thread') });
         if (scope === 'type') SCOPES.push({ v: 'type', label: tParam });   // tipo sem UI própria (profile_post…) — preserva como veio
@@ -60,9 +63,9 @@
                     '<span class="smg-search-order-ic">' + svgIcon('<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>') + '</span>' +
                     '<span class="smg-search-order-cur"></span>' +
                 '</button>' +
-                '<button type="button" class="smg-search-switch" role="switch" title="Search thread titles only (ignores post text)">' +
+                '<button type="button" class="smg-search-switch" role="switch" title="Match every search term in the title">' +
                     '<span class="smg-search-switch-track"><span class="smg-search-switch-thumb"></span></span>' +
-                    '<span>Titles only</span>' +
+                    '<span>' + i18n('Search titles only') + '</span>' +
                 '</button>' +
                 '<button type="button" class="smg-search-author-btn" aria-label="Author" title="Filter by author">' + svgIcon('<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>') + '</button>' +
                 '<a class="smg-search-adv" title="Advanced" aria-label="Advanced">' + ICONS.sliders + '</a>' +
@@ -89,27 +92,33 @@
 
         function submit() {
             const q = qInput.value.trim(), by = byInput.value.trim();
-            const finalKeywords = (typeof buildFlexibleKeywords === 'function') ? buildFlexibleKeywords(q, titlesOn) : ((typeof window !== 'undefined' && typeof window.buildFlexibleKeywords === 'function') ? window.buildFlexibleKeywords(q, titlesOn) : q);
+            const terms = q === q0 ? q.replace(/\s+OR\s+/g, ' ') : q;
+            const finalKeywords = titlesOn && scope !== 'thread' ? searchWords(searchSocialHandle(terms)).join(' ')
+                : q === q0 ? q0 : flexibleSearchKeywords(q, (localStorage.getItem('smg-search-like') ?? '1') === '1');
             const fields = [['keywords', finalKeywords]];
             if (scope === 'threads') fields.push(['search_type', 'thread']);
             else if (scope === 'type' && tParam) fields.push(['search_type', tParam]);
-            else if (scope === 'thread' && inThread) fields.push(['c[thread]', inThread]);
+            else if (scope === 'thread' && inThread) fields.push(['c[thread]', inThread], ['search_type', 'post']);
+            else if (scope === 'watched') {
+                fields.push(['c[watched]', '1']);
+                if (tParam) fields.push(['search_type', tParam]);
+            }
             else if (scope === 'forum') {
                 nodeIds.forEach((id, i) => fields.push(['c[nodes][' + i + ']', id]));
                 const cn = sp.get('c[child_nodes]'); if (cn) fields.push(['c[child_nodes]', cn]);
             }
-            if (titlesOn) fields.push(['c[title_only]', '1']);
+            if (titlesOn && scope !== 'thread') fields.push(['c[title_only]', '1']);
             if (by) fields.push(['c[users]', by]);
             if (orderDate) fields.push(['order', 'date']);   // omitido = relevance (default do XF)
             // o resto da URL passa direto (newer_than/prefixos/…) — só ficam de fora as chaves com UI própria acima
             sp.forEach((v, k) => {
                 if (k === 'q' || k === 't' || k === 'o' || k === 'g' || k === 'page' || k === 'searchform'
-                    || k === 'c[users]' || k === 'c[title_only]' || k === 'c[thread]' || k === 'c[child_nodes]' || /^c\[nodes\]/.test(k)) return;
+                    || k === 'c[users]' || k === 'c[title_only]' || k === 'c[thread]' || k === 'c[watched]' || k === 'c[child_nodes]' || /^c\[nodes\]/.test(k)) return;
                 fields.push([k, v]);
             });
             if (sp.get('g')) fields.push(['grouped', sp.get('g')]);   // g (URL) ⇄ grouped (form)
             const qsForm = document.querySelector('form[data-xf-init="quick-search"]');
-            const action = qsForm?.getAttribute('action') || '/search/search';
+            const action = forumSearchAction();
             const token = qsForm?.querySelector('input[name="_xfToken"]')?.value
                 || document.querySelector('input[name="_xfToken"]')?.value
                 || document.documentElement.getAttribute('data-csrf') || '';
@@ -149,17 +158,25 @@
         function paintOrder() {
             const lbl = i18n(orderDate ? 'Date' : 'Relevance');
             orderCur.textContent = lbl;
-            const onReactions = !orderDate;
-            const tip = onReactions
-                ? (IS_PT ? 'Ordenação atual: por reações. Clique para ordenar por data' : 'Current sort: by reactions. Click to sort by date')
-                : (IS_PT ? 'Ordenação atual: por data. Clique para ordenar por reações' : 'Current sort: by date. Click to sort by reactions');
+            const tip = !orderDate
+                ? (IS_PT ? 'Ordenação atual: por relevância. Clique para ordenar por data' : 'Current sort: by relevance. Click to sort by date')
+                : (IS_PT ? 'Ordenação atual: por data. Clique para ordenar por relevância' : 'Current sort: by date. Click to sort by relevance');
             orderBtn.title = tip; orderBtn.setAttribute('aria-label', tip);
         }
         orderBtn.addEventListener('click', () => { orderDate = !orderDate; paintOrder(); submit(); });
 
         // SÓ TÍTULOS — switch; trocar aplica na hora
         function paintTitles() { titlesSw.classList.toggle('on', titlesOn); titlesSw.setAttribute('aria-checked', titlesOn ? 'true' : 'false'); }
-        titlesSw.addEventListener('click', () => { titlesOn = !titlesOn; paintTitles(); submit(); });
+        titlesSw.addEventListener('click', () => {
+            titlesOn = !titlesOn;
+            paintTitles();
+            if ((nativeTitles && !titlesOn) || qInput.value.trim() !== q0 || byInput.value.trim() !== by0) {
+                submit();
+                return;
+            }
+            saveSearchFilters();
+            applyFilters();
+        });
 
         // AUTOR — ícone 👤 revela o campo (aplica no Enter/Buscar)
         function syncAuthor() { authorBtn.classList.toggle('has-value', !!byInput.value.trim()); }
@@ -175,53 +192,93 @@
         [qInput, byInput].forEach(inp => inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }));
         panel.querySelector('.smg-search-go').addEventListener('click', submit);
 
+        titlesSw.disabled = scope === 'thread';
         paintScope(); paintOrder(); paintTitles(); syncAuthor();
 
-        // Dropdown Multiselect de badges para filtragem instantânea nos resultados da busca
-        const searchRows = Array.from(document.querySelectorAll('.block-container .block-row, .block-container .contentRow, .structItemContainer .structItem--thread, .block-row, .contentRow'))
-            .filter((row, idx, arr) => !row.closest('#smg-rs-panel, .smg-rs-panel') && !arr.some(other => other !== row && other.contains(row)));
+        const rowRoots = new Set();
+        const searchRows = [];
+        document.querySelectorAll('.p-body-main .block-body .contentRow, .p-body-main .structItem--thread').forEach(row => {
+            const link = searchTitleLink(row);
+            const root = row.closest('.block-row, .structItem--thread') || row;
+            if (!link || rowRoots.has(root)) return;
+            rowRoots.add(root);
+            searchRows.push({ root, title: searchTitleText(link), badges: extractRowBadges(root) });
+        });
+        const badgeMap = new Map();
+        const groups = new Map();
+        searchRows.forEach(row => {
+            row.badges.forEach(badge => badgeMap.set(searchBadgeKey(badge.name), badge));
+            const parent = row.root.parentElement;
+            if (!groups.has(parent)) groups.set(parent, []);
+            groups.get(parent).push(row);
+        });
 
-        if (searchRows.length > 0) {
-            const badgeMap = new Map();
-            searchRows.forEach(row => {
-                const bList = extractRowBadges(row);
-                bList.forEach(b => {
-                    const k = b.name.toLowerCase();
-                    if (!badgeMap.has(k)) {
-                        badgeMap.set(k, { name: b.name, type: b.type, className: b.className, style: b.style, count: 0 });
-                    }
-                    badgeMap.get(k).count++;
-                });
-            });
-
-            if (badgeMap.size > 0) {
-                const activeSearchBadges = new Set();
-                const sortedBadges = Array.from(badgeMap.values()).sort((a, b) => b.count - a.count);
-
-                const applySearchBadgeFilter = () => {
-                    const activeSelectedTags = new Set(Array.from(activeSearchBadges).map(normalizeTag));
-                    searchRows.forEach(row => {
-                        const bList = extractRowBadges(row);
-                        const threadTags = bList.map(b => normalizeTag(b.name));
-                        const match = activeSelectedTags.size === 0 || threadTags.some(t => activeSelectedTags.has(t));
-                        row.style.display = match ? '' : 'none';
-                    });
-                };
-
-                const ms = createBadgeMultiselect({
-                    badges: sortedBadges,
-                    activeBadges: activeSearchBadges,
-                    placeholder: i18n('Search tags…'),
-                    buttonLabel: i18n('Tags'),
-                    onChange: () => applySearchBadgeFilter()
-                });
-                if (ms) {
-                    const msEl = ms.container || ms;
-                    const toolbar = panel.querySelector('.smg-search-toolbar');
-                    if (toolbar && orderBtn) toolbar.insertBefore(msEl, orderBtn);
-                    else panel.appendChild(msEl);
-                }
+        const query = searchWords(q0.replace(/\s+OR\s+/g, ' '));
+        const prefix = (localStorage.getItem('smg-search-like') ?? '1') === '1';
+        const titleMatches = new Set(orderSearchResults(searchRows, query, { titles: true, date: true, prefix }));
+        const activeBadges = new Set();
+        const filterKey = 'smg-search-page-tags';
+        const filterUrl = new URL(location.href);
+        filterUrl.searchParams.delete('page');
+        filterUrl.pathname = filterUrl.pathname.replace(/\/page-\d+\/?$/, '/');
+        filterUrl.hash = '';
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(filterKey) || 'null');
+            if (saved?.url === filterUrl.href) {
+                if (Array.isArray(saved.badges)) saved.badges.filter(badge => typeof badge === 'string').forEach(badge => activeBadges.add(badge));
+                if (typeof saved.titles === 'boolean') titlesOn = saved.titles;
+                paintTitles();
             }
+        } catch {}
+        function saveSearchFilters() {
+            try { sessionStorage.setItem(filterKey, JSON.stringify({ url: filterUrl.href, badges: [...activeBadges], titles: titlesOn })); }
+            catch {}
+        }
+        const empty = document.createElement('div');
+        empty.className = 'smg-search-noresults';
+        empty.setAttribute('role', 'status');
+        empty.hidden = true;
+        empty.textContent = i18n('No results with selected filters');
+        const applyFilters = () => {
+            const strictTitle = titlesOn && scope !== 'thread' && query.length > 0;
+            const activeKeys = new Set([...activeBadges].map(searchBadgeKey));
+            searchRows.forEach(row => {
+                const matchesTags = !activeKeys.size || row.badges.some(badge => activeKeys.has(searchBadgeKey(badge.name)));
+                row.root.classList.toggle('smg-search-filtered-out', !matchesTags || (strictTitle && !titleMatches.has(row)));
+            });
+            empty.hidden = !searchRows.length || (!activeKeys.size && !strictTitle) || !searchRows.every(row => row.root.classList.contains('smg-search-filtered-out'));
+        };
+        if (!orderDate && query.length) {
+            groups.forEach(rows => {
+                const ordered = orderSearchResults(rows, query, {
+                    titles: false, date: false, prefix,
+                });
+                if (ordered.every((row, index) => row === rows[index])) return;
+                const slots = rows.map(row => {
+                    const slot = document.createComment('');
+                    row.root.before(slot);
+                    return slot;
+                });
+                slots.forEach((slot, i) => slot.replaceWith(ordered[i].root));
+            });
+        }
+        activeBadges.forEach(name => {
+            const key = searchBadgeKey(name);
+            if (!badgeMap.has(key)) badgeMap.set(key, { name, type: 'tag', className: 'tagItem' });
+        });
+        if (badgeMap.size) {
+            const ms = createBadgeMultiselect({
+                badges: [...badgeMap.values()], activeBadges,
+                onChange: () => {
+                    saveSearchFilters();
+                    applyFilters();
+                },
+            });
+            panel.querySelector('.smg-search-toolbar').insertBefore(ms, orderBtn);
+        }
+        if (searchRows.length) {
+            header.after(empty);
+            applyFilters();
         }
 
         // monta logo abaixo da linha de termos do header (ou do título, se ela não existir)
@@ -255,6 +312,7 @@
         // intercepta o clique nas imagens (capture, pra ganhar do lightbox nativo do XenForo)
         window.addEventListener('click', e => {
             if (!e.target.closest) return;
+            if (e.target.closest('.smg-gif-open, .smg-gif-player')) return;
             let img = e.target.closest('img.bbImage, .bbImage');
             if (!img) {
                 // imagem ÚNICA (inline) fica dentro de <a href=imagem target=_blank>; o <a> é block e mais largo que a img

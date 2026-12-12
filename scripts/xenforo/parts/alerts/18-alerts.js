@@ -64,41 +64,35 @@
             if (n > 0) nav.setAttribute('data-badge', String(n)); else nav.removeAttribute('data-badge');
         }
     }
-    // nome da thread contido no link do alerta, sem os chips de prefixo que moram dentro dele.
-    // Clona pra não mexer no nó vivo (o resto do cleanAlertRow ainda vai usá-lo).
-    function alertTitleText(el) {
-        const c = el.cloneNode(true);
-        c.querySelectorAll('.label, .prefix, .labelLink, [class*="label--"], [class*="prefix"]').forEach(n => n.remove());
-        return (c.textContent || '').replace(/ /g, ' ').trim();
-    }
-
-    // troca o glifo do alerta pela FOTO da thread, se o cache já souber a URL (nunca busca nada).
-    // A imagem quebrada (host fora / thumb apagada) volta pro glifo — nada de buraco na lista.
+    // Notification thumbnails use exact thread or post identities supplied by XenForo.
     function paintAlertThumb(ico) {
-        if (!ico || ico.dataset.smgThumbed) return false;
-        const url = thumbCacheGet(ico.dataset.smgThread || '', ico.dataset.smgTitle || '');
-        if (!url) return false;
-        ico.dataset.smgThumbed = '1';
-        const glyph = ico.innerHTML;
+        const url = thumbCacheGet(ico.dataset.smgThread);
+        if (!url || ico.dataset.smgThumbed === url || ico.dataset.failedThumb === url) return false;
         const img = document.createElement('img');
-        img.src = url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+        img.src = url;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
         img.addEventListener('error', () => {
+            if (img.parentNode !== ico) return;
             ico.classList.remove('smg-al-icon--thumb');
-            ico.innerHTML = glyph;
-            delete ico.dataset.smgThumbed;   // outra listagem pode trazer uma URL melhor depois
+            img.remove();
+            ico.firstElementChild.hidden = false;
+            ico.dataset.failedThumb = url;
+            delete ico.dataset.smgThumbed;
+            refreshAlertThumbs();
         }, { once: true });
-        ico.innerHTML = '';
+        ico.querySelector('img')?.remove();
+        ico.firstElementChild.hidden = true;
+        ico.dataset.smgThumbed = url;
         ico.classList.add('smg-al-icon--thumb');
         ico.appendChild(img);
         return true;
     }
-    // re-pinta as linhas que ficaram sem foto — chamado quando o cache ganha thumbs novas
-    // (ex.: a lista de seguidas foi ingerida e trouxe as fotos das threads que você acompanha)
+
     function repaintAlertThumbs(root) {
-        if (!root) return 0;
-        let n = 0;
-        root.querySelectorAll('.smg-al-icon:not([data-smg-thumbed])').forEach(ico => { if (paintAlertThumb(ico)) n++; });
-        return n;
+        if (!root) return;
+        root.querySelectorAll('.smg-al-icon[data-smg-thread]').forEach(paintAlertThumb);
     }
 
     // TAGS NUMA LINHA: as que não cabem saem e um chip "+N" diz quantas (o title lista os nomes). Refeito
@@ -171,16 +165,8 @@
         if (row && row.classList.contains('contentRow') && !row.querySelector(':scope > .smg-al-icon')) {
             const ico = document.createElement('span');
             ico.className = 'smg-al-icon' + (isComment ? ' smg-al-icon--comment' : '');
-            ico.innerHTML = isComment ? ICONS.comment : ICONS.newPost;
-            // referência da thread p/ a foto. O alerta do XF linka pro POST (/posts/N) e não cita a
-            // thread em lugar nenhum — quando não há link de /threads/, o TÍTULO é o único elo com a
-            // listagem (thumbCacheGet casa por ele). Guardado ANTES da limpeza mexer no texto.
-            const tLink = row.querySelector('a[href*="/threads/"]') || main.querySelector('a[href*="/threads/"]') || title;
-            ico.dataset.smgThread = tLink ? (tLink.getAttribute('href') || '') : '';   // alvo do repaint quando o cache esquentar
-            // SEM os chips: no alerta os prefixos vivem DENTRO do link do título (separados por &nbsp;),
-            // então o texto cru sairia "Request OnlyFans daryna_cutie" e nunca casaria com o
-            // "daryna_cutie" da listagem, onde os chips são irmãos do link.
-            ico.dataset.smgTitle = alertTitleText(title);
+            ico.innerHTML = '<span aria-hidden="true">' + (isComment ? ICONS.comment : ICONS.newPost) + '</span>';
+            ico.dataset.smgThread = title.getAttribute('href') || '';
             paintAlertThumb(ico);
             row.insertBefore(ico, row.firstChild);
         }

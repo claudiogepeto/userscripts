@@ -28,7 +28,11 @@
             switch (e.key) {
                 case 'j': click('smg-post-nav-down'); break;   // próximo post
                 case 'k': click('smg-post-nav-up'); break;     // post anterior
-                case 'g': click('smg-post-goto'); break;       // ir pra página
+                case 'g': {
+                    const bottomPhone = window.innerWidth <= 600 && document.documentElement.dataset.smgDockPosition === 'bottom';
+                    click(bottomPhone ? 'smg-mobile-page-btn' : 'smg-post-goto');
+                    break;
+                }
                 case 'f': openMedia('feed'); break;   // overlay de mídia na vista Feed (navegação própria, página 1)
                 case 'v': click('smg-view-toggle'); break;     // alterna lista/grade
                 case 'n': toggleAlertsPopover(); break;   // abre/fecha alertas
@@ -286,7 +290,11 @@
                 const post = en.target;
                 if (!post.isConnected) { farMediaIO.unobserve(post); return; }
                 if (en.isIntersecting) { if (post.dataset.smgFar === '1') back.push(post); }
-                else if (post.dataset.smgFar !== '1') { post.dataset.smgFar = '1'; farMeasure(post, plan); }
+                else if (post.dataset.smgFar !== '1') {
+                    post.dataset.smgFar = '1';
+                    post.querySelectorAll('img[data-smg-gif-inline]').forEach(img => img._smgGifPause?.());
+                    farMeasure(post, plan);
+                }
             });
             plan.forEach(farRelease);
             back.forEach(post => { delete post.dataset.smgFar; farRestore(post); });
@@ -457,10 +465,9 @@
         const seen = new Set();
         if (keyOf) container.querySelectorAll(itemSelector).forEach(el => { const k = keyOf(el); if (k) seen.add(k); });
 
-        // o master switch e os toggles por contexto valem pro SCROLL da página; desligar no settings para na hora
+        // Context settings can stop an already mounted pager without a reload.
         const enabled = () => {
             if (gen !== infScrollGen || !container.isConnected) return false;
-            if (!FEATURES.infiniteScroll) return false;
 
             const isFeed = document.documentElement.classList.contains('smg-watched-feed')
                 || (new URLSearchParams(location.search).get('view') === 'feed');

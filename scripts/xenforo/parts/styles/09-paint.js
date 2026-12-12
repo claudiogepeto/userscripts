@@ -38,7 +38,7 @@
             /* o fade de saída (120 ms) vale pra TODA página: o skeleton segue visível enquanto smg-skeleton-fade-out */
             html.smg-page-pending #smg-page-skeleton, html.smg-skeleton-fade-out #smg-page-skeleton { display: block; }
             /* Component-level loading states & decoupling: */
-            html.smg-topbar-ready #smg-topbar-wrap {
+            html.smg-page-pending.smg-topbar-ready #smg-topbar-wrap {
                 visibility: visible !important;
                 pointer-events: auto !important;
                 z-index: var(--smg-z-gate) !important;
@@ -46,17 +46,13 @@
             html.smg-topbar-ready .smg-page-skeleton-chrome {
                 display: none !important;
             }
-            html.smg-topbar-ready #smg-page-skeleton {
-                top: 62px !important;
-                min-height: calc(100vh - 62px) !important;
-                min-height: calc(100dvh - 62px) !important;
+            html.smg-topbar-on.smg-topbar-ready #smg-page-skeleton {
+                top: var(--smg-topbar-reserve) !important;
+                min-height: calc(100dvh - var(--smg-topbar-reserve)) !important;
             }
-            @media (max-width: 1100px) {
-                html.smg-topbar-ready #smg-page-skeleton {
-                    top: 52px !important;
-                    min-height: calc(100vh - 52px) !important;
-                    min-height: calc(100dvh - 52px) !important;
-                }
+            .smg-page-skeleton-inline-notices {
+                position: relative; overflow: hidden;
+                border-radius: var(--smg-r-14); background: var(--smg-w-04);
             }
             html.smg-navbar-ready #smg-post-nav-wrapper {
                 visibility: visible !important;
@@ -87,7 +83,7 @@
             }
             .smg-page-skeleton *, .smg-page-skeleton *::before, .smg-page-skeleton *::after { box-sizing: border-box; }
             .smg-page-skeleton-chrome {
-                display: flex; align-items: center; gap: var(--smg-sp-24); height: 62px;
+                display: flex; align-items: center; gap: var(--smg-sp-24); height: var(--smg-topbar-reserve);
                 padding: 0 max(18px, calc((100% - var(--smg-cw)) / 2));
                 border-bottom: 1px solid var(--smg-w-08); background: var(--smg-bg);
             }
@@ -180,7 +176,7 @@
             html.smg-threadlist.smg-tv-grid .structItem--thread:not([data-smg-ph-ready]) .structItem-cell--icon:not(.structItem-cell--iconEnd)::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, var(--smg-w-08), transparent); animation: smg-skel-shimmer 1.3s ease-in-out infinite; pointer-events: none; }
             @keyframes smg-skel-shimmer { 100% { transform: translateX(100%); } }
             @media (max-width: 1100px) {
-                .smg-page-skeleton-chrome { height: 52px; padding: 0 var(--smg-sp-14); }
+                .smg-page-skeleton-chrome { padding: 0 var(--smg-sp-14); }
                 .smg-page-skeleton-chrome-logo { flex-basis: 100px; width: 100px; height: 24px; }
                 .smg-page-skeleton-chrome-nav { display: none; }
                 .smg-page-skeleton-chrome-actions { margin-left: auto; gap: var(--smg-sp-10); }
@@ -190,17 +186,9 @@
                 .smg-page-skeleton-main { width: 100%; max-width: none; padding-left: var(--smg-sp-16); padding-right: var(--smg-sp-16); }
             }
             @media (max-width: 600px) {
-                html.smg-topbar-ready #smg-page-skeleton {
-                    top: calc(54px + env(safe-area-inset-top)) !important;
-                    min-height: calc(100vh - 54px - env(safe-area-inset-top)) !important;
-                    min-height: calc(100dvh - 54px - env(safe-area-inset-top)) !important;
+                .smg-page-skeleton-chrome {
+                    height: var(--smg-topbar-reserve); padding: env(safe-area-inset-top) var(--smg-sp-14) 0;
                 }
-                html.smg-thread.smg-topbar-ready #smg-page-skeleton {
-                    top: 0 !important;
-                    min-height: 100vh !important;
-                    min-height: 100dvh !important;
-                }
-                .smg-page-skeleton-chrome { height: calc(54px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--smg-sp-14) 0; }
                 .smg-page-skeleton-main { width: 100%; max-width: none; min-height: calc(100vh - 54px); min-height: calc(100dvh - 54px); padding: var(--smg-sp-14) var(--smg-sp-12) 38px; }
                 .smg-page-skeleton-header { min-height: 82px; padding: var(--smg-sp-14) 0 var(--smg-sp-12); }
                 .smg-page-skeleton-title { width: 78%; height: 21px; }

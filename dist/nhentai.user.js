@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai 2.0
 // @namespace    nhentai-dark-gallery
-// @version      1.1.11
+// @version      1.2.0
 // @updateURL    https://raw.githubusercontent.com/claudiogepeto/userscripts/main/dist/nhentai.user.js
 // @downloadURL  https://raw.githubusercontent.com/claudiogepeto/userscripts/main/dist/nhentai.user.js
 // @author       claudiogepeto
@@ -51,6 +51,7 @@
     const KEY_READER_WIDTH = "nh_reader_width";       // percentage preset or 'viewport-height'
     const KEY_READER_ORIENTATION = "nh_reader_orientation"; // 'vertical' | 'horizontal'
     const KEY_MANHWA_MODE = "nh_manhwa_mode";         // 'true' | 'false'
+    const KEY_MINIMUM_SPACE = "nh_minimum_space";
     const KEY_FULLSCREEN_LAYOUT = "nh_fullscreen_layout"; // 'single' | 'double'
     const KEY_FULLSCREEN_REVERSED = "nh_fullscreen_reversed"; // 'true' | 'false'
     const KEY_FULLSCREEN_ZOOM = "nh_fullscreen_zoom"; // '1' | '1.25' | '1.5' | '2'
@@ -1336,41 +1337,24 @@
         const isPopularActive = isTodayActive || isWeekActive || isAllTimeActive;
         const isRecentActive = currentSort === "date" || (!isPopularActive && (!!recentLink?.classList.contains("current") || !currentSort));
 
-        let currentDateMode = "Week";
-        if (isTodayActive) currentDateMode = "Today";
-        else if (isAllTimeActive) currentDateMode = "All Time";
-        else if (isWeekActive) currentDateMode = "Week";
-
-        let popularHref = weekHref;
-        if (isTodayActive) popularHref = todayHref;
-        else if (isAllTimeActive) popularHref = allTimeHref;
-        else popularHref = weekHref;
-
-        const currentSortMode = isPopularActive ? "Popular" : "Recent";
+        const currentSortMode = isTodayActive ? "Popular — Today"
+            : isWeekActive ? "Popular — This Week"
+                : isAllTimeActive ? "Popular — All Time" : "Recent";
 
         sort.dataset.nhEnhanced = "true";
         sort.innerHTML = `
             <div class="nh-sort-inner">
                 <div class="nh-sort-group">
-                    <div class="nh-sort-dropdown nh-sort-dropdown-mode">
-                        <button type="button" class="nh-sort-item nh-sort-drop-toggle current">
+                    <div class="nh-sort-dropdown">
+                        <button type="button" class="nh-sort-item nh-sort-drop-toggle current" aria-expanded="false" aria-haspopup="true">
                             <span>Sort: ${currentSortMode}</span>
                             ${ICON.arrowDown}
                         </button>
                         <div class="nh-sort-menu">
-                            <a href="${recentHref}" class="nh-sort-menu-item ${isRecentActive ? 'current' : ''}">Recent</a>
-                            <a href="${popularHref}" class="nh-sort-menu-item ${isPopularActive ? 'current' : ''}">Popular</a>
-                        </div>
-                    </div>
-                    <div class="nh-sort-dropdown nh-sort-dropdown-date ${isRecentActive ? 'nh-sort-inactive-date' : ''}">
-                        <button type="button" class="nh-sort-item nh-sort-drop-toggle ${isPopularActive ? 'current' : ''}">
-                            <span>Date: ${currentDateMode}</span>
-                            ${ICON.arrowDown}
-                        </button>
-                        <div class="nh-sort-menu">
-                            <a href="${todayHref}" class="nh-sort-menu-item ${isTodayActive ? 'current' : ''}">Today</a>
-                            <a href="${weekHref}" class="nh-sort-menu-item ${isWeekActive ? 'current' : ''}">Week</a>
-                            <a href="${allTimeHref}" class="nh-sort-menu-item ${isAllTimeActive ? 'current' : ''}">All Time</a>
+                            <a href="${escapeHtml(recentHref)}" class="nh-sort-menu-item ${isRecentActive ? 'current' : ''}" ${isRecentActive ? 'aria-current="true"' : ''}>Recent</a>
+                            <a href="${escapeHtml(todayHref)}" class="nh-sort-menu-item ${isTodayActive ? 'current' : ''}" ${isTodayActive ? 'aria-current="true"' : ''}>Popular — Today</a>
+                            <a href="${escapeHtml(weekHref)}" class="nh-sort-menu-item ${isWeekActive ? 'current' : ''}" ${isWeekActive ? 'aria-current="true"' : ''}>Popular — This Week</a>
+                            <a href="${escapeHtml(allTimeHref)}" class="nh-sort-menu-item ${isAllTimeActive ? 'current' : ''}" ${isAllTimeActive ? 'aria-current="true"' : ''}>Popular — All Time</a>
                         </div>
                     </div>
                 </div>
@@ -1388,10 +1372,20 @@
                 toggleBtn.addEventListener("click", (e) => {
                     e.stopPropagation();
                     const wasOpen = dropdown.classList.contains("open");
-                    dropdowns.forEach((d) => d.classList.remove("open"));
+                    dropdowns.forEach((d) => {
+                        d.classList.remove("open");
+                        d.querySelector(".nh-sort-drop-toggle")?.setAttribute("aria-expanded", "false");
+                    });
                     if (!wasOpen) {
                         dropdown.classList.add("open");
+                        toggleBtn.setAttribute("aria-expanded", "true");
                     }
+                });
+                dropdown.addEventListener("keydown", (e) => {
+                    if (e.key !== "Escape" || !dropdown.classList.contains("open")) return;
+                    dropdown.classList.remove("open");
+                    toggleBtn.setAttribute("aria-expanded", "false");
+                    toggleBtn.focus();
                 });
             }
         });
@@ -1405,6 +1399,7 @@
                 document.querySelectorAll(".nh-sort-dropdown.open").forEach((d) => {
                     if (!d.contains(e.target)) {
                         d.classList.remove("open");
+                        d.querySelector(".nh-sort-drop-toggle")?.setAttribute("aria-expanded", "false");
                     }
                 });
             });
@@ -1439,7 +1434,11 @@
     }
 
     function isGalleryPostRoute(pathname = location.pathname) {
-        return /^\/g\/\d+\/?$/.test(pathname);
+        return !!galleryRouteId(pathname);
+    }
+
+    function galleryRouteId(pathname = location.pathname) {
+        return /^\/g\/(\d+)\/?$/.exec(pathname)?.[1];
     }
 
     function createSkeletonCard(isXxx = false) {
@@ -1881,6 +1880,19 @@
         }
     }
 
+    function getPreferredMinimumSpace() {
+        try { return localStorage.getItem(KEY_MINIMUM_SPACE) === "true"; } catch (e) { return false; }
+    }
+
+    function setMinimumSpace(enabled) {
+        try { localStorage.setItem(KEY_MINIMUM_SPACE, String(enabled)); } catch (e) {}
+        if (enabled && !getPreferredManhwaMode()) setManhwaMode(true);
+        document.querySelector("#nh-reader")?.classList.toggle("nh-reader-minimum-space", enabled);
+        const button = document.querySelector("#nh-fullscreen-controls [data-minimum-space]");
+        button?.setAttribute("aria-checked", String(enabled));
+        button?.classList.toggle("active", enabled);
+    }
+
     function getPreferredFullscreenLayout() {
         try {
             const saved = localStorage.getItem(KEY_FULLSCREEN_LAYOUT);
@@ -2091,9 +2103,10 @@
         return urls;
     }
 
+    const gallerySourceOwners = new Map();
     function setupPostMediaView() {
-        const isGallery = isGalleryPostRoute();
-        if (!isGallery) return;
+        const galleryId = galleryRouteId();
+        if (!galleryId) return;
 
         const bigcontainer = document.querySelector("#bigcontainer, .gallery_top");
         const thumbContainer = document.querySelector(
@@ -2102,6 +2115,16 @@
         if (!bigcontainer && !thumbContainer) return;
 
         const mediaInfo = extractGalleryMediaInfo();
+        const source = mediaInfo.mid || mediaInfo.sourceTemplate;
+        if (!source || !mediaInfo.totalPages) return;
+        const pageLinks = document.querySelectorAll("#cover[href], #cover a[href], .gallery_top .cover[href], .gallery_top .cover a[href], #thumbnail-container a[href], #thumbs_append a[href]");
+        const nativeIds = Array.from(pageLinks, link => /^\/g\/(\d+)\/\d+\/?$/.exec(link.pathname)?.[1]).filter(Boolean);
+        if (nativeIds.some(id => id !== galleryId)) return;
+        if (gallerySourceOwners.has(source) && gallerySourceOwners.get(source) !== galleryId) return;
+
+        const currentReader = document.querySelector("#nh-reader");
+        if (currentReader) return;
+        gallerySourceOwners.set(source, galleryId);
         syncHeroCoverBackdrop();
 
         let toolbar = document.querySelector("#nh-media-toolbar");
@@ -2115,35 +2138,14 @@
         }
 
         const currentMode = getPreferredMediaMode();
-        const currentWidth = getPreferredReaderWidth();
-        const manhwaMode = getPreferredManhwaMode();
-
         toolbar.innerHTML = `
             <div class="nh-mt-left">
                 <div class="nh-segmented nh-mt-mode" title="Media View Mode">
-                    <button type="button" class="nh-seg-btn ${currentMode === "continuous" ? "active" : ""}" data-mode="continuous">
-                        ${ICON.book} <span>Contínuo</span>
-                    </button>
                     <button type="button" class="nh-seg-btn ${currentMode === "fullscreen" ? "active" : ""}" data-mode="fullscreen">
                         ${ICON.fullscreen} <span>Tela cheia</span>
                     </button>
                 </div>
-                <span class="nh-mt-stat">📄 <b>${mediaInfo.totalPages || 0}</b> Pages</span>
-            </div>
-            <div class="nh-mt-right ${currentMode === "continuous" ? "" : "is-hidden"}">
-                <div class="nh-mt-control nh-mt-width-control">
-                    <span class="nh-mt-lbl">Width:</span>
-                    <div class="nh-segmented nh-mt-width" title="Reader Width">
-                        <button type="button" class="nh-seg-btn ${currentWidth === "60%" ? "active" : ""}" data-w="60%">60%</button>
-                        <button type="button" class="nh-seg-btn ${currentWidth === "75%" ? "active" : ""}" data-w="75%">75%</button>
-                        <button type="button" class="nh-seg-btn ${currentWidth === "90%" ? "active" : ""}" data-w="90%">90%</button>
-                        <button type="button" class="nh-seg-btn ${currentWidth === "100%" ? "active" : ""}" data-w="100%">100%</button>
-                        <button type="button" class="nh-seg-btn ${currentWidth === "viewport-height" ? "active" : ""}" data-w="viewport-height">Altura</button>
-                    </div>
-                </div>
-                <button type="button" class="nh-seg-btn nh-manhwa-toggle ${manhwaMode ? "active" : ""}" data-manhwa="true" aria-pressed="${manhwaMode}" title="Toggle Manhwa reading">
-                    ${ICON.manhwa} <span>Manhwa</span>
-                </button>
+                <button type="button" class="nh-seg-btn nh-manhwa-toggle" role="switch" data-manhwa="true" aria-checked="${getPreferredManhwaMode()}">${ICON.manhwa}<span>Enable single page mode</span></button>
             </div>
         `;
 
@@ -2168,10 +2170,39 @@
         });
 
         // Apply preferred mode
-        setMediaMode(currentMode, false);
+        setMediaMode(currentMode, false, mediaInfo);
     }
 
-    function setMediaMode(mode, save = true) {
+    function setMediaMode(mode, save = true, mediaInfo) {
+        if (!window.__nhReaderScrollBound) {
+            window.__nhReaderScrollBound = true;
+            document.addEventListener("keydown", event => {
+                if (event.key !== "Tab" || !document.body.classList.contains("nh-reader-fullscreen-active")) return;
+                document.body.classList.remove("nh-reader-ui-hidden");
+                document.querySelector("#nh-fullscreen-controls")?.classList.remove("is-reader-hidden");
+            });
+            let lastWindow = window.scrollY || 0;
+            window.addEventListener("scroll", () => {
+                if (document.querySelector("#nh-reader")?.classList.contains("nh-reader-fullscreen")) return;
+                const current = window.scrollY || 0;
+                if (Math.abs(current - lastWindow) >= 3) {
+                    document.body.classList.toggle("nh-page-numbers-hidden", current > lastWindow);
+                    lastWindow = current;
+                }
+            }, { passive: true });
+            document.addEventListener("scroll", (event) => {
+                const reader = document.querySelector("#nh-reader");
+                if (!reader) return;
+                const pages = reader.querySelector(".nh-reader-pages");
+                if (!reader.classList.contains("nh-reader-fullscreen") || event.target !== pages) return;
+                const current = pages.scrollTop;
+                const previous = pages._nhPageNumberScroll ?? 0;
+                if (Math.abs(current - previous) >= 3) {
+                    document.body.classList.toggle("nh-page-numbers-hidden", current > previous);
+                    pages._nhPageNumberScroll = current;
+                }
+            }, { capture: true, passive: true });
+        }
         // The old thumbnail/grid view is no longer an exposed reader mode.
         // Treat stale callers or saved values as the continuous reader.
         if (!["continuous", "fullscreen"].includes(mode)) {
@@ -2192,7 +2223,9 @@
 
         if (toolbar) {
             toolbar.querySelectorAll(".nh-mt-mode button").forEach((b) => {
-                b.classList.toggle("active", b.dataset.mode === mode);
+                const active = b.dataset.mode === mode;
+                b.classList.toggle("active", active);
+                b.setAttribute("aria-pressed", String(active));
             });
             const rightWrap = toolbar.querySelector(".nh-mt-right");
             if (rightWrap) {
@@ -2200,11 +2233,12 @@
             }
         }
 
+        if (!reader && !mediaInfo) return;
         readerActive = true;
-        if (thumbContainer) thumbContainer.style.display = "none";
+        thumbContainer?.classList.add("nh-reader-source-hidden");
 
         if (!reader) {
-            reader = createReaderElement();
+            reader = createReaderElement(mediaInfo);
             if (thumbContainer && thumbContainer.parentNode) {
                 thumbContainer.parentNode.insertBefore(reader, thumbContainer);
             } else if (toolbar && toolbar.parentNode) {
@@ -2217,6 +2251,18 @@
         }
 
         const isFullscreen = mode === "fullscreen";
+        if (isFullscreen) {
+            const pages = reader.querySelector(".nh-reader-pages");
+            if (pages) pages._nhPageNumberScroll = pages.scrollTop;
+        }
+        if (!reader.dataset.tapControlsBound) {
+            reader.dataset.tapControlsBound = "1";
+            reader.addEventListener("click", () => {
+                if (!reader.classList.contains("nh-reader-fullscreen")) return;
+                document.body.classList.toggle("nh-reader-ui-hidden");
+                document.querySelector("#nh-fullscreen-controls")?.classList.toggle("is-reader-hidden");
+            });
+        }
         const manhwaMode = getPreferredManhwaMode();
         const currentOrientation = getPreferredReaderOrientation();
         const currentLayout = getPreferredFullscreenLayout();
@@ -2224,6 +2270,7 @@
         reader.dataset.mediaMode = mode;
         reader.classList.toggle("nh-reader-fullscreen", isFullscreen);
         reader.classList.toggle("nh-reader-manhwa", manhwaMode);
+        reader.classList.toggle("nh-reader-minimum-space", getPreferredMinimumSpace());
         reader.classList.toggle("nh-reader-reversed", isFullscreen && reversed);
         reader.classList.toggle("nh-reader-orientation-vertical", isFullscreen && currentOrientation === "vertical");
         reader.classList.toggle("nh-reader-orientation-horizontal", isFullscreen && currentOrientation === "horizontal");
@@ -2236,7 +2283,10 @@
         ensureFloatingPill();
         if (isFullscreen) {
             ensureFullscreenControls();
+            document.body.classList.add("nh-reader-ui-hidden");
+            document.querySelector("#nh-fullscreen-controls")?.classList.add("is-reader-hidden");
         } else {
+            document.body.classList.remove("nh-reader-ui-hidden");
             syncFullscreenControls();
         }
     }
@@ -2375,6 +2425,7 @@
         document.querySelectorAll("[data-manhwa], [data-fs-manhwa]").forEach((button) => {
             button.classList.toggle("active", enabled);
             button.setAttribute("aria-pressed", String(enabled));
+            if (button.getAttribute("role") === "switch") button.setAttribute("aria-checked", String(enabled));
         });
 
         const reader = document.querySelector("#nh-reader");
@@ -2497,19 +2548,20 @@
                             <button type="button" class="nh-seg-btn" data-fs-layout="double">Dupla</button>
                         </div>
                     </div>
-                    <button type="button" class="nh-seg-btn nh-fs-toggle" data-fs-manhwa="true">${ICON.manhwa}<span>Manhwa</span></button>
+                    <button type="button" role="switch" aria-checked="false" class="nh-seg-btn nh-fs-toggle" data-fs-manhwa="true">${ICON.manhwa}<span>Enable single page mode</span></button>
+                    <button type="button" role="switch" aria-checked="false" class="nh-seg-btn nh-fs-toggle" data-minimum-space><span>Enable minimum space</span></button>
                     <button type="button" class="nh-seg-btn nh-fs-toggle" data-fs-reversed="true">${ICON.refresh}<span>Invertido</span></button>
                     <button type="button" class="nh-seg-btn nh-fs-action" data-fs-top="true">${ICON.arrowUp}<span>Voltar ao topo</span></button>
-                    <button type="button" class="nh-seg-btn nh-fs-action" data-fs-exit="true">${ICON.close}<span>Sair da tela cheia</span></button>
                 </div>
-                <button type="button" class="nh-fs-control-toggle" title="Reader settings" aria-label="Reader settings" aria-expanded="false">
+                <button type="button" class="nh-fullscreen-close" data-fs-exit="true" aria-label="Close fullscreen">${ICON.close}</button>
+                <div class="nh-reader-dock"><button type="button" class="nh-fs-control-toggle" data-fs-dock-prev aria-label="Previous page">${ICON.arrowUp}</button><button type="button" class="nh-fs-control-toggle nh-reader-settings" title="Reader settings" aria-label="Reader settings" aria-expanded="false">
                     ${ICON.settings}<span class="nh-sr-only">Configurações do leitor</span>
-                </button>
+                </button><button type="button" class="nh-fs-control-toggle" data-fs-dock-next aria-label="Next page">${ICON.arrowDown}</button></div>
             `;
             document.body.appendChild(controls);
 
             const menu = controls.querySelector(".nh-fullscreen-menu");
-            const toggle = controls.querySelector(".nh-fs-control-toggle");
+            const toggle = controls.querySelector(".nh-reader-settings");
             toggle.addEventListener("click", (event) => {
                 event.stopPropagation();
                 menu.hidden = !menu.hidden;
@@ -2526,16 +2578,19 @@
                 button.addEventListener("click", () => setFullscreenLayout(button.dataset.fsLayout));
             });
             controls.querySelector("[data-fs-manhwa]").addEventListener("click", () => setManhwaMode(!getPreferredManhwaMode()));
+            controls.querySelector("[data-minimum-space]").addEventListener("click", () => setMinimumSpace(!getPreferredMinimumSpace()));
             controls.querySelector("[data-fs-reversed]").addEventListener("click", () => setFullscreenReversed(!getPreferredFullscreenReversed()));
             controls.querySelector("[data-fs-top]").addEventListener("click", scrollReaderToTop);
             controls.querySelector("[data-fs-exit]").addEventListener("click", () => setMediaMode("continuous"));
+            controls.querySelector("[data-fs-dock-prev]").addEventListener("click", () => navigateReaderPage(-1));
+            controls.querySelector("[data-fs-dock-next]").addEventListener("click", () => navigateReaderPage(1));
 
             if (!window.__nhFullscreenControlsOutsideClickBound) {
                 window.__nhFullscreenControlsOutsideClickBound = true;
                 document.addEventListener("click", () => {
                     const current = document.querySelector("#nh-fullscreen-controls");
                     const currentMenu = current?.querySelector(".nh-fullscreen-menu");
-                    const currentToggle = current?.querySelector(".nh-fs-control-toggle");
+                    const currentToggle = current?.querySelector(".nh-reader-settings");
                     if (currentMenu && currentToggle) {
                         currentMenu.hidden = true;
                         currentToggle.setAttribute("aria-expanded", "false");
@@ -2602,9 +2657,13 @@
             button.classList.toggle("active", button.dataset.fsZoom === zoom);
         });
         const manhwaButton = controls.querySelector("[data-fs-manhwa]");
+        const spacingButton = controls.querySelector("[data-minimum-space]");
+        spacingButton?.setAttribute("aria-checked", String(getPreferredMinimumSpace()));
+        spacingButton?.classList.toggle("active", getPreferredMinimumSpace());
         if (manhwaButton) {
             manhwaButton.classList.toggle("active", manhwa);
             manhwaButton.setAttribute("aria-pressed", String(manhwa));
+            manhwaButton.setAttribute("aria-checked", String(manhwa));
         }
         const reversedButton = controls.querySelector("[data-fs-reversed]");
         if (reversedButton) {
@@ -2678,10 +2737,10 @@
 
     const setupContinuousReader = setupPostMediaView;
 
-    function createReaderElement() {
-        const { cdnHost, mid, sourceTemplate, totalPages, pages } = extractGalleryMediaInfo();
+    function createReaderElement({ cdnHost, mid, sourceTemplate, totalPages, pages }) {
 
         const reader = el("div", { id: "nh-reader", className: "nh-reader" });
+        reader.dataset.galleryId = galleryRouteId();
         applyReaderWidth(reader, getPreferredReaderWidth());
 
         // Container of pages
@@ -2705,7 +2764,7 @@
                 <img class="nh-page-img" alt="Page ${pageNum}">
             `;
 
-            pageWrap.querySelector(".nh-page-img").addEventListener("click", () => cyclePageZoom(pageWrap));
+            pageWrap.querySelector(".nh-page-img").addEventListener("click", () => { if (!reader.classList.contains("nh-reader-fullscreen")) cyclePageZoom(pageWrap); });
 
             pagesList.appendChild(pageWrap);
         }
@@ -2737,6 +2796,9 @@
     }
 
     function loadReaderSlot(slot) {
+        const reader = slot.closest("#nh-reader");
+        const isCurrent = () => slot.isConnected && reader?.dataset.galleryId === galleryRouteId();
+        if (!isCurrent()) return;
         if (slot.dataset.loading === "true" || slot.classList.contains("is-done")) return;
         slot.dataset.loading = "true";
 
@@ -2750,6 +2812,7 @@
         const img = slot.querySelector("img");
 
         function tryNext() {
+            if (!isCurrent()) return;
             if (index >= candidates.length) {
                 slot.classList.add("is-error");
                 slot.dataset.loading = "false";
@@ -2768,6 +2831,7 @@
             const url = candidates[index++];
             const temp = new Image();
             temp.onload = () => {
+                if (!isCurrent()) return;
                 img.src = url;
                 slot.classList.add("is-done");
                 slot.dataset.loading = "false";
@@ -3496,20 +3560,6 @@
             z-index: 1000 !important;
         }
 
-        .nh-sort-dropdown.nh-sort-inactive-date .nh-sort-drop-toggle {
-            opacity: 0.8;
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid var(--nh-border);
-            color: var(--nh-text-secondary);
-        }
-
-        .nh-sort-dropdown.nh-sort-inactive-date:hover .nh-sort-drop-toggle,
-        .nh-sort-dropdown.nh-sort-inactive-date.open .nh-sort-drop-toggle {
-            opacity: 1;
-            border-color: var(--nh-border-light);
-            color: #fff;
-        }
-
         .nh-sort-drop-toggle {
             appearance: none;
             -webkit-appearance: none;
@@ -3522,8 +3572,7 @@
             transition: transform 0.2s ease;
         }
 
-        .nh-sort-dropdown.open .nh-sort-drop-toggle svg,
-        .nh-sort-dropdown:hover .nh-sort-drop-toggle svg {
+        .nh-sort-dropdown.open .nh-sort-drop-toggle svg {
             transform: rotate(180deg);
         }
 
@@ -3556,8 +3605,7 @@
             height: 8px !important;
         }
 
-        .nh-sort-dropdown.open .nh-sort-menu,
-        .nh-sort-dropdown:hover .nh-sort-menu {
+        .nh-sort-dropdown.open .nh-sort-menu {
             opacity: 1;
             pointer-events: auto;
             transform: translateY(0);
@@ -5153,21 +5201,28 @@
             width: 95vw !important;
             max-width: 1600px !important;
             margin: 0 auto 24px auto !important;
-            padding: 12px 20px !important;
-            background: var(--nh-surface) !important;
-            border: 1px solid var(--nh-border) !important;
+            padding: 12px !important;
+            background: var(--nh-surface-elevated) !important;
+            border: 1px solid var(--nh-border-light) !important;
             border-radius: var(--nh-radius) !important;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35) !important;
             box-sizing: border-box !important;
-            gap: 16px !important;
+            gap: 12px !important;
+            flex-wrap: wrap !important;
         }
 
         #nh-media-toolbar .nh-mt-left,
         #nh-media-toolbar .nh-mt-right {
             display: flex !important;
             align-items: center !important;
-            gap: 14px !important;
+            gap: 8px 12px !important;
+            flex-wrap: wrap !important;
         }
+
+        .nh-reader-source-hidden { display: none !important; }
+        #nh-media-toolbar .nh-seg-btn { min-height: 44px !important; }
+        :is(#nh-media-toolbar, #nh-fullscreen-controls, #nh-bottom-nav) :is(a, button):focus-visible,
+        :is(a.cover, .gallery a):focus-visible { outline: 2px solid var(--nh-accent); outline-offset: -2px; }
 
         #nh-media-toolbar .nh-mt-control {
             display: inline-flex !important;
@@ -5369,9 +5424,7 @@
             background: transparent;
         }
 
-        .nh-reader-manhwa .nh-reader-page .nh-page-badge {
-            display: none;
-        }
+        .nh-reader.nh-reader-manhwa.nh-reader-minimum-space .nh-reader-pages { gap: 4px; }
 
         .nh-reader-manhwa.nh-reader-fit-height .nh-reader-pages {
             width: 100%;
@@ -5517,7 +5570,7 @@
         .nh-reader-fullscreen.nh-reader-manhwa .nh-reader-pages {
             flex-direction: column;
             align-items: center;
-            width: min(86vw, 900px);
+            width: 100%;
             max-width: 100%;
             margin: 0 auto;
             overflow-x: hidden;
@@ -5624,6 +5677,15 @@
             align-items: flex-end;
             gap: 8px;
         }
+
+        #nh-fullscreen-controls { left: 0; right: 0; bottom: max(12px, env(safe-area-inset-bottom)); align-items: center; }
+        .nh-fullscreen-close { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; border-radius: 50%; color: white; background: #15151a; border: 1px solid var(--nh-border-light); cursor: pointer; }
+        .nh-fullscreen-close svg { width: 20px; height: 20px; }
+        #nh-fullscreen-controls.is-reader-hidden, body.nh-reader-ui-hidden #nh-fullscreen-navigation, body.nh-reader-ui-hidden .nh-reader-fullscreen .nh-page-badge { visibility: hidden; pointer-events: none; }
+        .nh-reader-dock { display: flex; gap: 8px; padding: 6px; border: 1px solid var(--nh-border-light); border-radius: 999px; background: #15151a; }
+        :is(.nh-fullscreen-menu, #nh-media-toolbar) [role="switch"]::after { content: ""; flex: 0 0 32px; height: 18px; margin-left: auto; border-radius: 999px; background: radial-gradient(circle at 9px center, white 5px, transparent 6px) #555; }
+        :is(.nh-fullscreen-menu, #nh-media-toolbar) [role="switch"][aria-checked="true"]::after { background: radial-gradient(circle at 23px center, white 5px, transparent 6px) #078c9c; }
+        body.nh-page-numbers-hidden .nh-page-badge { opacity: 0 !important; }
 
         #nh-fullscreen-controls[hidden] {
             display: none !important;
@@ -6435,9 +6497,7 @@
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
             }
 
-            .nh-floating-pill,
-            .nh-mt-mode,
-            .nh-mt-right {
+            .nh-floating-pill {
                 display: none !important;
             }
 
@@ -6493,7 +6553,7 @@
             }
 
             body.nh-reader-fullscreen-active #nh-fullscreen-controls {
-                right: 12px !important;
+                right: 0 !important;
                 bottom: calc(12px + env(safe-area-inset-bottom)) !important;
             }
 
@@ -6670,6 +6730,53 @@
                 grid-template-columns: repeat(2, 1fr) !important;
                 gap: 10px !important;
             }
+        }
+
+        /* The gallery cover spans the viewport directly below the topbar. */
+        #bigcontainer {
+            flex-direction: column !important;
+            align-items: stretch !important;
+            gap: 20px !important;
+            padding: 0 28px 28px !important;
+            margin-top: 0 !important;
+            border-top: 0 !important;
+        }
+        html.nh-mirror-xxx .gallery_top {
+            flex-direction: column !important;
+            align-items: stretch !important;
+            gap: 20px !important;
+            padding: 0 0 24px !important;
+            margin-top: 0 !important;
+        }
+        #bigcontainer #cover,
+        html.nh-mirror-xxx .gallery_top .cover {
+            flex: 0 0 50vh !important;
+            flex-basis: 50dvh !important;
+            align-self: center !important;
+            width: 100vw !important;
+            max-width: none !important;
+            height: 50vh !important;
+            height: 50dvh !important;
+            max-height: 50dvh !important;
+            aspect-ratio: auto !important;
+            margin: 0 !important;
+            border-radius: 0 !important;
+        }
+        #bigcontainer #cover a,
+        html.nh-mirror-xxx .gallery_top .cover > a {
+            border: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            transform: none !important;
+        }
+        #bigcontainer #cover img,
+        html.nh-mirror-xxx .gallery_top .cover img {
+            object-fit: contain !important;
+            object-position: center !important;
+            border-radius: 0 !important;
+        }
+        @media (max-width: 850px) {
+            #bigcontainer { padding: 0 20px 20px !important; }
         }
 
         /* ===== Mobile Bottom Navbar ===== */
@@ -6883,6 +6990,12 @@
         if (oldToolbar) oldToolbar.remove();
         const oldReader = document.querySelector("#nh-reader");
         if (oldReader) oldReader.remove();
+        readerImgObserver?.disconnect();
+        readerImgObserver = null;
+        readerActive = false;
+        document.body.classList.remove("nh-reader-fullscreen-active", "nh-page-numbers-hidden");
+        document.querySelectorAll(".nh-reader-source-hidden").forEach(node => node.classList.remove("nh-reader-source-hidden"));
+        document.querySelectorAll("#nh-reader-floating-pill, #nh-fullscreen-controls, #nh-fullscreen-navigation").forEach(node => node.remove());
 
         harvestedTags.clear();
         const oldSort = document.querySelector(".sort");
@@ -6926,7 +7039,9 @@
         window.addEventListener("nh_route_change", debounce(handleRouteChange, 80));
 
         // MutationObserver to watch SvelteKit DOM changes
-        const observer = new MutationObserver(() => {
+        const observer = new MutationObserver((records) => {
+            const nativeGallery = "#bigcontainer, .gallery_top, #thumbnail-container, #thumbs_append, #load_id, #load_server, #load_dir";
+            if (!records.some(record => record.type === "childList" || record.target.closest(nativeGallery))) return;
             if (location.href !== lastUrl) {
                 handleRouteChange();
             } else {
@@ -6949,6 +7064,12 @@
                 if (cardsWithoutLanguage) {
                     syncAllGalleryCards();
                 }
+                getGalleryCards().forEach((card) => {
+                    const cover = getGalleryCardCover(card);
+                    const frame = cover?.querySelector(".nh-cover-media");
+                    const image = cover?.querySelector("img");
+                    if (frame && image && !frame.contains(image)) syncCardCoverBackdrop(card);
+                });
                 const sentinelEl = document.querySelector("#nh-scroll-sentinel");
                 if (isGalleryListingRoute() && findGalleryContainer() && (!infiniteScrollActive || !sentinelEl?.isConnected)) {
                     infiniteScrollActive = false;
@@ -6959,14 +7080,16 @@
                         p.style.setProperty("display", "none", "important");
                     });
                 }
-                if (isGalleryPostRoute() && !document.querySelector("#nh-media-toolbar")) {
+                if (isGalleryPostRoute() && !document.querySelector("#nh-reader")) {
                     setupPostMediaView();
                 }
             }
         });
 
-        observer.observe(document.body || document.documentElement, {
+        observer.observe(document.documentElement, {
             childList: true,
+            attributes: true,
+            attributeFilter: ["src", "data-src", "href", "value"],
             subtree: true,
         });
     }

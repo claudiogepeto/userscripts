@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rule34 Remastered
 // @namespace    rule34-dark-grid
-// @version      1.11.0
+// @version      1.11.1
 // @updateURL    https://raw.githubusercontent.com/claudiogepeto/userscripts/main/dist/rule34.user.js
 // @downloadURL  https://raw.githubusercontent.com/claudiogepeto/userscripts/main/dist/rule34.user.js
 // @author       claudiogepeto
@@ -622,6 +622,12 @@
         let lastW = container.clientWidth;
         const ro = new ResizeObserver(() => { const w = container.clientWidth; if (Math.abs(w - lastW) < 1) return; lastW = w; relayoutAll(); });
         ro.observe(container);
+        let lastH = window.innerHeight;
+        window.addEventListener("resize", debounce(() => {
+            if (window.innerHeight === lastH) return;
+            lastH = window.innerHeight;
+            relayoutAll();
+        }, 100));
     }
 
     // A page section = optional "Page N" divider + its own masonry grid.
@@ -1519,11 +1525,11 @@
         .r34-divider { display: flex; align-items: center; gap: 16px; margin: 26px 2px 22px; }
         .r34-divider-line { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #2a2a33 18%, #2a2a33 82%, transparent); }
         .r34-divider-lbl { flex: 0 0 auto; font: 800 11px system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #8a8a92; background: #15151a; border: 1px solid #24242c; padding: 6px 14px; border-radius: 999px; white-space: nowrap; }
-        .r34-card { position: relative; display: block; border-radius: 14px; overflow: hidden; background: #16161c; border: 1px solid #20202a; box-shadow: 0 6px 16px rgba(0,0,0,.35); transition: transform .14s ease, box-shadow .14s ease, border-color .14s ease; }
-        .r34-card.r34-ld .r34-thumb { min-height: 200px; }
+        .r34-card { position: relative; display: block; box-sizing: border-box; max-height: 80vh; max-height: 80dvh; border-radius: 14px; overflow: hidden; background: #16161c; border: 1px solid #20202a; box-shadow: 0 6px 16px rgba(0,0,0,.35); transition: transform .14s ease, box-shadow .14s ease, border-color .14s ease; }
+        .r34-card.r34-ld .r34-thumb { min-height: min(200px, 80vh); min-height: min(200px, 80dvh); }
         .r34-card:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(0,0,0,.6); border-color: color-mix(in srgb, var(--r34-accent) 55%, #20202a); z-index: 2; }
-        .r34-thumb { position: relative; overflow: hidden; line-height: 0; background: #0c0c0f; }
-        .r34-thumb img { width: 100%; height: auto; display: block; transition: transform .3s ease; }
+        .r34-thumb { position: relative; overflow: hidden; line-height: 0; background: #0c0c0f; max-height: 80vh; max-height: 80dvh; }
+        .r34-thumb img { width: 100%; height: auto; max-height: 80vh; max-height: 80dvh; object-fit: cover; object-position: top; display: block; transition: transform .3s ease; }
         .r34-card:hover .r34-thumb img { transform: scale(1.04); }
         .r34-badge-vid { position: absolute; top: 8px; left: 8px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; backdrop-filter: blur(4px); }
         .r34-badge-vid svg { width: 13px; height: 13px; margin-left: 1px; }

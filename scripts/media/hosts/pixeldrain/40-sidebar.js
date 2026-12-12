@@ -59,13 +59,13 @@
         const kindLabel = kind === "video" ? "Video" : kind === "image" ? "Imagem" : "Arquivo";
         thumbWrap.appendChild(el("span", { class: "pdx-playlist-kind" }, kindLabel));
         if (typeof displayIdx === "number") thumbWrap.appendChild(el("span", { class: "pdx-playlist-num" }, String(displayIdx + 1)));
-        if (kind === "video" && f.id) {
+        if (kind === "video" && f.id && f.allow_video_player !== false) {
             const known = cachedDur(f.id);
             const durEl = el("span", { class: "pdx-playlist-dur", hidden: known ? null : "" }, known || "");
             durEl.dataset.durKey = f.id;
             if (!known) durEl.hidden = true;
             thumbWrap.appendChild(durEl);
-            probeDur(f.id, M().file(f.id), thumbWrap);
+            probeDur(f.id, OFFICIAL.file(f.id), thumbWrap);
         }
 
         // Info: Título Limpo e Datas Formatadas

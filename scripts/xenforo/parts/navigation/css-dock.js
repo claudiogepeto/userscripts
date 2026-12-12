@@ -19,11 +19,10 @@
                 #smg-post-nav-panel > .smg-nav-center + .smg-nav-divider { display: none !important; }
                 /* páginas sem ações (sobraria só a engrenagem): esconde a dock inteira no desktop */
                 #smg-post-nav-wrapper.smg-dock-baronly { display: none !important; }
-                #smg-post-nav-wrapper.smg-dock-baronly.smg-dock-show { display: block !important; }   /* reaberta pelo FAB */
                 html.smg-threadlist:not(.smg-thread) #smg-post-nav-wrapper.smg-dock-as-list { display: block !important; }
             }
             /* FAB de configurações (canto inferior direito) — só é criado nas páginas baronly (JS),
-               então é inline-flex por padrão; escondemos no mobile (navbar já tem a engrenagem) e quando a dock é reaberta */
+               então é inline-flex por padrão e escondemos no mobile */
             #smg-settings-fab {
                 position: fixed; right: 18px; bottom: 18px; z-index: var(--smg-z-dock-under);
                 width: 44px; height: 44px; border-radius: var(--smg-r-round); border: 1px solid var(--smg-bd);
@@ -34,9 +33,11 @@
             #smg-settings-fab .smg-nav-ico { font-size: var(--smg-fs-22); }   /* o svg é 1em → gear de 21px, igual a dock (com fill:none) */
             #smg-settings-fab:hover { color: #fff; background: var(--smg-s2); }
             #smg-settings-fab:active { transform: scale(0.92); }
-            #smg-post-nav-wrapper.smg-dock-show ~ #smg-settings-fab { display: none !important; }
             @media (max-width: 600px) {
-                :root { --smg-mobile-topbar-h: 50px; }
+                html {
+                    --smg-mobile-topbar-h: 50px;
+                    --smg-topbar-reserve: calc(var(--smg-mobile-topbar-h) + env(safe-area-inset-top));
+                }
                 #smg-topbar-wrap {
                     position: fixed !important; top: 0; left: 0; right: 0; width: 100%;
                     height: calc(var(--smg-mobile-topbar-h) + env(safe-area-inset-top));
@@ -57,64 +58,13 @@
                 .smg-tb-center { display: none; }
                 .smg-tb-actions { display: flex !important; flex: 0 0 auto; gap: var(--smg-sp-2); }
                 .smg-tb-actions > * { display: none !important; }
-                .smg-tb-actions > .smg-tb-searchbtn,
-                .smg-tb-actions > .smg-tb-account,
-                html.smg-guest .smg-tb-actions > .smg-tb-loginbtn { display: inline-flex !important; }
+                .smg-tb-actions > .smg-tb-notices-btn { display: inline-flex !important; }
                 .smg-tb-act, .smg-tb-account { width: 44px; height: 44px; }
                 .smg-tb-act svg { width: 21px; height: 21px; }
-                html.smg-topbar-on body { padding-top: calc(var(--smg-mobile-topbar-h) + env(safe-area-inset-top)) !important; }
                 html.smg-topbar-on :target { scroll-margin-top: calc(var(--smg-mobile-topbar-h) + env(safe-area-inset-top)); }
 
-                /* Thread no mobile: topbar fixa completamente removida (no topo ficam apenas as infos da thread e os avisos) */
-                html.smg-thread #smg-topbar-wrap,
-                html.smg-thread .smg-mobile-threadbar {
-                    display: none !important;
-                }
-                html.smg-thread.smg-topbar-on body {
-                    padding-top: max(0px, env(safe-area-inset-top)) !important;
-                }
-                html.smg-thread.smg-topbar-on :target {
-                    scroll-margin-top: 10px !important;
-                }
-                html.smg-thread #smg-tb-inner { display: none !important; }
-                .smg-mobile-threadbar-back {
-                    width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--smg-r-pill);
-                    display: inline-flex; align-items: center; justify-content: center;
-                    background: transparent; color: var(--smg-w-95); cursor: pointer;
-                    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
-                    transition: background var(--smg-dur-15) ease, transform var(--smg-dur-12) ease;
-                }
-                .smg-mobile-threadbar-back:hover { background: var(--smg-w-10); }
-                .smg-mobile-threadbar-back:active { transform: scale(.91); }
-                .smg-mobile-threadbar-back svg {
-                    display: block; width: 23px; height: 23px; fill: none !important;
-                    stroke: currentColor !important; stroke-width: 2 !important;
-                }
-                .smg-mobile-threadbar-title {
-                    display: flex; align-items: center; justify-content: center; gap: var(--smg-sp-6);
-                    min-width: 0; width: 100%; overflow: hidden; white-space: nowrap;
-                    color: #fff; font-size: var(--smg-fs-15); font-weight: 750; line-height: 1.2;
-                    text-align: center; letter-spacing: -.01em;
-                }
-                /* Prefixos copiados do título nativo continuam compactos e mantêm a cor
-                   própria (Twitch, Patreon, etc.) sem empurrar o texto para outra linha. */
-                .smg-mobile-threadbar-title > .label,
-                .smg-mobile-threadbar-title > .prefix,
-                .smg-mobile-threadbar-title > [class*="label--"],
-                .smg-mobile-threadbar-title > [class*="prefix--"] {
-                    position: static !important; display: inline-flex !important; align-items: center;
-                    justify-content: center; flex: 0 0 auto; max-width: 42%; height: 20px;
-                    min-height: 20px; padding: 0 var(--smg-sp-8) !important; margin: 0 !important;
-                    border-radius: var(--smg-r-6) !important; font-size: var(--smg-fs-10) !important;
-                    font-weight: 800 !important; line-height: 1 !important; letter-spacing: .02em;
-                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-                    pointer-events: none; cursor: default !important; box-sizing: border-box;
-                }
-                .smg-mobile-threadbar-title-text {
-                    display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
-                .smg-mobile-threadbar-end { width: 44px; height: 44px; } #smg-settings-fab { display: none !important; } }   /* mobile: a navbar inferior já tem a engrenagem */
+                #smg-settings-fab { display: none !important; }
+            }
             /* filtro/ordem/grade da LISTA existem sempre (a dock nasce uma vez). Só aparecem numa listagem. */
             html:not(.smg-threadlist) #smg-list-filter,
             html:not(.smg-threadlist) #smg-list-sort,
@@ -128,20 +78,53 @@
             html.smg-thread #smg-list-filter-m,
             html.smg-thread #smg-list-sort-m,
             html.smg-thread #smg-view-toggle-m { display: none !important; }
-            html:not(.smg-thread) #smg-post-sort-toggle,
+            html:not(.smg-thread) #smg-post-sort-pop-trigger,
             html:not(.smg-thread) #smg-thread-watch,
             html:not(.smg-thread) #smg-thread-media,
-            html:not(.smg-thread) #smg-post-sort-toggle-m,
+            html:not(.smg-thread) #smg-post-sort-pop-trigger-m,
             html:not(.smg-thread) #smg-thread-watch-m,
             html:not(.smg-thread) #smg-thread-media-m { display: none !important; }
-            #smg-mobile-page-btn.is-off { display: none !important; }
+
+            html {
+                --smg-dock-unit: 40px;
+                --smg-dock-icon: 19px;
+                --smg-dock-caption-size: var(--smg-fs-12);
+                --smg-dock-count-size: var(--smg-fs-12);
+                --smg-dock-mobile-target: 48px;
+                --smg-dock-mobile-row: 54px;
+                --smg-dock-context-row: 52px;
+                --smg-dock-page-space: clamp(6px, calc(var(--smg-dock-unit) / 5), 12px);
+                --smg-dock-page-label-space: 0px;
+                --smg-dock-page-min-height: var(--smg-dock-unit);
+            }
+            html[data-smg-dock-labels="true"] { --smg-dock-page-label-space: var(--smg-sp-2); }
+            html[data-smg-dock-size="compact"] {
+                --smg-dock-unit: 32px;
+                --smg-dock-icon: 16px;
+                --smg-dock-caption-size: var(--smg-fs-10);
+                --smg-dock-count-size: var(--smg-fs-10);
+                --smg-dock-mobile-target: 44px;
+                --smg-dock-mobile-row: 46px;
+                --smg-dock-context-row: 48px;
+            }
+            html[data-smg-dock-size="large"] {
+                --smg-dock-unit: 54px;
+                --smg-dock-icon: 24px;
+                --smg-dock-caption-size: var(--smg-fs-14);
+                --smg-dock-count-size: var(--smg-fs-14);
+                --smg-dock-mobile-target: 58px;
+                --smg-dock-mobile-row: 64px;
+                --smg-dock-context-row: 62px;
+            }
 
             /* ---- dock: container ---- */
             #smg-post-nav-wrapper {
                 position: fixed;
-                left: 50%;
+                inset-inline: 0;
                 bottom: 20px;
-                transform: translateX(-50%);
+                width: max-content;
+                max-width: calc(100vw - 24px);
+                margin-inline: auto;
                 z-index: var(--smg-z-dock);
             }
             #smg-post-nav-panel {
@@ -165,6 +148,64 @@
                 transform: translateY(230%);
                 opacity: 0;
                 pointer-events: none;
+            }
+            /* Side rails float over the page and open popovers toward the content. */
+            html[data-smg-dock-position="left"] { --smg-dock-left: max(calc(env(safe-area-inset-left) + var(--smg-sp-8)), var(--smg-dock-content-inset, 0px)); --smg-dock-right: auto; --smg-dock-out: -115%; }
+            html[data-smg-dock-position="right"] { --smg-dock-left: auto; --smg-dock-right: max(calc(env(safe-area-inset-right) + var(--smg-sp-8)), var(--smg-dock-content-inset, 0px)); --smg-dock-out: 115%; }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) {
+                --smg-dock-side-width: calc(var(--smg-dock-unit) + 20px);
+            }
+            @media (min-width: 801px) {
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) {
+                    --smg-dock-content-inset: calc((100% - var(--smg-cw)) / 2 - var(--smg-dock-side-width) - var(--smg-sp-8));
+                }
+            }
+            html[data-smg-dock-position="left"] #smg-settings-fab { left: calc(env(safe-area-inset-left) + var(--smg-sp-8)); right: auto; }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper {
+                inset: calc(env(safe-area-inset-top) + var(--smg-sp-12)) var(--smg-dock-right)
+                       calc(env(safe-area-inset-bottom) + var(--smg-sp-12)) var(--smg-dock-left);
+                width: var(--smg-dock-side-width);
+                margin-inline: 0;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                transform: none;
+                pointer-events: none;
+            }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel {
+                flex-direction: column;
+                box-sizing: border-box;
+                pointer-events: auto;
+            }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper.manual-hidden #smg-post-nav-panel {
+                transform: translateX(var(--smg-dock-out));
+                pointer-events: none;
+            }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-dock-handle {
+                left: 0; bottom: auto; width: 100%; transform: none; pointer-events: auto;
+            }
+            @media (min-width: 601px) {
+                html.smg-threadlist:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper.smg-dock-as-list { display: flex !important; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-nav-group { flex-direction: column; width: 100%; margin-inline: 0; box-sizing: border-box; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-nav-divider { width: 100%; height: 1px; margin: var(--smg-sp-2) 0; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-nav-btn { flex-shrink: 0; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel :is(#smg-post-goto, .smg-nav-labeled) { min-width: 0 !important; padding-inline: var(--smg-sp-4) !important; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-nav-labeled .smg-nav-btn-text { display: none !important; }
+
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper > :is(#smg-listfilter-pop, #smg-listsort-pop),
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper [data-label]::after {
+                    top: 50%; bottom: auto; transform: translateY(-50%);
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper > :is(#smg-listfilter-pop, #smg-listsort-pop) {
+                    max-width: calc(100vw - var(--smg-dock-side-width) - var(--smg-sp-32));
+                }
+                html[data-smg-dock-position="left"] #smg-post-nav-wrapper > :is(#smg-listfilter-pop, #smg-listsort-pop),
+                html[data-smg-dock-position="left"] #smg-post-nav-wrapper [data-label]::after { left: calc(100% + var(--smg-sp-12)); right: auto; }
+                html[data-smg-dock-position="right"] #smg-post-nav-wrapper > :is(#smg-listfilter-pop, #smg-listsort-pop),
+                html[data-smg-dock-position="right"] #smg-post-nav-wrapper [data-label]::after { left: auto; right: calc(100% + var(--smg-sp-12)); }
+            }
+            @media (max-height: 600px) {
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel { overflow-y: auto; overscroll-behavior: contain; }
             }
             .smg-nav-group {
                 display: flex;
@@ -353,14 +394,13 @@
                 display: flex;
             }
 
-            /* ---- goto: número da página dentro do botão (thread + galeria do overlay de mídia) ---- */
-            #smg-post-goto, #smg-gal-goto {
+            /* Page trigger in the gallery overlay. */
+            #smg-gal-goto {
                 border-radius: var(--smg-r-12) !important; /* rounded-2xl */
                 min-width: 64px !important;
                 height: 34px !important;
                 padding: 0 var(--smg-sp-10) !important;
             }
-            #smg-post-goto .smg-nav-ico,
             #smg-gal-goto .smg-nav-ico {
                 font-size: var(--smg-fs-13) !important;
                 font-weight: 700 !important;
@@ -368,12 +408,7 @@
                 white-space: nowrap !important;
             }
 
-            /* ---- DOCK DO DESKTOP: barra de ferramentas lisa ----
-               Botões sem borda nem fundo (o hover dá o fundo), cantos de 12px em vez de círculos com aro,
-               um único tamanho (40px) e um único peso de ícone. O paginador é uma cápsula própria; o
-               estado ativo (seguindo, vista atual) é tinta do tema, não um disco preenchido.
-               Vale pra dock do tópico/lista E pra dock do overlay de mídia (galeria/feed): mesma peça.
-               Escopo pelo painel (com #id): vence o .smg-nav-btn.smg-active global e não toca o celular. */
+            /* Desktop dock and media toolbar share the same base button styles. */
             @media (min-width: 601px) {
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) { gap: var(--smg-sp-4); padding: var(--smg-sp-6); border-radius: var(--smg-r-20); border-color: var(--smg-w-10); background: var(--smg-s1); }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-group { gap: var(--smg-sp-2); }
@@ -392,21 +427,118 @@
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-btn.smg-nav-labeled { height: 40px !important; border-radius: var(--smg-r-12) !important; padding: 0 var(--smg-sp-12) 0 var(--smg-sp-10) !important; }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-btn.smg-nav-labeled .smg-nav-ico svg { width: 17px; height: 17px; }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-btn-text { font-size: var(--smg-fs-13); font-weight: 650; }
-                /* paginador: cápsula com fundo próprio, afastada do sort; o "n / N" é texto, não botão com aro */
-                :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-pager { margin: 0 var(--smg-sp-6); padding: var(--smg-sp-2); border-radius: var(--smg-r-14); background: var(--smg-w-04); border: 1px solid var(--smg-w-06); }
-                :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-pager .smg-nav-btn { width: 36px; height: 36px; border-radius: var(--smg-r-10); }
-                :is(#smg-post-nav-panel, .smg-media-dock-panel) :is(#smg-post-goto, #smg-gal-goto) {
+                /* Spacing between the pager arrows and the adjacent controls. */
+                .smg-media-dock-panel .smg-nav-pager { margin: 0 var(--smg-sp-6); padding: var(--smg-sp-2); }
+                .smg-media-dock-panel .smg-nav-pager .smg-nav-btn { width: 36px; height: 36px; border-radius: var(--smg-r-10); }
+                .smg-media-dock-panel #smg-gal-goto {
                     width: auto; min-width: 68px !important; height: 36px !important; padding: 0 var(--smg-sp-10) !important;
                     border-radius: var(--smg-r-10) !important; color: #fff;
                 }
-                :is(#smg-post-nav-panel, .smg-media-dock-panel) :is(#smg-post-goto, #smg-gal-goto) .smg-nav-ico { width: auto; font-variant-numeric: tabular-nums; }
+                .smg-media-dock-panel #smg-gal-goto .smg-nav-ico { width: auto; font-variant-numeric: tabular-nums; }
                 /* fechar (overlay de mídia): pílula lisa com rótulo, acende no hover */
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-media-close { height: 40px; padding: 0 var(--smg-sp-14) 0 var(--smg-sp-12) !important; border-radius: var(--smg-r-12) !important; color: var(--smg-w-85); }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-media-close:not(:disabled):hover { background: var(--smg-w-12) !important; color: #fff; }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-media-close-label { font-size: var(--smg-fs-13); font-weight: 650; }
             }
-            .smg-nav-pager[hidden] { display: none !important; }
+            /* The page number stays an interactive control with a visible focus state. */
+            #smg-post-nav-panel .smg-dock-page-trigger,
+            .smg-media-dock-panel :is(.smg-nav-pager, #smg-gal-goto) {
+                background: transparent !important;
+                border: 0 !important;
+                box-shadow: none !important;
+                border-radius: 0 !important;
+            }
+            #smg-post-nav-panel .smg-dock-page-trigger:hover,
+            .smg-media-dock-panel #smg-gal-goto:hover { color: var(--smg-link) !important; }
+            #smg-post-nav-panel .smg-dock-page-trigger:focus-visible,
+            .smg-media-dock-panel #smg-gal-goto:focus-visible {
+                outline: 2px solid var(--smg-link) !important;
+                outline-offset: -2px;
+            }
+            .smg-dock-page-trigger[hidden], .smg-dock-control-pop[hidden] { display: none !important; }
+            #smg-post-nav-panel .smg-dock-page-trigger { gap: var(--smg-sp-4); }
+            html[data-smg-dock-position="bottom"] #smg-post-nav-panel .smg-dock-page-trigger {
+                padding-inline: calc(var(--smg-sp-4) + var(--smg-dock-page-space) + var(--smg-dock-page-label-space));
+            }
+            #smg-post-nav-panel .smg-dock-page-trigger > .smg-nav-ico {
+                width: auto !important; height: auto !important; flex: 0 0 auto;
+            }
+            .smg-dock-page-count {
+                font-size: var(--smg-dock-count-size); line-height: 1.15;
+                font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+            }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-page-trigger {
+                flex-direction: column; gap: var(--smg-sp-4);
+                height: auto !important; min-height: var(--smg-dock-page-min-height);
+                padding-block: calc(var(--smg-dock-page-space) + var(--smg-dock-page-label-space));
+            }
 
+            #smg-post-nav-panel { border-color: var(--smg-bd2); }
+            #smg-post-nav-panel .smg-nav-btn[hidden] { display: none !important; }
+            #smg-thread-actions:not([hidden]) {
+                display: flex; transform: none; min-width: 0;
+                width: min(240px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+                box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
+            }
+            #smg-thread-actions .smg-bar-poprow {
+                min-height: 36px; height: auto; white-space: normal; flex: none; padding-block: var(--smg-sp-6);
+            }
+            #smg-thread-actions .smg-bar-poprow:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px;
+            }
+            #smg-thread-actions .smg-bar-poprow:disabled { opacity: .5; cursor: default; }
+            @media (min-width: 601px) {
+                #smg-post-nav-panel {
+                    border-radius: var(--smg-r-pill);
+                    padding: var(--smg-sp-4);
+                    gap: var(--smg-sp-2);
+                }
+                #smg-post-nav-panel .smg-nav-btn {
+                    width: var(--smg-dock-unit); height: var(--smg-dock-unit);
+                    border-radius: var(--smg-r-round);
+                }
+                #smg-post-nav-panel .smg-nav-ico svg { width: var(--smg-dock-icon); height: var(--smg-dock-icon); }
+                #smg-post-nav-panel .smg-dock-page-trigger {
+                    width: auto; min-width: var(--smg-dock-unit);
+                }
+            }
+            #smg-post-nav-panel .smg-nav-btn:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px;
+            }
+            .smg-dock-caption { display: none; }
+            html[data-smg-dock-labels="true"] #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) {
+                flex-direction: column; gap: var(--smg-sp-2) !important;
+            }
+            html[data-smg-dock-labels="true"] #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) > .smg-nav-ico {
+                flex: 0 0 auto;
+            }
+            html[data-smg-dock-labels="true"] #smg-post-nav-panel .smg-dock-caption {
+                display: block; max-width: 100%; color: inherit; font-size: var(--smg-dock-caption-size);
+                font-weight: 600; line-height: 1.15; text-align: center;
+                white-space: normal; overflow-wrap: anywhere;
+            }
+            #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) .smg-nav-btn-text { display: none !important; }
+            @media (min-width: 601px) {
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel {
+                    padding: var(--smg-sp-4); gap: var(--smg-sp-4);
+                }
+                html[data-smg-dock-labels="true"] #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) {
+                    min-height: var(--smg-dock-unit); height: auto !important;
+                    padding-block: var(--smg-sp-4) !important;
+                }
+                html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) {
+                    --smg-dock-side-width: max(calc(var(--smg-dock-unit) + 20px), 58px);
+                }
+                html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"])
+                    #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) { width: 100% !important; }
+                html[data-smg-dock-labels="true"][data-smg-dock-position="bottom"] #smg-post-nav-panel {
+                    flex-wrap: wrap; justify-content: center;
+                }
+                html[data-smg-dock-labels="true"][data-smg-dock-position="bottom"]
+                    #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) {
+                    width: max-content !important; min-width: var(--smg-dock-unit); padding-inline: var(--smg-sp-8);
+                }
+            }
             /* ---- ORDENAÇÃO segmentada (Data | Reações): as duas opções à vista, a atual em pílula clara.
                Um único botão por baixo (makeSortSegments); a cápsula não reage ao hover como botão. ---- */
             .smg-nav-btn.smg-sort-seg {
@@ -441,17 +573,19 @@
             @media (prefers-reduced-motion: reduce) { .smg-sort-segs::before, .smg-sort-ic { transition: none; } }
 
             /* ---- goto: popover de pular pra uma página (thread e galeria: mesmo visual) ---- */
-            #smg-goto-pop,
             .smg-gallery-goto-pop {
                 position: absolute;
-                bottom: calc(100% + 12px);
+                top: calc(100% + var(--smg-sp-6));
                 left: 50%;
-                transform: translateX(-50%) translateY(6px);
+                transform: translateX(-50%) translateY(-6px);
                 display: flex;
                 flex-direction: column;
                 align-items: center;
                 gap: var(--smg-sp-12);
-                min-width: 232px;
+                width: min(100%, 268px);
+                max-height: 50dvh;
+                box-sizing: border-box;
+                overflow: auto;
                 padding: var(--smg-sp-16) var(--smg-sp-18);
                 border-radius: var(--smg-pop-r);
                 background: var(--smg-s1);
@@ -462,15 +596,71 @@
                 visibility: hidden;
                 opacity: 0;
                 pointer-events: none;
-                transition: opacity var(--smg-dur-20) ease, transform var(--smg-dur-20) ease, visibility var(--smg-dur-20);
+                transition: opacity var(--smg-dur-20) ease, transform var(--smg-dur-20) ease;
                 z-index: var(--smg-z-pop);
             }
-            #smg-post-nav-wrapper.goto-open #smg-goto-pop,
             .smg-media-dock.goto-open .smg-gallery-goto-pop {
                 visibility: visible;
                 opacity: 1;
                 pointer-events: auto;
                 transform: translateX(-50%) translateY(0);
+            }
+            .smg-dock-control-pop {
+                position: absolute; z-index: var(--smg-z-pop); pointer-events: auto;
+                display: grid; gap: var(--smg-sp-8); box-sizing: border-box;
+                padding: var(--smg-sp-10); border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-pop-r); background: var(--smg-s1);
+                color: var(--smg-tx); box-shadow: var(--smg-pop-shadow);
+                overflow: auto; overscroll-behavior: contain;
+            }
+            #smg-post-sort-pop { width: 168px; gap: var(--smg-sp-2); padding: var(--smg-sp-6); }
+            #smg-post-sort-pop button {
+                display: flex; align-items: center; gap: var(--smg-sp-8);
+                min-height: 44px; padding: 0 var(--smg-sp-10); border: 0;
+                border-radius: var(--smg-btn-r); background: transparent; color: inherit;
+                font: inherit; font-size: var(--smg-fs-13); cursor: pointer;
+            }
+            #smg-post-sort-pop button:hover { background: var(--smg-w-08); }
+            #smg-post-sort-pop button[aria-pressed="true"] { background: var(--smg-link-soft); color: var(--smg-link); }
+
+            #smg-mobile-page-pop { width: 256px; }
+            .smg-mp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--smg-sp-4); }
+            .smg-mp-head h2 { margin: 0; font: inherit; font-size: var(--smg-fs-14); font-weight: 700; }
+            .smg-mp-goto {
+                display: grid; grid-template-columns: minmax(0, 3.5rem) minmax(0, max-content) minmax(48px, 1fr); align-items: center;
+                gap: var(--smg-sp-8); margin: 0; padding: var(--smg-sp-6);
+                border: 1px solid var(--smg-bd); border-radius: var(--smg-r-12);
+                background: var(--smg-s2);
+            }
+            .smg-mobile-page-input {
+                width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box;
+                padding: 0 var(--smg-sp-4); border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-btn-r); background: var(--smg-s1); color: inherit;
+                font: inherit; font-size: var(--smg-fs-14); font-weight: 700; font-variant-numeric: tabular-nums;
+                text-align: center; appearance: textfield;
+            }
+            .smg-mobile-page-input::-webkit-inner-spin-button { appearance: none; }
+            .smg-mp-max { color: var(--smg-w-72); font-size: var(--smg-fs-12); font-variant-numeric: tabular-nums; }
+            .smg-mp-error { grid-column: 1 / -1; padding: var(--smg-sp-2) var(--smg-sp-4); font-size: var(--smg-fs-12); }
+            .smg-mp-error[hidden] { display: none; }
+            .smg-mp-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--smg-sp-4); }
+            .smg-mp-btn, .smg-mp-go, .smg-mp-close {
+                display: inline-flex; align-items: center; justify-content: center;
+                min-height: 44px; padding: 0 var(--smg-sp-6); border: 0;
+                border-radius: var(--smg-btn-r); background: var(--smg-w-06); color: inherit;
+                font: inherit; font-size: var(--smg-fs-13); font-weight: 700; text-decoration: none !important;
+                cursor: pointer;
+            }
+            .smg-mp-go {
+                min-width: 48px; min-height: 48px; padding-inline: var(--smg-sp-12);
+                background: var(--smg-link-strong); color: var(--smg-w-95);
+            }
+            .smg-mp-close { width: 44px; background: transparent; }
+            .smg-mp-btn:hover, .smg-mp-close:hover { background: var(--smg-w-12); }
+            .smg-mp-btn[aria-disabled="true"] { opacity: .4; cursor: default; }
+            .smg-mp-btn svg, .smg-mp-close svg { width: 16px; height: 16px; }
+            .smg-dock-control-pop :is(a, button, input):focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px;
             }
             .smg-goto-title,
             .smg-pop-title {

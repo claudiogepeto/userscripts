@@ -8,6 +8,7 @@ const { scenario } = require('../harness');
 const { threadPage, homePage, THREAD } = require('../lib');
 
 const SMG = 'https://forums.socialmediagirls.com';
+const SIMP = 'https://simpcity.cr';
 const OTHER = '/threads/other-thread.200/';
 const SITE_META = '<meta property="og:site_name" content="Social Media Girls">';
 
@@ -29,7 +30,7 @@ function thread({ base = THREAD, title = 'Sample Thread', page = 1, of = 3, img 
     const html = threadPage({ base, page, of, posts: [{ id: first, thread: base, body: `<img src="https://img.example/${img}" class="bbImage" alt="">` }] })
         .replace(/Sample Thread/g, title)
         .replace(/sample-thread\.100/g, base.replace(/^\/threads\/|\/$/g, ''));
-    return uix(html, title);
+    return uix(html, title).replace('<div class="p-title">', '<div class="p-title"><span class="dtt-thread-thumbnail"><img src="https://img.example/' + img + '" alt=""></span>');
 }
 function home() {
     const html = homePage().replace('<title>SocialMediaGirls Forums</title>', '<title>Social Media Girls</title>')
@@ -77,6 +78,52 @@ function assertHeader(got, want, when) {
     assert.equal(got.loosePageBars, 1, when + ': pager remains in the top block-outer');
 }
 
+scenario('thread title links search titles on the other forum in both directions', async t => {
+    const title = 'Example & Café #2';
+    const stockThread = threadPage({ posts: [{ id: 1 }] }).replace(/Sample Thread/g, title);
+    for (const [source, destination, name, iconPrefix, html] of [
+        [SMG, SIMP, 'SimpCity', 'data:image/png;base64,', uix(stockThread, title)],
+        [SIMP, SMG, 'SocialMediaGirls', 'data:image/svg+xml,', stockThread],
+    ]) {
+        const page = await t.open({ url: source + THREAD, html, before: stubXF });
+        const links = page.$$('.smg-thead-cross-search');
+        assert.equal(links.length, 2, 'the main and fixed titles offer the shortcut');
+        for (const link of links) {
+            const url = new page.window.URL(link.href);
+            assert.equal(url.origin, destination);
+            assert.equal(url.pathname, '/');
+            const search = JSON.parse(decodeURIComponent(url.hash.slice('#smg-xsearch='.length)));
+            assert.deepEqual(search, { q: title, titles: true, threads: true });
+            assert.equal(link.target, '_blank');
+            assert.ok(link.relList.contains('noopener'));
+            assert.equal(link.getAttribute('aria-label'), 'Search on ' + name);
+            assert.equal(link.closest('[aria-hidden="true"]'), null, 'the shortcut is exposed to assistive technology');
+            assert.equal(link.children.length, 1);
+            assert.equal(link.firstElementChild.tagName, 'IMG');
+            assert.ok(link.firstElementChild.src.startsWith(iconPrefix), 'the logo identifies the destination forum');
+            assert.equal(link.firstElementChild.alt, '', 'the link already has an accessible name');
+            assert.equal(link.textContent, '', 'the destination logo is the only visible content');
+        }
+
+        let submission;
+        const receivingPage = await t.open({
+            url: links[1].href,
+            html: home(),
+            before: window => {
+                window.HTMLFormElement.prototype.submit = function () {
+                    submission = { url: this.action, method: this.method, fields: Object.fromEntries(new window.FormData(this)) };
+                };
+            },
+        });
+        assert.equal(submission.url, destination + '/search/search');
+        assert.equal(submission.method, 'post');
+        assert.equal(submission.fields.keywords, title);
+        assert.equal(submission.fields.search_type, 'thread');
+        assert.equal(submission.fields['c[title_only]'], '1');
+        assert.equal(receivingPage.window.location.hash, '');
+    }
+});
+
 scenario('SMG thread header shows the thread on a direct load', async t => {
     const page = await t.open({ url: SMG + THREAD, html: thread(), routes: site(), before: stubXF });
     await page.settle(120);
@@ -98,6 +145,8 @@ scenario('SMG thread header follows the page and the thread across soft navigati
     assertHeader(head(page), { title: 'Sample Thread', thumb: 'https://img.example/a.jpg' }, 'page 1 -> page 2');
     await go(page, OTHER);
     assertHeader(head(page), { title: 'Other Thread', thumb: 'https://img.example/b.jpg' }, 'thread -> other thread');
+    const crossSearch = page.$('.smg-thead-sticky .smg-thead-cross-search');
+    assert.equal(JSON.parse(decodeURIComponent(crossSearch.hash.slice('#smg-xsearch='.length))).q, 'Other Thread');
     await go(page, '/');
     assert.equal(page.$$('.p-body-header').length, 1, 'the forum list keeps one header');
     assert.equal(page.$$('.p-body-header .smg-bar').length, 0, 'no thread pager left on the forum list');
@@ -134,14 +183,50 @@ function smilieThread(body) {
     return uix(threadPage({ posts: [{ id: 1, body }] }), 'Sample Thread');
 }
 
-scenario('SMG thread header never uses a post smilie as the thread image', async t => {
+scenario('SMG thread header does not infer an image from the post content', async t => {
     const page = await t.open({ url: SMG + THREAD, html: smilieThread(SMILIE + ' nice <img src="https://img.example/real.jpg" class="bbImage" alt="">'), before: stubXF });
     await page.settle(120);
-    assert.equal(head(page).thumb, 'https://img.example/real.jpg', 'the first real image, not the smilie before it');
+    assert.equal(head(page).thumb, '', 'neither post image is used as the topic thumbnail');
 });
 
 scenario('SMG thread header with only a smilie in the posts has no image', async t => {
     const page = await t.open({ url: SMG + THREAD, html: smilieThread('so good ' + SMILIE), before: stubXF });
     await page.settle(120);
     assert.equal(head(page).thumb, '', 'no thread image rather than the smilie');
+});
+
+scenario('thread notices open from the topbar, close with Escape and keep the thread pager usable', async t => {
+    const notices = '<ul class="notices--block"><li class="notice" data-notice-id="123"><div class="notice-content"><a href="/help/">Fixture notice</a></div></li></ul>';
+    const page = await t.open({ url: SMG + THREAD, html: threadPage({ posts: [{ id: 1 }], of: 2, after: notices }) });
+    const trigger = page.$('.smg-tb-actions .smg-tb-notices-btn');
+    const panel = page.document.getElementById(trigger.getAttribute('aria-controls'));
+    assert.equal(trigger.getAttribute('aria-label'), 'Notices');
+    assert.equal(trigger.querySelector('.smg-tb-badge'), null);
+    assert.equal(panel.classList.contains('open'), false);
+    page.click(trigger);
+    assert.equal(panel.classList.contains('open'), true);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(panel.querySelector('.smg-notices-item-content a').getAttribute('href'), '/help/');
+    page.key('Escape');
+    assert.equal(panel.classList.contains('open'), false);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(page.document.activeElement, trigger);
+    page.click(trigger);
+    page.click(panel.querySelector('.smg-notices-dismiss-all'));
+    await page.settle(300);
+    assert.equal(page.$('#smg-topbar-notices'), null);
+    assert.ok(page.$('.block-outer:not(.block-outer--after) .smg-bar-pager'));
+});
+
+scenario('thread notices still expand in the page when the redesigned topbar is disabled', async t => {
+    const notices = '<ul class="notices--block"><li class="notice" data-notice-id="123"><div class="notice-content">Fixture notice</div></li></ul>';
+    const page = await t.open({
+        url: SMG + THREAD, features: { topBar: false },
+        html: threadPage({ posts: [{ id: 1 }], after: notices }),
+    });
+    const trigger = page.$('.smg-notices-toggle');
+    const panel = page.document.getElementById(trigger.getAttribute('aria-controls'));
+    assert.equal(panel.hidden, true);
+    page.click(trigger);
+    assert.equal(panel.hidden, false);
 });

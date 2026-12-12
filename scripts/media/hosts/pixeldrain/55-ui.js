@@ -23,7 +23,7 @@
         let bar = fv.querySelector(":scope > .pdx-galbar");
         if (bar) return;
         const al = albumInfo(); if (!al) return;
-        const links = () => al.files.map(x => M().dl(x.id)).join("\n") + "\n";
+        const links = () => al.files.map(fileDownloadUrl).join("\n") + "\n";
         const stop = e => e.stopPropagation();
 
         bar = el("div", { class: "pdx-galbar" });
@@ -68,10 +68,10 @@
             onGroup: on => { isGalleryGrouped = on; prefs.groupByType = on; saveP(); renderGalleryGroups(); },
             onFullNames: on => document.documentElement.classList.toggle("pdx-full-names", on),
             names: () => visibleFiles().map(x => x.name),
-            urls: () => visibleFiles().map(x => M().dl(x.id)),
+            urls: () => visibleFiles().map(fileDownloadUrl),
             onSearch: applyGalleryFilter,
             extra: [
-                action("folder_zip", "Baixar tudo (.zip)", "Baixar o álbum inteiro via mirror", () => window.open(M().zip(al.lid), "_blank")),
+                action("folder_zip", "Baixar tudo (.zip)", "Baixar o álbum inteiro no Pixeldrain", () => window.open(OFFICIAL.zip(al.lid), "_blank", "noopener")),
                 action("content_copy", "Copiar todos", al.files.length + " links — cola no gerenciador", () => copyText(links()).then(() => toast(al.files.length + " links copiados"))),
                 action("description", "Exportar .txt", "Lista aria2 -i", () => { downloadText((al.lid || "album") + ".txt", links()); toast("Lista exportada"); })
             ]
@@ -152,6 +152,8 @@
 
     function updateVideoRow(vrow, f) {
         state.file = f;
+        const mirror = vrow.querySelector(".pdx-mirror-wrap");
+        if (mirror) mirror.hidden = isVideoFile(f);
         if (vrow.dataset.fid === String(f.id)) return;
         vrow.dataset.fid = String(f.id);
 

@@ -7,38 +7,46 @@
             /* ---- mobile: a dock vira uma navbar full-width colada embaixo ---- */
             @media (max-width: 600px) {
                 .smg-side--desktop-only { display: none !important; }
-                html { --smg-navh: 54px; }   /* navbar 52 + borda */
+                html {
+                    --smg-navh: calc(var(--smg-dock-mobile-row) + var(--smg-sp-2));
+                    --smg-dock-page-min-height: var(--smg-dock-mobile-target);
+                    --smg-dock-reserve: 72px;
+                }
                 /* Thread/list docks add a second mobile row. Use page classes already
                    detected at document-start instead of :has(), which invalidates the
                    root style on every DOM mutation. */
-                html.smg-thread, html.smg-threadlist { --smg-navh: 100px; }
+                html.smg-thread, html.smg-threadlist {
+                    --smg-navh: calc(var(--smg-dock-mobile-row) + var(--smg-dock-context-row) + var(--smg-sp-8));
+                    --smg-dock-reserve: 138px;
+                }
                 #smg-post-nav-wrapper {
                     left: 0;
                     right: 0;
                     bottom: 0;
                     transform: none;
                     width: 100%;
+                    max-width: none;
                     transition: transform var(--smg-dur-20) cubic-bezier(.2,.8,.3,1);
                 }
                 /* auto-hide no scroll (ver syncNavAway): desce = some, sobe = volta. O botão de
                    opções é fixed DENTRO do wrapper, então o transform leva ele junto — que é o
                    que se quer: os dois somem e voltam como uma peça só. */
-                #smg-post-nav-wrapper.smg-nav-away { transform: translateY(115%); }
+                #smg-post-nav-wrapper.smg-nav-away:not(:focus-within) { transform: translateY(115%); }
                 /* respiro pra navbar fixa não cobrir o fim do conteúdo */
-                body { padding-bottom: calc(var(--smg-navh) + env(safe-area-inset-bottom)) !important; }
+                body { padding-bottom: calc(var(--smg-dock-reserve) + env(safe-area-inset-bottom)) !important; }
                 /* rede de segurança: conteúdo largo (embed/tabela) no post não vira scroll horizontal da página */
                 .bbWrapper, .message-userContent { overflow-x: hidden; }
                 #smg-post-nav-panel {
                     display: flex !important;
                     flex-direction: column !important;
-                    width: 100% !important;
+                    width: calc(100% - var(--smg-sp-12)) !important;
+                    margin-inline: auto;
                     max-width: none !important;
                     box-sizing: border-box !important;
                     padding: 0 !important;
                     padding-bottom: env(safe-area-inset-bottom) !important;
-                    border: none !important;
-                    border-top: 1px solid var(--smg-w-08) !important;
-                    border-radius: 0 !important;
+                    border: 1px solid var(--smg-w-08) !important;
+                    border-radius: var(--smg-r-20) var(--smg-r-20) 0 0 !important;
                     background: var(--smg-bg) !important;
                     box-shadow: 0 -4px 20px var(--smg-k-45) !important;
                     overflow: visible !important;
@@ -146,7 +154,7 @@
                     gap: var(--smg-sp-2) !important;
                     align-self: stretch !important;
                     width: auto !important;
-                    height: 40px !important;
+                    height: var(--smg-dock-context-row) !important;
                     margin: var(--smg-sp-6) var(--smg-sp-8) 0 !important;
                     padding: 0 var(--smg-sp-2) !important;
                     box-sizing: border-box !important;
@@ -160,9 +168,9 @@
                     flex: 1 1 0 !important;
                     min-width: 0 !important;
                     width: auto !important;
-                    height: 36px !important;
-                    min-height: 36px !important;
-                    max-height: 36px !important;
+                    height: calc(var(--smg-dock-context-row) - 4px) !important;
+                    min-height: 0 !important;
+                    max-height: none !important;
                     display: inline-flex !important;
                     align-items: center !important;
                     justify-content: center !important;
@@ -178,9 +186,9 @@
                 }
                 .smg-dock-thread-bar .smg-nav-btn:not(:disabled):active { background: var(--smg-w-08) !important; transform: none; }
                 .smg-dock-thread-bar .smg-nav-btn .smg-nav-ico {
-                    width: 20px !important;
-                    height: 20px !important;
-                    font-size: var(--smg-fs-20) !important;
+                    width: var(--smg-dock-icon) !important;
+                    height: var(--smg-dock-icon) !important;
+                    font-size: var(--smg-dock-icon) !important;
                     line-height: 1 !important;
                     margin: 0 !important;
                     padding: 0 !important;
@@ -191,54 +199,30 @@
                     color: inherit !important;
                 }
                 .smg-dock-thread-bar .smg-nav-btn .smg-nav-ico svg {
-                    width: 20px !important;
-                    height: 20px !important;
+                    width: var(--smg-dock-icon) !important;
+                    height: var(--smg-dock-icon) !important;
                     stroke-width: 1.9 !important;
                     display: block !important;
                 }
-                /* pílulas com texto: página (1 / 4) e ordenação (Data / Curtidas) */
-                .smg-dock-thread-bar .smg-nav-labeled { flex: 1.4 1 0 !important; }
-                .smg-dock-thread-bar .smg-nav-labeled .smg-nav-ico,
-                .smg-dock-thread-bar .smg-nav-labeled .smg-nav-ico svg {
-                    width: 16px !important;
-                    height: 16px !important;
+                html[data-smg-dock-position="bottom"] #smg-post-nav-panel #smg-mobile-page-btn {
+                    flex-basis: auto !important; min-width: max-content !important;
+                    padding-inline: calc(min(var(--smg-sp-4) + var(--smg-dock-page-space),
+                        2.5vw + var(--smg-dock-page-space) / 5) + var(--smg-dock-page-label-space)) !important;
                 }
-                .smg-dock-thread-bar .smg-nav-labeled .smg-nav-btn-text {
-                    display: inline-block !important;
-                    min-width: 0 !important;
-                    font-size: var(--smg-fs-13) !important;
-                    font-weight: 650 !important;
-                    font-variant-numeric: tabular-nums;
-                    line-height: 1 !important;
-                    color: inherit !important;
-                    white-space: nowrap !important;
-                    overflow: hidden !important;
-                    text-overflow: ellipsis !important;
+                html[data-smg-dock-labels="true"] .smg-dock-thread-bar {
+                    min-height: var(--smg-dock-context-row); height: auto !important;
                 }
-                /* pager desligado (página sem paginação) some de verdade: a regra de display acima vence o .is-off genérico */
-                .smg-dock-thread-bar #smg-mobile-page-btn.is-off { display: none !important; }
-                /* mesma linguagem da dock do desktop: ativo = fundo suave + tinta do tema; a página (n / N) é uma
-                   pílula própria, como a cápsula do paginador; o sort é o segmentado só com ícones (calendário | chama) */
-                .smg-dock-thread-bar .smg-nav-btn.smg-active { background: var(--smg-link-soft) !important; color: var(--smg-link) !important; }
-                .smg-dock-thread-bar #smg-mobile-page-btn { background: var(--smg-w-06) !important; color: #fff !important; margin: 0 var(--smg-sp-2) !important; }
-                .smg-dock-thread-bar .smg-nav-btn.smg-sort-seg {
-                    flex: 0 0 auto !important; height: 32px !important; min-height: 32px !important; max-height: 32px !important;
-                    padding: var(--smg-sp-2) !important; margin: 0 var(--smg-sp-2) !important;
-                    background: var(--smg-w-06) !important; border-radius: var(--smg-r-10) !important;
+                html[data-smg-dock-labels="true"] .smg-dock-thread-bar .smg-nav-btn:has(.smg-dock-caption) {
+                    flex-basis: auto !important; height: auto !important;
+                    min-height: calc(var(--smg-dock-context-row) - 4px) !important;
+                    padding: var(--smg-sp-2) !important;
                 }
-                .smg-dock-thread-bar .smg-sort-txt { display: none; }
-                .smg-dock-thread-bar .smg-nav-btn.smg-sort-seg > .smg-nav-ico { display: none !important; }
-                .smg-dock-thread-bar .smg-sort-opt { height: 26px; padding: 0 var(--smg-sp-10); border-radius: var(--smg-r-8); }
-                .smg-dock-thread-bar .smg-sort-segs::before { border-radius: var(--smg-r-8); }
-                .smg-dock-thread-bar .smg-sort-ic svg { width: 16px; height: 16px; }
-
-                /* ---- Linha 2: navbar global (5 itens, estilo tab bar) ---- */
                 #smg-post-nav-panel > .smg-nav-center {
                     display: flex !important;
                     flex-direction: row !important;
                     align-items: center !important;
                     width: 100% !important;
-                    height: 52px !important;
+                    height: var(--smg-dock-mobile-row) !important;
                     padding: 0 var(--smg-sp-8) !important;
                     box-sizing: border-box !important;
                     gap: 0 !important;
@@ -247,7 +231,7 @@
                 #smg-post-nav-panel > .smg-nav-center .smg-nav-btn {
                     flex: 1 1 0 !important;
                     width: auto !important;
-                    height: 48px !important;
+                    height: var(--smg-dock-mobile-target) !important;
                     display: inline-flex !important;
                     align-items: center !important;
                     justify-content: center !important;
@@ -256,8 +240,8 @@
                     color: var(--smg-w-85) !important;
                 }
                 #smg-post-nav-panel > .smg-nav-center .smg-nav-ico {
-                    width: 24px !important;
-                    height: 24px !important;
+                    width: var(--smg-dock-icon) !important;
+                    height: var(--smg-dock-icon) !important;
                     font-size: var(--smg-fs-24) !important;
                     color: inherit !important;
                     display: inline-flex !important;
@@ -265,118 +249,59 @@
                     justify-content: center !important;
                 }
                 #smg-post-nav-panel > .smg-nav-center .smg-nav-ico svg {
-                    width: 24px !important;
-                    height: 24px !important;
+                    width: var(--smg-dock-icon) !important;
+                    height: var(--smg-dock-icon) !important;
                     stroke-width: 1.9 !important;
                 }
                 #smg-post-nav-panel > .smg-nav-center .smg-nav-btn.smg-nav-active { color: var(--smg-link) !important; }
                 #smg-post-nav-panel > .smg-nav-divider,
-                #smg-dock-sheet-btn,
                 #smg-nav-settings {
                     display: none !important;
                 }
             }
 
-            /* Popover flutuante de paginação mobile (#smg-mobile-page-pop) */
-            #smg-mobile-page-pop {
-                display: none;
-                position: fixed;
-                bottom: calc(var(--smg-navh) + 12px);
-                left: 50%;
-                transform: translateX(-50%);
-                z-index: var(--smg-z-50);
-                background: var(--smg-s2);
-                border: 1px solid var(--smg-bd);
-                border-radius: var(--smg-pop-r);
-                padding: var(--smg-sp-6) var(--smg-sp-10);
-                box-shadow: var(--smg-pop-shadow);
-                align-items: center;
-                gap: var(--smg-sp-6);
+            @media (max-width: 600px) {
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) { --smg-dock-side-width: calc(var(--smg-dock-mobile-target) + 8px); }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper { top: calc(env(safe-area-inset-top) + 56px); }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel {
+                    border: 1px solid var(--smg-bd) !important;
+                    width: 100% !important;
+                    max-height: 100%;
+                    border-radius: var(--smg-r-pill) !important;
+                    padding: var(--smg-sp-2) !important;
+                    overflow-y: auto !important;
+                }
+                html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) {
+                    --smg-dock-side-width: max(calc(var(--smg-dock-mobile-target) + 8px), 58px);
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel > .smg-dock-thread-bar { display: none !important; }
+                html:is(.smg-thread, .smg-threadlist):is([data-smg-dock-position="left"], [data-smg-dock-position="right"])
+                    #smg-post-nav-panel > .smg-dock-page-controls {
+                    display: flex !important; flex-direction: column; width: 100%;
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-controls
+                    > :not(#smg-post-goto, #smg-post-sort-pop-trigger) { display: none !important; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-controls .smg-nav-btn {
+                    flex: 0 0 auto; width: 100% !important; min-width: 0 !important;
+                    height: var(--smg-dock-mobile-target) !important;
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel > .smg-nav-center {
+                    flex-direction: column !important;
+                    height: auto !important;
+                    padding: 0 !important;
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel
+                    :is(.smg-nav-center .smg-nav-btn, #smg-thread-more) {
+                    flex: 0 0 auto !important;
+                    width: 100% !important;
+                    height: var(--smg-dock-mobile-target) !important;
+                }
+                html.smg-thread:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-thread-actions {
+                    display: contents !important;
+                }
+                html.smg-thread:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-thread-actions > :not(#smg-thread-more) {
+                    display: none !important;
+                }
             }
-            #smg-mobile-page-pop.open {
-                display: flex !important;
-            }
-            .smg-mp-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 32px;
-                height: 32px;
-                border-radius: var(--smg-btn-r);
-                background: var(--smg-w-06);
-                color: #fff;
-                text-decoration: none;
-                border: 0;
-                cursor: pointer;
-                transition: background var(--smg-dur-15) ease;
-            }
-            .smg-mp-btn:hover {
-                background: var(--smg-s3);
-                color: #fff;
-            }
-            .smg-mp-btn[disabled] {
-                opacity: 0.3;
-                pointer-events: none;
-            }
-            .smg-mp-btn svg {
-                width: 16px;
-                height: 16px;
-            }
-            .smg-mp-goto {
-                display: flex;
-                align-items: center;
-                gap: var(--smg-sp-4);
-                background: var(--smg-w-04);
-                border: 1px solid var(--smg-bd);
-                border-radius: var(--smg-r-8);
-                padding: var(--smg-sp-2) var(--smg-sp-6);
-            }
-            .smg-mobile-page-input {
-                width: 42px;
-                height: 28px;
-                background: transparent;
-                border: 0;
-                color: #fff;
-                font-size: var(--smg-fs-13);
-                font-weight: 700;
-                text-align: center;
-                outline: none;
-            }
-            .smg-mp-sep, .smg-mp-max {
-                font-size: var(--smg-fs-12);
-                color: var(--smg-w-60);
-                font-weight: 600;
-            }
-            .smg-mp-go {
-                height: 28px;
-                padding: 0 var(--smg-sp-8);
-                border-radius: var(--smg-btn-r);
-                background: var(--smg-link);
-                color: #fff;
-                border: 0;
-                font-weight: 700;
-                font-size: var(--smg-fs-12);
-                cursor: pointer;
-            }
-            .smg-mp-close {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                border-radius: var(--smg-r-round);
-                background: transparent;
-                border: 0;
-                color: var(--smg-w-60);
-                cursor: pointer;
-                margin-left: var(--smg-sp-2);
-            }
-            .smg-mp-close:hover {
-                color: #fff;
-                background: var(--smg-w-10);
-            }
-            .smg-mp-close svg {
-                width: 14px;
-                height: 14px;
-            }
+
 `;

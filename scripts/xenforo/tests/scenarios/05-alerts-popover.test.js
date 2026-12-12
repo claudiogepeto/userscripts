@@ -2,8 +2,8 @@
 // Alerts popover: opens from the bell, uses the shared popover registry, loads alert history,
 // and becomes a full-screen drawer on phones.
 const assert = require('node:assert/strict');
-const { scenario } = require('../harness');
-const { threadPage, alertsJson, THREAD } = require('../lib');
+const { scenario, Backing } = require('../harness');
+const { threadPage, alertsJson, watchedThreadsPage, THREAD } = require('../lib');
 
 const URL = 'https://forums.socialmediagirls.com' + THREAD;
 const ALERTS = /\/account\/alerts(?:\?|$)(?!.*mark-read)/;
@@ -26,6 +26,47 @@ function alertHistory(extra) {
 const pagesAsked = page => page.requested(ALERTS).map(f => +((f.url.match(/[?&]page=(\d+)/) || [])[1] || 1));
 const rowIds = page => page.$$('#smg-alpop li.alert').map(li => li.getAttribute('data-alert-id'));
 const pop = page => page.$('#smg-alpop');
+
+scenario('alerts refresh the watched list when stored followed threads do not cover their thumbnails', async t => {
+    const idb = new Backing();
+    idb.seed('smg-feed', 'followed', [{ path: '/threads/unrelated.999/', thumbnail_url: 'https://media.example.invalid/999.jpg' }]);
+    const watched = watchedThreadsPage({ rows: [801, 802, 803].map(id => ({ id, thumb: `https://media.example.invalid/${id}.jpg` })) });
+    const page = await t.open({
+        url: URL, html: threadPage({ posts: [{ id: 1 }] }), idb,
+        routes: [...alertHistory({ 1: [[{ id: 801 }, { id: 802 }, { id: 803 }], null] }), [/\/watched\/threads/, { body: watched }]],
+    });
+    page.click('.smg-tb-bellbtn');
+    assert.ok(await page.waitFor(() => page.$$('#smg-alpop .smg-al-icon--thumb img').length === 3));
+    assert.equal(page.requested(/\/watched\/threads/).length, 1);
+});
+
+scenario('alerts refresh an expired thumbnail even when every followed item has a stored image', async t => {
+    const idb = new Backing();
+    idb.seed('smg-feed', 'followed', [801, 802, 803].map(id => ({
+        path: `/threads/thread-${id}.${id}/`, thumbnail_url: `https://media.example.invalid/old-${id}.jpg`,
+    })));
+    const watched = watchedThreadsPage({ rows: [801, 802, 803].map(id => ({ id, thumb: `https://media.example.invalid/new-${id}.jpg` })) });
+    const page = await t.open({
+        url: URL, html: threadPage({ posts: [{ id: 1 }] }), idb,
+        routes: [...alertHistory({ 1: [[{ id: 801 }, { id: 802 }, { id: 803 }], null] }), [/\/watched\/threads/, { body: watched }]],
+    });
+    page.click('.smg-tb-bellbtn');
+    assert.ok(await page.waitFor(() => page.$$('#smg-alpop .smg-al-icon--thumb img').length === 3));
+    page.$('#smg-alpop .smg-al-icon--thumb img').dispatchEvent(new page.window.Event('error'));
+    assert.ok(await page.waitFor(() => page.$('#smg-alpop .smg-al-icon--thumb img')?.src.includes('new-')));
+    assert.equal(page.requested(/\/watched\/threads/).length, 1);
+});
+
+scenario('alerts recover exact thread thumbnails already stored in followed threads', async t => {
+    const idb = new Backing();
+    idb.seed('smg-feed', 'followed', [801, 802, 803].map(id => ({
+        path: `/threads/thread-${id}.${id}/`, thumbnail_url: `https://media.example.invalid/${id}.jpg`,
+    })));
+    const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 1 }] }), idb, routes: alertHistory() });
+    page.click('.smg-tb-bellbtn');
+    assert.ok(await page.waitFor(() => page.$$('#smg-alpop .smg-al-icon--thumb img').length === 3));
+    assert.match(page.$('#smg-alpop .smg-al-icon--thumb img').src, /801\.jpg$/);
+});
 async function closeLegacyRail(page) {
     if (page.$('#smg-aldock .smg-aldock-close')) {
         page.click('#smg-aldock .smg-aldock-close');
@@ -185,4 +226,16 @@ scenario('on a phone the navbar bell opens a full-screen drawer that locks the p
     await page.settle(30);
     assert.ok(!root.classList.contains('smg-sheet-lock'), 'closing unlocks the page');
     assert.equal(page.window.history.length, historyLength, 'the drawer is not remembered as an open state');
+});
+
+scenario('the mobile alerts dialog moves focus to Close and returns it to the dock', async t => {
+    const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 1 }] }), routes: alertHistory(), width: 320, coarse: true });
+    page.click('#smg-nav-bell');
+    const dialog = page.$('#smg-alpop');
+    assert.equal(dialog.getAttribute('role'), 'dialog');
+    assert.equal(dialog.getAttribute('aria-modal'), 'true');
+    assert.equal(page.document.activeElement, dialog.querySelector('.smg-alpop-close'));
+    page.key('Escape', page.document.activeElement);
+    assert.equal(dialog.classList.contains('open'), false);
+    assert.equal(page.document.activeElement.id, 'smg-nav-bell');
 });

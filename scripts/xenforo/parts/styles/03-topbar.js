@@ -8,7 +8,8 @@
             html.smg-topbar-on .p-header,
             html.smg-topbar-on .p-navSticky { display: none !important; }
             .u-scrollButtons, .js-scrollButtons { display: none !important; }   /* esconde os botões de scroll nativos do XF (a dock provê scroll topo/fundo) */
-            html.smg-topbar-on body { padding-top: 64px !important; }   /* reserve space for the fixed topbar */
+            html { --smg-topbar-reserve: 64px; }
+            html.smg-topbar-on body { padding-top: var(--smg-topbar-reserve) !important; }   /* reserve space for the fixed topbar */
             /* deep-link (#post-X / âncora): cai ABAIXO da topbar fixa, não atrás dela (vale p/ o scroll do browser E o nosso pin) */
             html.smg-topbar-on :target { scroll-margin-top: 78px; }
 
@@ -37,7 +38,6 @@
                 transition: height var(--smg-dur-20) cubic-bezier(0.16, 1, 0.3, 1);
             }
             /* Mobile threads use a dedicated shell, like an app topbar. */
-            .smg-mobile-threadbar { display: none; }   /* encolhe no scroll down (.floating = scrollY>40); desktop só (mobile já é compacto) */
             /* SMG: cor da topbar #1a1a1a */
             html.smg-smg #smg-topbar { background: #1a1a1a; }
             .smg-tb-left { display: flex; align-items: center; gap: var(--smg-sp-4); flex: 0 0 auto; }
@@ -324,6 +324,17 @@
             .flashMessage .flashMessage-content { color: inherit !important; }
             @media (max-width: 600px) { .smg-tb-search--overlay, html.smg-search-open .smg-tb-search--overlay { display: none !important; }
                 .flashMessage { right: 12px !important; left: 12px !important; bottom: 76px !important; max-width: none !important; }
+            }
+            /* Native member cards stay in XenForo's positioning layer, above the fixed header. */
+            .tooltip:is(.tooltip--member, :has(.memberTooltip)) {
+                z-index: var(--smg-z-topbar-up) !important;
+                max-width: calc(100vw - 16px) !important;
+                box-sizing: border-box;
+            }
+            .tooltip:is(.tooltip--member, :has(.memberTooltip)) .tooltip-content {
+                max-height: calc(100vh - 24px);
+                max-height: calc(100dvh - 24px);
+                overflow: auto;
             }
             /* Tooltip de bookmark: cartão, não a caixa nativa estreita. */
             .tooltip--bookmark { z-index: var(--smg-z-sheet-5) !important; max-width: min(380px, calc(100vw - 24px)) !important; }

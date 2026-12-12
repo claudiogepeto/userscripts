@@ -34,3 +34,37 @@ scenario('home cards load the reduced rendition where the host has one and fall 
     chv.dispatchEvent(new page.window.Event('error'));
     assert.ok(box.classList.contains('smg-feed-noimg'), 'the original failed too: placeholder');
 });
+
+scenario('home latest posts supplies the same verified thumbnail to the thread header and an exact post alert', async t => {
+    const { threadPage, alertsJson, THREAD } = require('../lib');
+    const site = 'https://forums.socialmediagirls.com';
+    const options = {
+        gm: { 'smg-thumb-cache-smg': JSON.stringify({ 100: { u: 'https://img.example/stale.jpg', t: 1 } }) },
+        routes: [[/\/whats-new\/posts\//, () => listingPage({
+            rows: [{ id: 100, slug: 'sample-thread', title: 'Sample Thread', thumb: POND }],
+        }).replace(THREAD + 'latest', '/posts/801/')]],
+    };
+    const home = await t.open({ ...options, url: site + '/', html: homePage() });
+    await home.settle(150);
+    assert.equal(home.$('.smg-feed-card-thumb img').src, POND);
+    assert.equal(home.$('.smg-feed-card').getAttribute('href'), '/posts/801/');
+    home.window.dispatchEvent(new home.window.Event('pagehide'));
+    const thread = await t.open({
+        url: site + THREAD,
+        html: threadPage({ posts: [{ id: 801, body: '<img class="bbImage" src="https://img.example/unrelated.jpg">' }] }),
+        gm: home.gm,
+        routes: [[/\/account\/alerts(?:\?|$)/, () => {
+            const reply = alertsJson([{ id: 801 }, { id: 802 }]);
+            reply.json.html.content = reply.json.html.content
+                .replace('/threads/thread-801.801/unread', '/posts/801/')
+                .replace('/threads/thread-802.802/unread', '/posts/802/')
+                .replace(/Thread 80[12]/g, 'Sample Thread');
+            return reply;
+        }]],
+    });
+    assert.equal(thread.$('.smg-thead-thumb img')?.src, POND);
+    thread.click('.smg-tb-bellbtn');
+    await thread.settle(180);
+    assert.equal(thread.$('[data-alert-id="801"] .smg-al-icon img')?.src, POND);
+    assert.equal(thread.$('[data-alert-id="802"] .smg-al-icon img'), null);
+});

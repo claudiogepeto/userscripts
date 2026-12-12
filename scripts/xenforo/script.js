@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimpCity & SocialMediaGirls — Full Redesign
 // @namespace    http://tampermonkey.net/
-// @version      4.11.18
+// @version      4.12.0
 // @author       claudiogepeto
 // @description  Topbar + dock + filter bar redesign · grid/list thread view w/ placeholders · full images + portrait grid · redgifs embeds · pixeldrain/bunkr link cards · auto-expand spoilers · media feed · skip link warning · reveal like-gated posts
 // @match        https://simpcity.cr/*
@@ -180,9 +180,9 @@
         autoLoadRedgifs: true,      // auto-click nos placeholders de redgifs
         redgifsPlayer: true,        // troca o iframe do redgifs por <video> nativo (mp4 da API); à prova de falha (restaura o iframe)
         autoExpandSpoilers: true,   // abre os spoilers automaticamente
+        dockLabels: false,          // Show a short caption on dock icons.
         topBar: true,               // topbar reformulada (ícones + popovers agrupados; esconde a nav nativa)
         keyboardShortcuts: true,    // atalhos de teclado (j/k/[/]/g/v/f//)
-        infiniteScroll: true,       // master switch / rolagem infinita global
         infiniteScrollThreads: true,  // rolagem infinita em tópicos (threads)
         infiniteScrollTimeline: true, // rolagem infinita no feed (chave persistida: não renomear)
         infiniteScrollWatched: true,  // rolagem infinita em fóruns / tópicos seguidos (watched)
@@ -205,6 +205,11 @@
 
     // persistência (engrenagem na dock) — GM_*Value com fallback p/ localStorage
     const FEATURES_KEY = 'smg-features';
+    const DOCK_HIDDEN_KEY = 'smg-dock-hidden';
+    const DOCK_POSITION_KEY = 'smg-dock-position';
+    const DOCK_POSITIONS = ['bottom', 'left', 'right'];
+    const DOCK_SIZE_KEY = 'smg-dock-size';
+    const DOCK_SIZES = ['compact', 'standard', 'large'];
     const gmGet = (k, d) => { try { return typeof GM_getValue === 'function' ? GM_getValue(k, d) : (localStorage.getItem(k) ?? d); } catch { return d; } };
     const gmSet = (k, v) => { try { if (typeof GM_setValue === 'function') GM_setValue(k, v); else localStorage.setItem(k, v); } catch {} };
     // kill-switch global: se o site quebrar com o mod, rode gmSet('smg-off','1') (ou localStorage) e recarregue.
@@ -213,7 +218,17 @@
     const FEATURES = (() => {
         let stored = {};
         try { stored = JSON.parse(gmGet(FEATURES_KEY, '{}')) || {}; } catch {}
-        return { ...DEFAULT_FEATURES, ...stored };
+        const features = { ...DEFAULT_FEATURES, ...stored };
+        if (Object.hasOwn(features, 'infiniteScroll')) {
+            if (!features.infiniteScroll) {
+                features.infiniteScrollThreads = false;
+                features.infiniteScrollTimeline = false;
+                features.infiniteScrollWatched = false;
+            }
+            delete features.infiniteScroll;
+            gmSet(FEATURES_KEY, JSON.stringify(features));
+        }
+        return features;
     })();
 
     function saveFeatures() { gmSet(FEATURES_KEY, JSON.stringify(FEATURES)); }
@@ -221,42 +236,66 @@
     // toggles do painel de settings — agrupados por categoria, cada um com descrição do impacto.
     // desc é bilíngue inline ({en,pt}); o label é traduzido pelo i18nDom (dicionário).
     const SETTINGS_META = [
-        { section: 'Appearance', items: [
-            { key: 'topBar', label: 'Redesigned top bar', desc: { en: "Replaces the original header with a lean bar that gathers search, discover, watched, alerts and account into icons.", pt: 'Substitui o cabeçalho original por uma barra enxuta, com busca, descobrir, seguindo, alertas e conta reunidos em ícones.' } },
-            { key: 'homeRemake', label: 'Reworked homepage', desc: { en: 'Reorganizes the home into clickable cards, moves the sidebar to the top and merges the smaller sections.', pt: 'Reorganiza a home em cards clicáveis, leva a barra lateral para o topo e agrupa as seções menores.' } },
-            { key: 'headerNotices', label: 'Notices tucked into an icon', desc: { en: 'Hides the page notices behind a small in-page icon, freeing up space. Click it to read them.', pt: 'Recolhe os avisos da página atrás de um ícone pequeno, liberando espaço. Clique nele para ler.' } },
-            { key: 'customFavicon', label: 'Custom tab icon', desc: { en: "Swaps the icon shown on the browser tab for the site's identity (SocialMediaGirls only).", pt: 'Troca o ícone exibido na aba do navegador pela identidade do site (somente no SocialMediaGirls).' } },
+        { section: 'Threads', groups: [
+            { title: 'Reading', items: [
+                { key: 'infiniteScrollThreads', label: 'Infinite scroll in threads', desc: { en: 'Loads the next thread page automatically when you reach the bottom.', pt: 'Carrega a próxima página do tópico automaticamente ao chegar ao fim.' } },
+                { key: 'revealLikedPosts', label: 'Reveal locked posts on reacting', desc: { en: 'On SMG, reloads a like/medal-locked post on its own as soon as you react — no manual refresh.', pt: 'No SMG, recarrega sozinho o post liberado por curtida/medalha assim que você reage, sem atualizar na mão.' } },
+                { key: 'autoExpandSpoilers', label: 'Auto-expand spoilers', desc: { en: 'Opens every spoiler in a post as it loads. When off, spoilers stay closed until you click them.', pt: 'Abre todos os spoilers do post assim que ele carrega. Desligado, os spoilers ficam fechados até você clicar.' } },
+                { key: 'shareDirectLink', label: 'Share copies the direct link', desc: { en: 'Share on a post copies its direct link straight to the clipboard instead of opening the sharing menu.', pt: 'O Compartilhar do post copia o link direto para a área de transferência, em vez de abrir o menu de compartilhamento.' } },
+            ] },
+            { title: 'Images', items: [
+                { key: 'autoFullImages', label: 'Image grid in posts', desc: { en: "Lays each post's images out in a masonry mosaic and loads them at medium quality to save data. Off, it keeps the original thumbnails, with no grid.", pt: 'Dispõe as imagens de cada post num mosaico (masonry) e as carrega em qualidade média, para poupar dados. Desligado, mantém as miniaturas originais, sem grade.' } },
+                { key: 'replaceThumbsWithFull', label: 'Replace thumbnails with full images', desc: { en: 'Replaces post thumbnails with their full resolution images directly in the post (uses more data).', pt: 'Substitui as miniaturas dos posts pelas imagens finais em resolução completa diretamente no post (consome mais dados).' } },
+            ] },
+            { title: 'Videos', items: [
+                { key: 'autoLoadRedgifs', label: 'RedGifs — load automatically', desc: { en: 'Opens RedGifs players on their own, without requiring a click on the load prompt.', pt: 'Abre os players do RedGifs sozinho, sem exigir o clique no aviso de carregamento.' } },
+                { key: 'redgifsPlayer', label: 'RedGifs — built-in player', desc: { en: "Replaces the default RedGifs player with a native one — true aspect ratio, mute and scrubbing. Falls back to the original if the API doesn't respond.", pt: 'Troca o player padrão do RedGifs por um nativo, com proporção real, mudo e controle de tempo. Retorna ao original caso a API não responda.' } },
+                { key: 'imagepondEmbeds', label: 'ImagePond — built-in player', desc: { en: 'Replaces the imagepond.net video iframe with the native player (own controls). Falls back to the original when it can\'t.', pt: 'Troca o iframe de vídeo do imagepond.net pelo player nativo (controles próprios). Recorre ao original quando não consegue.' } },
+                { key: 'cyberdropEmbeds', label: 'Cyberdrop — built-in player', desc: { en: 'The cyberdrop embed loads blank inside the forum (the host sits behind DDoS-Guard), leaving the post empty. Resolves the video through the host API and plays it in the native player, with a link back to the file.', pt: 'O embed do cyberdrop carrega em branco dentro do fórum (o host fica atrás do DDoS-Guard) e o post fica vazio. Resolve o vídeo pela API do host e toca no player nativo, com link de volta pro arquivo.' } },
+            ] },
+            { title: 'Links & files', items: [
+                { key: 'directMedia', label: 'Direct media from CDNs', desc: { en: 'Embeds standalone files (.mp4/.webm and images from CDNs like Shopee) in place of the raw link.', pt: 'Incorpora arquivos avulsos (.mp4/.webm e imagens de CDNs como o Shopee) no lugar do link cru.' } },
+                { key: 'fileHostCards', label: 'File-host link cards', desc: { en: 'Turns file-host links (Pixeldrain, Bunkr, GoFile, MEGA, Cyberdrop…) into a clear card: thumbnail or host logo on the left, plus type and item count for galleries.', pt: 'Transforma links de hospedagem (Pixeldrain, Bunkr, GoFile, MEGA, Cyberdrop…) num card claro: miniatura ou logo do host à esquerda, com o tipo e a contagem de itens nas galerias.' } },
+                { key: 'unwrapLinks', label: 'Skip external link warning', desc: { en: 'Skips the warning page for outbound forum links (goto/redirect); the click goes straight to the destination.', pt: 'Ignora a página de alerta dos links externos do fórum (goto/redirect); o clique segue direto ao destino.' } },
+                { key: 'groupLinks', label: 'Gather download links', desc: { en: 'Gathers file-host links (GoFile, Bunkr, Pixeldrain…) into a shortcut bar at the end of the post, without touching the text.', pt: 'Agrupa os links de hospedagem (GoFile, Bunkr, Pixeldrain…) numa barra de atalhos ao fim do post, sem mexer no texto.' } },
+            ] },
         ] },
-        { section: 'Images', items: [
-            { key: 'autoFullImages', label: 'Image grid in posts', desc: { en: "Lays each post's images out in a masonry mosaic and loads them at medium quality to save data. Off, it keeps the original thumbnails, with no grid.", pt: 'Dispõe as imagens de cada post num mosaico (masonry) e as carrega em qualidade média, para poupar dados. Desligado, mantém as miniaturas originais, sem grade.' } },
-            { key: 'replaceThumbsWithFull', label: 'Replace thumbnails with full images', desc: { en: 'Replaces post thumbnails with their full resolution images directly in the post (uses more data).', pt: 'Substitui as miniaturas dos posts pelas imagens finais em resolução completa diretamente no post (consome mais dados).' } },
-            { key: 'thumbPlaceholders', label: 'Placeholder for missing thumbnails', desc: { en: 'Puts a branded badge in place of thumbnails that are missing or failed to load.', pt: 'Coloca um selo com a identidade do site no lugar de miniaturas que faltam ou falharam ao carregar.' } },
-            { key: 'hoverZoom', label: 'Zoom pictures on hover', desc: { en: 'Resting the mouse on the thread picture in the header or in the alerts panel shows it enlarged. Mouse only.', pt: 'Ao parar o mouse sobre a foto do tópico no cabeçalho ou no painel de alertas, ela aparece ampliada. Só com mouse.' } },
+        { section: 'Feed', groups: [
+            { title: 'Followed posts', items: [
+                { key: 'infiniteScrollTimeline', label: 'Infinite scroll in feed', desc: { en: 'Loads older posts automatically when scrolling the feed of followed posts.', pt: 'Carrega posts mais antigos automaticamente ao rolar o feed de posts seguidos.' } },
+            ] },
+            { title: 'Saved posts', items: [
+                { key: 'bookmarksFeed', label: 'Bookmarks as a feed', desc: { en: 'Replaces the bookmarks page with a feed of your saved posts (media inline), just like the home feed.', pt: 'Substitui a página de salvos por um feed dos seus posts salvos (mídia inline), igual ao feed da home.' } },
+            ] },
         ] },
-        { section: 'Videos', items: [
-            { key: 'autoLoadRedgifs', label: 'RedGifs — load automatically', desc: { en: 'Opens RedGifs players on their own, without requiring a click on the load prompt.', pt: 'Abre os players do RedGifs sozinho, sem exigir o clique no aviso de carregamento.' } },
-            { key: 'redgifsPlayer', label: 'RedGifs — built-in player', desc: { en: "Replaces the default RedGifs player with a native one — true aspect ratio, mute and scrubbing. Falls back to the original if the API doesn't respond.", pt: 'Troca o player padrão do RedGifs por um nativo, com proporção real, mudo e controle de tempo. Retorna ao original caso a API não responda.' } },
-            { key: 'imagepondEmbeds', label: 'ImagePond — built-in player', desc: { en: 'Replaces the imagepond.net video iframe with the native player (own controls). Falls back to the original when it can\'t.', pt: 'Troca o iframe de vídeo do imagepond.net pelo player nativo (controles próprios). Recorre ao original quando não consegue.' } },
-            { key: 'cyberdropEmbeds', label: 'Cyberdrop — built-in player', desc: { en: 'The cyberdrop embed loads blank inside the forum (the host sits behind DDoS-Guard), leaving the post empty. Resolves the video through the host API and plays it in the native player, with a link back to the file.', pt: 'O embed do cyberdrop carrega em branco dentro do fórum (o host fica atrás do DDoS-Guard) e o post fica vazio. Resolve o vídeo pela API do host e toca no player nativo, com link de volta pro arquivo.' } },
+        { section: 'Topics', groups: [
+            { items: [
+                { key: 'infiniteScrollWatched', label: 'Infinite scroll in watched & forums', desc: { en: 'Loads next pages automatically in watched lists and forum thread listings.', pt: 'Carrega as próximas páginas automaticamente em listas de seguidos e fóruns.' } },
+                { key: 'thumbPlaceholders', label: 'Placeholder for missing thumbnails', desc: { en: 'Puts a branded badge in forum and followed-topic listings for thumbnails that are missing or failed to load.', pt: 'Coloca um selo com a identidade do site nas listas de fóruns e tópicos seguidos para miniaturas que faltam ou falharam ao carregar.' } },
+            ] },
         ] },
-        { section: 'Links & files', items: [
-            { key: 'directMedia', label: 'Direct media from CDNs', desc: { en: 'Embeds standalone files (.mp4/.webm and images from CDNs like Shopee) in place of the raw link.', pt: 'Incorpora arquivos avulsos (.mp4/.webm e imagens de CDNs como o Shopee) no lugar do link cru.' } },
-            { key: 'fileHostCards', label: 'File-host link cards', desc: { en: 'Turns file-host links (Pixeldrain, Bunkr, GoFile, MEGA, Cyberdrop…) into a clear card: thumbnail or host logo on the left, plus type and item count for galleries.', pt: 'Transforma links de hospedagem (Pixeldrain, Bunkr, GoFile, MEGA, Cyberdrop…) num card claro: miniatura ou logo do host à esquerda, com o tipo e a contagem de itens nas galerias.' } },
-            { key: 'unwrapLinks', label: 'Skip external link warning', desc: { en: 'Skips the warning page when leaving the forum (goto/redirect); the click goes straight to the destination.', pt: 'Ignora a página de alerta ao sair do fórum (goto/redirect); o clique segue direto ao destino.' } },
-            { key: 'groupLinks', label: 'Gather download links', desc: { en: 'Gathers file-host links (GoFile, Bunkr, Pixeldrain…) into a shortcut bar at the end of the post, without touching the text.', pt: 'Agrupa os links de hospedagem (GoFile, Bunkr, Pixeldrain…) numa barra de atalhos ao fim do post, sem mexer no texto.' } },
+        { section: 'Homepage', groups: [
+            { items: [
+                { key: 'homeRemake', label: 'Reworked homepage', desc: { en: 'Reorganizes the home into clickable cards, moves the sidebar to the top and merges the smaller sections.', pt: 'Reorganiza a home em cards clicáveis, leva a barra lateral para o topo e agrupa as seções menores.' } },
+            ] },
         ] },
-        { section: 'Infinite scroll', items: [
-            { key: 'infiniteScroll', label: 'Infinite scroll (global)', desc: { en: 'Master switch for infinite scrolling across threads, the feed and watched lists.', pt: 'Chave mestre para rolagem infinita em tópicos, no feed e nas listas de seguidos.' } },
-            { key: 'infiniteScrollThreads', label: 'Infinite scroll in threads', desc: { en: 'Loads the next thread page automatically when you reach the bottom.', pt: 'Carrega a próxima página do tópico automaticamente ao chegar ao fim.' } },
-            { key: 'infiniteScrollTimeline', label: 'Infinite scroll in feed', desc: { en: 'Loads older posts automatically when scrolling the feed.', pt: 'Carrega posts mais antigos automaticamente ao rolar o feed.' } },
-            { key: 'infiniteScrollWatched', label: 'Infinite scroll in watched & forums', desc: { en: 'Loads next pages automatically in watched lists and forum thread listings.', pt: 'Carrega as próximas páginas automaticamente em listas de seguidos e fóruns.' } },
+        { section: 'Navigation', groups: [
+            { title: 'Dock', items: [
+                { key: 'dockLabels', label: 'Show dock labels', desc: { en: 'Displays short captions below dock icons on desktop and mobile, in every position.', pt: 'Mostra rótulos curtos abaixo dos ícones da dock no desktop e no celular, em todas as posições.' } },
+            ] },
+            { title: 'Top bar', items: [
+                { key: 'topBar', label: 'Redesigned top bar', desc: { en: "Replaces the original header with a lean bar that gathers search, discover, watched, alerts and account into icons.", pt: 'Substitui o cabeçalho original por uma barra enxuta, com busca, descobrir, seguindo, alertas e conta reunidos em ícones.' } },
+                { key: 'headerNotices', label: 'Collapsible forum notices', desc: { en: 'Opens forum announcements from the redesigned top bar. With that bar disabled, they open above the page content.', pt: 'Abre avisos do fórum na barra superior redesenhada. Com a barra desativada, abre os avisos acima do conteúdo.' } },
+                { key: 'customFavicon', label: 'Custom tab icon', desc: { en: "Swaps the icon shown on the browser tab for the site's identity (SocialMediaGirls only).", pt: 'Troca o ícone exibido na aba do navegador pela identidade do site (somente no SocialMediaGirls).' } },
+            ] },
+            { title: 'Alerts & notifications', items: [
+                { key: 'hoverZoom', label: 'Zoom pictures on hover', desc: { en: 'Resting the mouse on the thread picture in the header or in notification lists and the alerts panel shows it enlarged. Mouse only.', pt: 'Ao parar o mouse sobre a foto do tópico no cabeçalho ou nas listas e no painel de notificações, ela aparece ampliada. Só com mouse.' } },
+            ] },
         ] },
-        { section: 'Thread & reading', items: [
-            { key: 'revealLikedPosts', label: 'Reveal locked posts on reacting', desc: { en: 'On SMG, reloads a like/medal-locked post on its own as soon as you react — no manual refresh.', pt: 'No SMG, recarrega sozinho o post liberado por curtida/medalha assim que você reage, sem atualizar na mão.' } },
-            { key: 'autoExpandSpoilers', label: 'Auto-expand spoilers', desc: { en: 'Opens every spoiler in a post as it loads. When off, spoilers stay closed until you click them.', pt: 'Abre todos os spoilers do post assim que ele carrega. Desligado, os spoilers ficam fechados até você clicar.' } },
-            { key: 'keyboardShortcuts', label: 'Keyboard shortcuts', desc: { en: 'j / k posts · [ ] pages · g go to page · v grid/list · f media (feed) · n notifications · / search. In media: v gallery/feed · Esc close.', pt: 'j / k posts · [ ] páginas · g ir para página · v grade/lista · f mídia (feed) · n notificações · / buscar. Na mídia: v galeria/feed · Esc fecha.' } },
-            { key: 'bookmarksFeed', label: 'Bookmarks as a feed', desc: { en: 'Replaces the bookmarks page with a feed of your saved posts (media inline), just like the home feed.', pt: 'Substitui a página de salvos por um feed dos seus posts salvos (mídia inline), igual ao feed da home.' } },
-            { key: 'shareDirectLink', label: 'Share copies the direct link', desc: { en: 'Share on a post copies its direct link straight to the clipboard instead of opening the sharing menu.', pt: 'O Compartilhar do post copia o link direto para a área de transferência, em vez de abrir o menu de compartilhamento.' } },
+        { section: 'Shortcuts', groups: [
+            { items: [
+                { key: 'keyboardShortcuts', label: 'Keyboard shortcuts', desc: { en: 'j / k posts · [ ] pages · g go to page · v grid/list · f media (feed) · n notifications · / search. In media: v gallery/feed · Esc close.', pt: 'j / k posts · [ ] páginas · g ir para página · v grade/lista · f mídia (feed) · n notificações · / buscar. Na mídia: v galeria/feed · Esc fecha.' } },
+            ] },
         ] },
     ];
 
@@ -274,6 +313,7 @@
     // =========================================================
     const IS_PT = /^pt/i.test((document.documentElement.getAttribute('lang') || navigator.language || '').trim());
     const I18N_PT = {
+        'GIF controls': 'Controles do GIF', 'GIF frame': 'Quadro do GIF', 'Previous frame': 'Quadro anterior', 'Next frame': 'Próximo quadro', 'Play': 'Reproduzir', 'Pause': 'Pausar',
         // settings — seções (painel + sheet mobile do dock)
         'Media': 'Mídia', 'Images': 'Imagens', 'General': 'Geral', 'Post': 'Post', 'Navigation': 'Navegação', 'Page': 'Página',
         'Appearance': 'Aparência', 'Videos': 'Vídeos', 'Links & files': 'Links e arquivos', 'Infinite scroll': 'Rolagem infinita', 'Thread & reading': 'Thread e leitura',
@@ -288,7 +328,6 @@
         'Share copies the direct link': 'Compartilhar copia o link direto',
         'Direct media from CDNs': 'Mídia direta de CDNs',
         'Skip external link warning': 'Pular aviso de link externo', 'Gather download links': 'Reunir links de download',
-        'Infinite scroll (global)': 'Rolagem infinita (global)',
         'Infinite scroll in threads': 'Rolagem infinita nos tópicos', 'Infinite scroll in feed': 'Rolagem infinita no feed',
         'Infinite scroll in watched & forums': 'Rolagem infinita em seguidos e fóruns',
         'Infinite scroll in thread': 'Rolagem infinita no tópico',
@@ -330,6 +369,24 @@
         'Account': 'Conta', 'View mode': 'Modo de visualização',
         'Mark all as read': 'Marcar tudo como lido',
         'Page navigation': 'Navegação de página',
+        'Search settings': 'Buscar configurações', 'Settings categories': 'Categorias de configuração',
+        'About': 'Sobre', 'Version': 'Versão', 'Apply': 'Aplicar', 'Reload to apply settings': 'Recarregar para aplicar os ajustes',
+        'Follow': 'Seguir', 'Sort': 'Ordenar', 'View': 'Vista', 'Top': 'Topo', 'First': 'Primeira', 'Last': 'Última',
+        'Reading': 'Leitura', 'Topics': 'Listas de tópicos', 'Homepage': 'Página inicial', 'Shortcuts': 'Atalhos',
+        'Dock': 'Dock', 'Top bar': 'Barra superior', 'Alerts & notifications': 'Alertas e notificações',
+        'Collapsible forum notices': 'Avisos recolhíveis', 'Show dock labels': 'Mostrar rótulos na dock',
+        'Followed posts': 'Posts seguidos', 'Saved posts': 'Posts salvos', 'Local data': 'Dados locais',
+        'Sets how long followed posts stay in the local feed.': 'Define por quanto tempo os posts seguidos ficam no feed local.',
+        'Moves the floating dock on desktop and mobile.': 'Move a dock flutuante no desktop e no celular.',
+        'Video player': 'Player de vídeo', 'Play video': 'Reproduzir vídeo',
+        'Audio controls are in the video player': 'Os controles de áudio ficam no player de vídeo',
+        'Show previews': 'Mostrar previews', 'Hide previews': 'Recolher previews',
+        'Previous previews': 'Previews anteriores', 'Next previews': 'Próximos previews',
+        'Open image': 'Abrir imagem', 'Open video': 'Abrir vídeo',
+        'Dock size': 'Tamanho da dock', 'Changes the size of the floating dock.': 'Ajusta o tamanho da dock flutuante.',
+        'Compact': 'Compacta', 'Standard': 'Padrão', 'Large': 'Grande', 'More thread actions': 'Mais ações do tópico',
+        'Created on': 'Criado em',
+        'Dock position': 'Posição da dock', 'Bottom': 'Embaixo', 'Left': 'Esquerda', 'Right': 'Direita',
         'Settings': 'Configurações', 'Options': 'Opções',
         'Hide dock': 'Ocultar dock', 'Show dock': 'Exibir dock',
         'Search setting…': 'Buscar ajuste…', 'No settings found': 'Nenhum ajuste encontrado', 'Restore defaults': 'Restaurar padrões', 'Reload': 'Recarregar', 'Restore default settings?': 'Restaurar as configurações padrão?',
@@ -399,6 +456,14 @@
         'Edit in search bar': 'Editar na barra de busca', 'Search on': 'Buscar no',
         'No results': 'Sem resultados', 'See all results': 'Ver todos os resultados', 'Search failed': 'Busca falhou',
         'Search commands': 'Comandos de busca', 'search post text': 'buscar no texto do post', 'Thread': 'Tópico', 'Forum': 'Fórum', 'Search in this thread': 'Buscar neste tópico',
+        'of {total}': 'de {total}',
+        'Enter a whole page number from 1 to {total}.': 'Digite um número de página inteiro de 1 a {total}.',
+        'Page {current} of {total}': 'Página {current} de {total}',
+        'Search titles only': 'Buscar somente nos títulos',
+        'Search titles only by default': 'Buscar somente nos títulos por padrão',
+        'Match every search term in the title': 'Exigir todos os termos da busca no título',
+        'No results with selected filters': 'Nenhum resultado com os filtros selecionados',
+        'Retry': 'Tentar novamente',
         'Search defaults': 'Padrões da busca', 'Titles only by default': 'Só títulos por padrão', 'Newest first by default': 'Mais recentes primeiro', 'Match partial words': 'Buscar por parte da palavra',
         // aviso único da galeria/feed (navegação própria)
         'Gallery and Feed': 'Galeria e Feed', 'Got it': 'Entendi',
@@ -494,7 +559,7 @@
 
     // core/04-icons.js
     // Owns: every inline SVG icon, the logo, thumbnail placeholders and the favicon.
-    // Exposes: svgIcon, ICONS, SMG_LOGO_HTML, smgThumbPh, smgPostKind, smgThreadKind, SMG_FAVICON.
+    // Exposes: svgIcon, ICONS, SMG_LOGO_HTML, smgThumbPh, smgPostKind, smgThreadKind, SIMP_FAVICON, SMG_FAVICON.
     // Depends on: nothing.
     // =========================================================
     // ÍCONES: svgIcon() (wrapper SVG) + ICONS{} (todos os ícones inline)
@@ -565,6 +630,7 @@
         layers: svgIcon('<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.57 3.9a2 2 0 0 0 1.66 0l8.57-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.81-9.17 4.16a2 2 0 0 1-1.66 0L2 12.81"/>'),
         playCircle: svgIcon('<circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/>'),
         sliders: svgIcon('<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>'),
+        keyboard: svgIcon('<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h8"/>'),
         list: svgIcon('<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>'),
         compass: svgIcon('<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>'),
         flame: svgIcon('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>'),
@@ -612,6 +678,47 @@
         if (/\b(?:pics?|photos?|images?|albums?|galler(?:y|ies)|sets?|leaks?)\b/i.test(s)) return 'media';
         return 'text';
     }
+    // SimpCity public favicon for cross-forum links.
+    const SIMP_FAVICON =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAAA+CAYAAABp/UjKAAAKp0lEQVRoge2aeXBV1R3HP+eub39JXl' +
+        '725CWEhCQIVAggEKh1hDpYyzi2DO2UtqNtp+qgUq2K2Np2OtNOW53p2Klbx+kotmhtyzhFilaKUNkG0bIpSwJICCQBspCX5S339o' +
+        '/38khyX5KbCIVav38l55z7Ped7lt9yzhPzN2zbhkmQ/2EYgjYFU5QhyLscHXgUma5YfMx1Y4UEZyU7DbN1FVsNh+DmLNewdctL8z' +
+        'CiEUt5lqYyN5hBQFfH1NeI49MkwX3VpayZP41sx2DiBbmZbLnpOjYtmkWN12n5NqCr3FJeAqZpqRPAFwqDGG3nLHUlbgc/ubaSV6' +
+        '+fzoM1ZbgV+eMJmRP087u5U7i1JBeXorBiUihtOzMeJ9rRnnZAXl0jSxaWugqfC1VVCBUUDDswWQhuLs7hhbqpLA3loUpWnlGF1A' +
+        'Z8/GhaJaUeF5FIhDfeeou7l32ZaNeFEckGwiXLOCRBjmad0Uk+D8I0Ufp6R+QQQhB06NxdFeLuSSF0afgNZKmp8rn56bWTcCoy4X' +
+        'CYu1Z+jwe37MZ376OoHq9tIRN9bhyqSrFinclKnxtZCIJu65YciF27dhGJRBBCcGtJLiuqQsgi/cpYhCwpycGlyJimyS+fepr3am' +
+        'bim/NZFJfbtggAryIjhKCuyGoQK31uZFnGr2sjcvx109v8eM1awuEwQgg+XxhkRpbPnpBZ2RkA7N27l1fOdeMunzQmAf3ISg5ydl' +
+        '72oHIBVPgSk6K3nR2RQ3I6eTsQYtWLLxOLxdBliR9Mm4hbtm4xS0kgOYD9J08RqLsBMcxSjoYcR4LH5XBQJRup8hvyAiiSQAjB5P' +
+        'IJo/JIus6+gnI2HTwEgF9TWZQfGF2IkTSXeeUVCNme6UsHx4BZm+l1pP5emH9xhbROq7VLh7im8/SRRuJGYkJqM61n1SLko66eRO' +
+        'PSInw2bXg6FLkuDn72hBCSEccly0wLXNzjVfm5tvlaXT52NrUkuNNYQouQnacTjf1OJ9+qKB6XR5cAx4BJyHG7yNA1SjyOQf6gID' +
+        'eHvnOttjiFEGxvDwMQdOpEOjssfQ7CGyeaUn/fkB+g2O0Y2mRU1GR4GHiysnUNv6ZS7HKgDjhziqIQCHfa5j0fiQHgdDrpOvzhoD' +
+        'qLkKNReOlfOwDwaSrfrihmFKdqweQMD0IITNPENE0UReYa2aB6QDkkZnl6lX2rKCUnIR6PY0QGO1OLECHLPN8R5WjjKQAW5AX4Yl' +
+        'HOmITkOxOr2N3dTeeFLgDmeTSmZ/kBaGq6uOpy43HbvLlOPcWruD2D6tIegYik8IcPG1L/LysrwKcqtjucl5MJwKvrX6cpmtgOc6' +
+        'ZMpsyT8OQ739/L1ubzANRNu8Y274Ik74mTJy3+La0QIQQbw3G27Hkf0zQpcDn42oThA7yh6A/Bj5xspLE3muLs90lHwj00diesY0' +
+        'Egi/goMRdAqcfJ1KRXrz/TguqxsSIAsu7gtyfP0ZbcGreF8qjwDp9f9COoayjJ4O68J4NdZzssbT5s76KlJ5GLuBQFR5pQfyBUIf' +
+        'hORXHq/61Hj1najGhdm2SdzScSZ0WVJG4pCjLauc8akBBtO1zP1ubzqcMNEIlE2NfWmRLodjrwu0eeoLrczFTodOjQITadahmbEB' +
+        'SFZ+pPE40mtscUnxttFBPmUS/6j15Zodsw2dnalipbs2YN6oRK2iMJTikSQerrGZZvXjCDVVPK0WSJcDjM7Y/8EO/s+WMUAvQ4nO' +
+        'w5mwglit0ORNfIdj8vaVnq6+vxT6sFYHfrxVBkw96DqF4fMdOkPRLF63aR6Usf0V5/7WdYPXUiDjkRjT/x7HPEblmKpFrTYFuOuy' +
+        'WWiHEURaH7o+MjtnUm47OGhgbUjISV2dfeRSQWp6Ojg6OOxKDjpsm53giaqmK2nE7LtXBBHR5VIRaL8eCqVfyxrQ89rzBtW1tCqv' +
+        '2e1OBM98jJVWnSxEadbkTy0Df39tEWiXLg0CF8cxYAiVQ+apgIIajwD8955swZvnHnXfwjs4hA8ttxCVmUn83EZP6wY/8BpJyRb4' +
+        '4CWmLZ69s6U+b2fDROa28fDZ3dxEWiy7hp0tqXsFzlBflpuf69bx91X11Ow6Iv4Z1WO2JKMaKQ2iwf91RfvHT487t7QRn5mqbfar' +
+        'UPye+3NJ9nV30DIrm/DSCcvNfynGtOy7V245vk3vsoqjf9GRoIi7sWwNRML4sLgywqCCJLgp6eHh772c85njsB7yg5Sv/W6vVkDC' +
+        'rfeKqVplMtOEM1qbKOpOWaOWUy5vaDCGkwt6RqyLo+qoi0QpYU57KiOoQywBN//5HV7JhUiydUNiqhIyn05Pk2yL2499tiBvrMeY' +
+        'PaHu5MhOWZfj/hE8fwlE20Neh0sGytzccb6e3uRgjBunXrWHjHd9mSX44zVDZq2lsb8KfaGOlM5JCyvmTGJ0kSNfljC0wt3EML2m' +
+        'WVh9b9ncoZM3ngrW303vZ1MqbOsIjYdKwRd1EIf0kpO/e8B8Ducx24Copw5Reyv8V6izgUmxubceUX4sovZPeOnQBs27efrLKJuP' +
+        'ILeerFl2wLEfNf33566CW2EYlgxmPIztFjq6sEZ9PG5pKmASPfOV1tUAwpfqNgDMnGVQgjdoneJz7FJYSta4WaVw5omZ7OxwSsEI' +
+        'KBgVGjKkm/2LRo1m8Qwpy/YdsREBMBVlZPmPvEwYYlQvBQOk5ZiNi8YNbqLc3n/4Yw9oDQ76oqefkrZYXLAOZv2G4CzMr2b358Zs' +
+        '3nRhujvRcrf0etEKyUBN5it9MscTvNHKduAkWKJB5/4N0PFg/9xsCsVgRdmZoaz1CV1IxpkiBLU8nWVSVTl2sHfuNXlVuH8mTp2h' +
+        'w7Y7R1yOOGyBbgUCXBPVWhPblOx/0vHTs1ZeOp1icNw1ArvO7lwPqh3wXd+jOlTr2pMx4v6miP3Y+Jb3Z2Bm5F+XVHLHq0ua/3qJ' +
+        '3+L5kQYZoZQiRcYq8RbyvzOt+et2FHXAJipolDlovSffenBdNbgefnrn8nJAvpTgQ+hywRcGp/WV05cQvA/Nd31KT7dqwYz43oVY' +
+        'lPhQAgMG0avsuOcXv0Yq/WsCg3+IFLlksydHX4a5D/EsYtZG3d9Ka1MPlSDubj4BNzRq54sBhVTVONYQL0xQ1mvLk7cWUfS6TBis' +
+        '03zCsuREYNm2a0QwgcTxw8rrlg0MOiJLD+YCUNrvjWamtznvFryu/dijzoJtspS9TlZpoBTd1sh+eKCzm4dHJk/Y0zH76vOvRNr6' +
+        'J095c/O2fKRxmK+uqTR4/fYYfnigvpx01FuS9ciMVS1+yne3qffWhq+dL3Fi+w9Vp61Qj5uPjECBm31Zrx2tYSp6zcLoRp3BTKfm' +
+        '315Mr3L+XAxopxC3GoaonAfEwWgiLdtQiou4TjGjM+MVvrUyFXG/6/hBhCMoark4SwHdhdTtiyWibGaRMRjRqm+mJ90+S6DdtewD' +
+        'RyEAKXLBOOxez9guwywpYQKWLsUhzKHkxmHe4M5wvEckTijmpqls/oNcx/AgiEIQ2zOpKEIRAMVw8gBDFpnKmzLSHvLKm7sHLbgc' +
+        'UZTvVhr6YuE4ICpyQkSZJOxmLGyx90RJ8DWFwc/FVA0+8EONsbST2QNLVEmlfOLl3jUpSFObrG/vbOrnT9XJeTvarC43gEoLGrJ/' +
+        '3D4jD4D2YwGf9XHX31AAAAAElFTkSuQmCC';
+
     // favicon SVG (data-URI, nada hospedado): quadrado arredondado rosa + "S" branca (legível a 16px)
     const SMG_FAVICON = 'data:image/svg+xml,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
@@ -630,7 +737,7 @@
     // so a page change does not require searching through a monolithic template literal.
     // =========================================================
     function injectStyles() {
-        const css = CSS_BASE + CSS_MEDIA_GRIDS + CSS_MEDIA_IMAGES + CSS_SOCIAL_EMBEDS + CSS_MEDIA_PLAYERS + CSS_HOME + CSS_TOPBAR + CSS_NOTICES + CSS_ALERTS + CSS_DOCK + CSS_SEARCH + CSS_MEDIA_FEED + CSS_DOCK_MOBILE + CSS_LISTING_CONTROLS + CSS_SETTINGS + CSS_MOBILE + CSS_FILTERBAR + CSS_THREAD + CSS_THREAD_CARDS + CSS_POST_CARDS + CSS_COMMENTS + CSS_FEED + CSS_ALERTPOPOVER + CSS_PAINT;
+        const css = CSS_BASE + CSS_MEDIA_GRIDS + CSS_MEDIA_IMAGES + CSS_SOCIAL_EMBEDS + CSS_MEDIA_PLAYERS + CSS_HOME + CSS_TOPBAR + CSS_NOTICES + CSS_ALERTS + CSS_DOCK + CSS_SEARCH + CSS_MEDIA_FEED + CSS_DOCK_MOBILE + CSS_LISTING_CONTROLS + CSS_SETTINGS + CSS_MOBILE + CSS_FILTERBAR + CSS_THREAD + CSS_THREAD_CARDS + CSS_POST_CARDS + CSS_COMMENTS + CSS_FEED + CSS_ALERTPOPOVER + CSS_PAINT + CSS_FOOTER;
         const style = document.createElement('style');
         style.id = 'smg-styles';
         style.textContent = css;
@@ -852,7 +959,7 @@
                 box-sizing: border-box !important;
                 overflow-anchor: none;
             }
-            .smg-mason > * {
+            .smg-mason[data-smg-relayout-done] > * {
                 position: absolute !important;
                 top: 0 !important;
                 left: 0 !important;
@@ -862,10 +969,11 @@
             html.smg-masonry-on .auto-image-grid.smg-mason {
                 width: 100% !important;
                 max-width: 100% !important;
+                padding: 0 !important;
                 margin: var(--smg-sp-12) 0 !important;
             }
-            /* .smg-mason dobrado: vence os wrappers de imagem solta (a.smg-imglink:has(> img.smg-wide) = 0,3,2) */
-            html.smg-masonry-on .auto-image-grid.smg-mason.smg-mason > * {
+            /* The laid-out tile takes precedence over solo image wrappers. */
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > * {
                 display: block !important;
                 margin: 0 !important;
                 padding: 0 !important;
@@ -873,10 +981,11 @@
                 max-height: none !important;
                 min-height: 0 !important;
                 overflow: hidden !important;
+                isolation: isolate;
                 border-radius: var(--smg-img-r) !important;
                 background: var(--smg-s2);
             }
-            html.smg-masonry-on .auto-image-grid.smg-mason img.bbImage {
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] img.bbImage {
                 display: block !important;
                 width: 100% !important;
                 height: 100% !important;
@@ -887,7 +996,7 @@
                 border-radius: var(--smg-img-r) !important;
                 aspect-ratio: auto !important;
             }
-            html.smg-masonry-on .auto-image-grid.smg-mason > :not(.smg-mvid) > * {
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > :not(.smg-mvid) > * {
                 width: 100% !important;
                 height: 100% !important;
                 margin: 0 !important;
@@ -895,16 +1004,18 @@
             /* VÍDEO no mosaico (.smg-mvid = a caixa do player): o motor dá a caixa na proporção do vídeo (2 colunas
                se deitado); slot, player, iframe e o span do s9e preenchem ela. Teto de altura/16:9 do player solto
                não valem aqui. O player nunca sai do lugar no DOM: só o motor muda posição e tamanho. */
-            html.smg-masonry-on .auto-image-grid.smg-mason.smg-mason > .smg-mvid {
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > .smg-mvid {
                 background: #000 !important;
                 aspect-ratio: auto !important;
             }
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid .smg-turbo-slot,
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid .smg-rg,
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid[data-s9e-mediaembed] > span,
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid iframe {
+            html.smg-masonry-on .smg-mason[data-smg-relayout-done] > .smg-mvid :is(
+                .smg-turbo-slot, .smg-rg:not(:fullscreen), .bbMediaWrapper-inner,
+                [data-s9e-mediaembed] > span, [data-s9e-mediaembed-iframe], iframe
+            ),
+            html.smg-masonry-on .smg-mason[data-smg-relayout-done] > [data-s9e-mediaembed].smg-mvid > span {
                 position: absolute !important;
                 inset: 0 !important;
+                display: block !important;
                 width: 100% !important;
                 height: 100% !important;
                 max-width: none !important;
@@ -915,24 +1026,26 @@
                 aspect-ratio: auto !important;
                 border-radius: inherit !important;
             }
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid .smg-turbo-slot,
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid .smg-rg { overflow: hidden !important; }
-            /* vídeo em pé limitado pelo motor: preserva o slot da coluna e centraliza o player no tamanho real */
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid.smg-mason-capped .smg-turbo-slot,
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid.smg-mason-capped .smg-rg,
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid.smg-mason-capped[data-s9e-mediaembed] > span,
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid.smg-mason-capped iframe {
+            html.smg-masonry-on .smg-mason[data-smg-relayout-done] > .smg-mvid iframe {
+                box-sizing: border-box !important;
+                border: 0 !important;
+            }
+            /* Cap the player or its outer wrapper once. Its children fill that box. */
+            html.smg-masonry-on .smg-mason[data-smg-relayout-done] > .smg-mvid.smg-mason-capped > :is(
+                .smg-turbo-slot, .smg-rg:not(:fullscreen), .bbMediaWrapper-inner, iframe
+            ),
+            html.smg-masonry-on .smg-mason[data-smg-relayout-done] > [data-s9e-mediaembed].smg-mvid.smg-mason-capped > span {
+                width: var(--smg-mason-video-w, 100%) !important;
                 left: 50% !important;
-                width: var(--smg-mason-video-w) !important;
-                max-width: none !important;
+                right: auto !important;
                 transform: translateX(-50%) !important;
             }
             /* link de escape do turbo/cyberdrop (só aparece na falha): por cima do slot, no canto */
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-mvid > .smg-turbo-fallback {
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > .smg-mvid > .smg-turbo-fallback {
                 position: absolute !important; left: var(--smg-sp-8); bottom: var(--smg-sp-8); z-index: var(--smg-z-3);
             }
             /* caixa de imagem morta no mosaico: ocupa o lugar da imagem, conteúdo centrado */
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-dead {
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > .smg-dead {
                 display: flex !important;
                 flex-direction: column !important;
                 align-items: center !important;
@@ -941,24 +1054,36 @@
                 padding: var(--smg-sp-16) !important;
                 text-align: center !important;
             }
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-dead > * { width: auto !important; height: auto !important; flex: 0 0 auto !important; }
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-dead .smg-dead-text { align-items: center !important; }
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-dead .smg-dead-title,
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-dead .smg-dead-acts { justify-content: center !important; }
-            html.smg-masonry-on .auto-image-grid.smg-mason > .smg-dead .smg-dead-ico svg { width: 26px !important; height: 26px !important; }
-            /* MODO MÍDIA: UM overlay (#smg-media) com duas vistas — Galeria (#smg-gallery, padrão) e Feed (#smg-feed);
-               data-view no root escolhe qual aparece. A dock flutuante é do overlay (as duas vistas). */
-            #smg-media { position: fixed; inset: 0; z-index: var(--smg-z-overlay); display: none; background: var(--smg-bg); }
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > .smg-dead > * { width: auto !important; height: auto !important; flex: 0 0 auto !important; }
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > .smg-dead .smg-dead-text { align-items: center !important; }
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > .smg-dead .smg-dead-title,
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > .smg-dead .smg-dead-acts { justify-content: center !important; }
+            html.smg-masonry-on .auto-image-grid.smg-mason[data-smg-relayout-done] > .smg-dead .smg-dead-ico svg { width: 26px !important; height: 26px !important; }
+            /* The active view's controls and previews reserve space around the media. */
+            #smg-media {
+                position: fixed; inset: 0; height: 100vh; height: 100dvh;
+                z-index: var(--smg-z-overlay); display: none; background: var(--smg-bg);
+            }
             #smg-media.open { display: block; }
             #smg-media svg { fill: none !important; }   /* o CSS do fórum preenche svgs — força outline */
             #smg-media .smg-rg svg[fill="currentColor"] { fill: currentColor !important; }   /* EXCEÇÃO: ícones PREENCHIDOS do player (play/pause) — senão o fill:none acima apaga o triângulo de play */
             /* GALERIA: a mídia numa grade masonry de POUCAS colunas + scroll infinito */
             #smg-gallery { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--smg-bg); }
             #smg-media[data-view="feed"] #smg-gallery { display: none; }
-            /* DOCK do overlay: IDÊNTICA à dock da thread — mesma pílula do #smg-post-nav-panel + botões .smg-nav-btn (makeDockButton).
-               Mesmo lugar nas duas vistas (o seletor não foge do polegar); no Feed a fita de miniaturas sobe pra cima dela. */
-            .smg-media-dock { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: var(--smg-z-7); max-width: calc(100vw - 16px); }
-            #smg-media[data-view="feed"] .smg-media-gal-only { display: none !important; }   /* sort + paginação são da Galeria */
+            .smg-media-header {
+                position: relative; z-index: var(--smg-z-7); flex: none;
+                display: flex; flex-flow: row-reverse wrap; align-items: center; justify-content: space-between;
+                gap: var(--smg-sp-4) var(--smg-sp-8);
+                padding: max(env(safe-area-inset-top), var(--smg-sp-6))
+                    max(env(safe-area-inset-right), var(--smg-sp-8)) var(--smg-sp-6)
+                    max(env(safe-area-inset-left), var(--smg-sp-8));
+            }
+            .smg-media-dock { position: relative; flex: none; max-width: 100%; }
+            .smg-media-actions { flex: none; }
+            .smg-media-actions .smg-nav-btn[data-label]::after {
+                top: calc(100% + var(--smg-sp-8));
+                bottom: auto;
+            }
             .smg-media-dock-panel {
                 position: relative; z-index: var(--smg-z-pop-up);   /* (= #smg-post-nav-panel) acima do goto-pop (z 11) p/ os tooltips do hover aparecerem */
                 display: flex; flex-direction: row; align-items: center; gap: var(--smg-sp-6); padding: var(--smg-sp-8);
@@ -971,8 +1096,13 @@
             .smg-media-close:hover { background: var(--smg-link) !important; border-color: var(--smg-link) !important; }
             /* seletor Galeria/Feed: o segmento da vista atual fica aceso (aria-pressed + .smg-active) */
             .smg-media-views .smg-nav-btn.smg-active { background: var(--smg-link-strong) !important; border-color: var(--smg-link-strong) !important; color: #fff !important; }
-            @media (max-width: 600px) {
-                .smg-media-close { padding: 0 var(--smg-sp-12) !important; } .smg-media-close-label { display: none; }   /* celular: a pílula vira só o X (cabe o seletor + paginação) */
+            @media (max-width: 600px), (orientation: landscape) and (pointer: coarse) {
+                .smg-media-header :is(.smg-media-dock, .smg-feed-tools) { flex: 1 0 auto; justify-content: center; }
+                .smg-media-dock { display: flex; }
+                .smg-media-dock-panel { gap: var(--smg-sp-4); padding: 0 var(--smg-sp-4); border-radius: var(--smg-r-14); }
+                .smg-media-actions .smg-nav-divider { display: none; }
+                .smg-media-close { min-width: 44px !important; padding: 0 !important; }
+                .smg-media-close-label { display: none; }
                 .smg-media-views .smg-nav-btn { flex: 0 0 44px !important; width: 44px !important; border-radius: var(--smg-r-12) !important; }   /* a dock mobile divide a largura por flex:1 — o seletor tem alvo fixo de 44px */
                 .smg-media-dock .smg-nav-divider { margin: 0 var(--smg-sp-4); }
                 .smg-media-dock #smg-gal-sort .smg-sort-txt { display: none; }   /* celular: segmentos só com ícone (calendário | chama) → a dock cabe em 402px */
@@ -981,12 +1111,16 @@
                 .smg-media-dock-panel .smg-nav-btn { border: 0 !important; background: transparent !important; color: var(--smg-w-72); box-shadow: none !important; }
                 .smg-media-dock-panel .smg-media-views .smg-nav-btn.smg-active { background: var(--smg-link-soft) !important; color: var(--smg-link) !important; }
                 .smg-media-dock-panel .smg-nav-pager { padding: var(--smg-sp-2); border-radius: var(--smg-r-14); background: var(--smg-w-04); border: 1px solid var(--smg-w-06); }
-                .smg-media-dock-panel .smg-nav-pager .smg-nav-btn { height: 38px !important; }
+                .smg-media-dock-panel .smg-nav-pager .smg-nav-btn { min-width: 44px; height: 44px !important; }
                 .smg-media-dock-panel #smg-gal-goto { color: #fff; }
                 .smg-media-dock-panel .smg-nav-ico { color: inherit; }   /* o branco fixo da navbar (css-dock-mobile) não vale aqui: o ícone segue o estado do botão */
             }
             /* SCROLLER vertical · cada PÁGINA é uma seção com seu próprio mosaico (motor 08a; anexar não reembaralha as outras) */
-            .smg-gallery-grid { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; padding: var(--smg-sp-8) var(--smg-sp-14) 96px; }   /* 96px embaixo: conteúdo passa por trás da dock flutuante */
+            .smg-gallery-grid {
+                flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden;
+                margin-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+                padding: 0 var(--smg-sp-14) var(--smg-sp-8);
+            }
             /* separador de página "PAGE N" — NÃO sticky (rola junto); linha divisória mais grossa */
             .smg-gallery-pagehdr {
                 display: flex; align-items: center; gap: var(--smg-sp-16);
@@ -995,14 +1129,15 @@
             }
             .smg-gallery-pagehdr::after { content: ""; flex: 1 1 auto; height: 3px; border-radius: var(--smg-r-4); background: var(--smg-bd2); }
             .smg-gallery-page.is-skel .smg-gallery-pagehdr { opacity: 0.55; }
-            @media (max-width: 800px) { .smg-gallery-grid { padding: var(--smg-sp-8) var(--smg-sp-10) 92px; } }
+            @media (max-width: 800px) { .smg-gallery-grid { padding-inline: var(--smg-sp-10); } }
             /* tile = item do mosaico: o motor dá posição, largura e altura (proporção da mídia) */
             .smg-gallery-tile { display: block; padding: 0; border: 0; background: var(--smg-s2); border-radius: var(--smg-r-10); overflow: hidden; cursor: pointer; }
             .smg-gallery-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
-            .smg-gallery-tile--embed { background: #000; }
+            .smg-gallery-tile--embed { background: #000; display: grid; place-items: center; }
+            .smg-gallery-tile--embed:focus-within .smg-gallery-max { opacity: 1; }
             .smg-gallery-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
             .smg-gallery-play svg { width: 42px; height: 42px; color: var(--smg-w-95); fill: currentColor !important; }
-            .smg-gallery-tile--embed .saint-iframe { position: absolute; inset: 0; width: 100% !important; height: 100% !important; aspect-ratio: auto !important; max-width: none !important; border: 0 !important; border-radius: 0 !important; }
+            .smg-gallery-tile--embed iframe { position: absolute; inset: 0; width: 100% !important; height: 100% !important; aspect-ratio: auto !important; max-width: none !important; border: 0 !important; border-radius: 0 !important; }
             /* NOSSO player no tile da galeria: preenche o tile (o iframe antigo tinha isso; sem a regra o .smg-rg colapsa = tile preto) */
             .smg-gallery-tile--embed .smg-rg { position: absolute; inset: 0; width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; margin: 0 !important; border-radius: 0 !important; aspect-ratio: auto !important; }
             .smg-gallery-max { position: absolute; top: 6px; right: 6px; z-index: var(--smg-z-3); width: 30px; height: 30px; border: 0; border-radius: var(--smg-r-8); background: var(--smg-k-55); color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; opacity: 0; transition: opacity var(--smg-dur-15) ease; }
@@ -1791,6 +1926,12 @@
                 height: auto !important;
                 padding: 0 !important;
             }
+            ${VIDEO_S9E_SELECTOR} > span > [data-s9e-mediaembed-iframe] {
+                position: relative;
+                display: block;
+                width: 100%;
+                aspect-ratio: 16 / 9;
+            }
             ${VIDEO_S9E_SELECTOR} iframe {
                 position: static !important;
                 display: block !important;
@@ -2311,33 +2452,12 @@
             .smg-home-skeleton-feed-head i,
             .smg-home-skeleton-feed-head span,
             .smg-home-skeleton-section-divider,
-            .smg-home-skeleton-section-title,
-            .smg-home-skeleton-notices-title,
-            .smg-home-skeleton-notices-badge,
-            .smg-home-skeleton-notices-line {
+            .smg-home-skeleton-section-title {
                 position: relative; overflow: hidden; background: var(--smg-w-10);
             }
             .smg-home-skeleton-main {
                 width: var(--smg-cw); margin: 0 auto; padding: var(--smg-sp-16) 0 44px;
             }
-            .smg-home-skeleton-notices {
-                margin-bottom: var(--smg-sp-24); border: 1px solid var(--smg-w-08); border-radius: var(--smg-r-16);
-                background: var(--smg-w-04); overflow: hidden;
-            }
-            .smg-home-skeleton-notices-head {
-                position: relative; display: flex; align-items: center; gap: var(--smg-sp-10); height: 48px;
-                padding: 0 var(--smg-sp-16); overflow: hidden;
-            }
-            .smg-home-skeleton-notices-head i { display: block; flex: 0 0 auto; width: 20px; height: 20px; border-radius: var(--smg-r-round); background: var(--smg-w-10); }
-            .smg-home-skeleton-notices-title { display: block; width: 82px; height: 13px; border-radius: var(--smg-r-6); background: var(--smg-w-10); }
-            .smg-home-skeleton-notices-badge { display: block; width: 20px; height: 18px; border-radius: var(--smg-r-10); background: var(--smg-w-10); }
-            .smg-home-skeleton-notices-actions { display: flex; align-items: center; gap: var(--smg-sp-8); margin-left: auto; }
-            .smg-home-skeleton-notices-actions i { width: 17px; height: 17px; }
-            .smg-home-skeleton-notices-actions i:last-child { width: 22px; height: 22px; }
-            .smg-home-skeleton-notices-body { display: grid; gap: var(--smg-sp-6); padding: var(--smg-sp-8) var(--smg-sp-12) var(--smg-sp-12); border-top: 1px solid var(--smg-w-08); }
-            .smg-home-skeleton-notices-line { display: block; width: 76%; height: 11px; border-radius: var(--smg-r-6); background: var(--smg-w-10); }
-            .smg-home-skeleton-notices-line.short { width: 48%; }
-            .smg-home-skeleton-notices:not(.is-expanded) .smg-home-skeleton-notices-body { display: none; }
             .smg-home-skeleton-feed {
                 position: relative; margin-bottom: 38px; padding: 0;
                 border: 0; border-radius: 0; background: transparent;
@@ -2377,11 +2497,13 @@
                 .smg-home-skeleton-main { width: 100%; max-width: none; padding-left: var(--smg-sp-16); padding-right: var(--smg-sp-16); }
             }
             @media (max-width: 600px) {
-                .smg-home-skeleton-main { width: 100%; padding: var(--smg-sp-12) var(--smg-sp-12) var(--smg-sp-32); }
+                html { --smg-home-gutter: clamp(16px, 5vw, 24px); }
+                html.smg-home .p-body-inner, .smg-home-skeleton-main {
+                    width: 100%; box-sizing: border-box;
+                    padding-inline: max(var(--smg-home-gutter), env(safe-area-inset-left)) max(var(--smg-home-gutter), env(safe-area-inset-right)) !important;
+                }
+                .smg-home-skeleton-main { padding-block: var(--smg-sp-12) var(--smg-sp-32); }
                 .smg-home-skeleton-main { padding-bottom: calc(32px + 54px + env(safe-area-inset-bottom)); }
-                .smg-home-skeleton-notices { margin-bottom: var(--smg-sp-16); border-radius: var(--smg-r-12); }
-                .smg-home-skeleton-notices-head { height: 42px; padding: 0 var(--smg-sp-12); }
-                .smg-home-skeleton-notices-body { padding: var(--smg-sp-8) var(--smg-sp-10) var(--smg-sp-10); }
                 .smg-home-skeleton-feed { margin-bottom: var(--smg-sp-28); }
                 .smg-home-skeleton-feed-head { margin-bottom: var(--smg-sp-12); }
                 .smg-home-skeleton-card { flex-basis: 210px; }
@@ -2931,7 +3053,8 @@
             html.smg-topbar-on .p-header,
             html.smg-topbar-on .p-navSticky { display: none !important; }
             .u-scrollButtons, .js-scrollButtons { display: none !important; }   /* esconde os botões de scroll nativos do XF (a dock provê scroll topo/fundo) */
-            html.smg-topbar-on body { padding-top: 64px !important; }   /* reserve space for the fixed topbar */
+            html { --smg-topbar-reserve: 64px; }
+            html.smg-topbar-on body { padding-top: var(--smg-topbar-reserve) !important; }   /* reserve space for the fixed topbar */
             /* deep-link (#post-X / âncora): cai ABAIXO da topbar fixa, não atrás dela (vale p/ o scroll do browser E o nosso pin) */
             html.smg-topbar-on :target { scroll-margin-top: 78px; }
 
@@ -2960,7 +3083,6 @@
                 transition: height var(--smg-dur-20) cubic-bezier(0.16, 1, 0.3, 1);
             }
             /* Mobile threads use a dedicated shell, like an app topbar. */
-            .smg-mobile-threadbar { display: none; }   /* encolhe no scroll down (.floating = scrollY>40); desktop só (mobile já é compacto) */
             /* SMG: cor da topbar #1a1a1a */
             html.smg-smg #smg-topbar { background: #1a1a1a; }
             .smg-tb-left { display: flex; align-items: center; gap: var(--smg-sp-4); flex: 0 0 auto; }
@@ -3248,6 +3370,17 @@
             @media (max-width: 600px) { .smg-tb-search--overlay, html.smg-search-open .smg-tb-search--overlay { display: none !important; }
                 .flashMessage { right: 12px !important; left: 12px !important; bottom: 76px !important; max-width: none !important; }
             }
+            /* Native member cards stay in XenForo's positioning layer, above the fixed header. */
+            .tooltip:is(.tooltip--member, :has(.memberTooltip)) {
+                z-index: var(--smg-z-topbar-up) !important;
+                max-width: calc(100vw - 16px) !important;
+                box-sizing: border-box;
+            }
+            .tooltip:is(.tooltip--member, :has(.memberTooltip)) .tooltip-content {
+                max-height: calc(100vh - 24px);
+                max-height: calc(100dvh - 24px);
+                overflow: auto;
+            }
             /* Tooltip de bookmark: cartão, não a caixa nativa estreita. */
             .tooltip--bookmark { z-index: var(--smg-z-sheet-5) !important; max-width: min(380px, calc(100vw - 24px)) !important; }
             .tooltip--bookmark .tooltip-content {
@@ -3417,9 +3550,14 @@
                 background: transparent !important;
                 transition: background var(--smg-dur-15) ease !important;
             }
-            .smg-notices-collapse-head:hover {
-                background: var(--smg-w-04) !important;
+            .smg-notices-toggle {
+                border: 0; background: transparent; color: inherit; cursor: pointer;
+                display: flex; justify-content: space-between; align-items: center;
+                gap: var(--smg-sp-8); flex: 1; min-width: 0; min-height: 32px;
+                border-radius: var(--smg-btn-r); padding: 0 var(--smg-sp-6); text-align: start;
             }
+            .smg-notices-toggle:hover { background: var(--smg-w-08); }
+            .smg-notices-collapse button:focus-visible { outline: 2px solid var(--smg-link); outline-offset: -2px; }
             .smg-notices-collapse-left {
                 display: flex !important;
                 align-items: center !important;
@@ -3590,6 +3728,29 @@
                     font-size: var(--smg-fs-12) !important;
                 }
             }
+
+            #smg-topbar-notices {
+                box-sizing: border-box; inset-inline: auto var(--smg-sp-8);
+                width: min(440px, calc(100vw - 16px)); min-width: 0; max-width: none;
+                margin: 0 !important; padding: 0;
+            }
+            @media (min-width: 801px) {
+                #smg-topbar-notices { inset-inline-end: max(var(--smg-sp-8), calc((100% - var(--smg-cw)) / 2)); }
+            }
+            #smg-topbar-notices .smg-notices-collapse-head { cursor: default !important; gap: var(--smg-sp-8); }
+            #smg-topbar-notices .smg-notices-collapse-body { max-height: 55dvh; overflow: auto; overscroll-behavior: contain; }
+            #smg-topbar-notices .smg-notices-item-content { display: block !important; overflow-wrap: anywhere; }
+            #smg-topbar-notices .smg-notices-collapse-badge {
+                background: var(--smg-w-10) !important; color: var(--smg-tx) !important;
+            }
+            #smg-topbar-notices .smg-notices-collapse-dismiss { min-width: 32px; min-height: 32px; }
+            .smg-tb-notices-btn[aria-expanded="true"] { color: var(--smg-link); background: var(--smg-link-soft); }
+            #smg-user-sheet .smg-user-options {
+                width: 100%; min-height: 44px; justify-content: flex-start;
+                border: 0; background: transparent; text-align: start;
+            }
+            #smg-user-sheet .smg-user-options:focus-visible { outline: 2px solid var(--smg-link); }
+            #smg-user-sheet .smg-user-options .smg-nav-ico svg { width: 18px; height: 18px; fill: none !important; }
 
             /* trava do fundo enquanto um sheet está aberto (ver smgSheetOpen). position:fixed no
                body, não overflow:hidden: no Safari iOS o overflow no html é ignorado quando já há
@@ -3838,11 +3999,10 @@
                 #smg-post-nav-panel > .smg-nav-center + .smg-nav-divider { display: none !important; }
                 /* páginas sem ações (sobraria só a engrenagem): esconde a dock inteira no desktop */
                 #smg-post-nav-wrapper.smg-dock-baronly { display: none !important; }
-                #smg-post-nav-wrapper.smg-dock-baronly.smg-dock-show { display: block !important; }   /* reaberta pelo FAB */
                 html.smg-threadlist:not(.smg-thread) #smg-post-nav-wrapper.smg-dock-as-list { display: block !important; }
             }
             /* FAB de configurações (canto inferior direito) — só é criado nas páginas baronly (JS),
-               então é inline-flex por padrão; escondemos no mobile (navbar já tem a engrenagem) e quando a dock é reaberta */
+               então é inline-flex por padrão e escondemos no mobile */
             #smg-settings-fab {
                 position: fixed; right: 18px; bottom: 18px; z-index: var(--smg-z-dock-under);
                 width: 44px; height: 44px; border-radius: var(--smg-r-round); border: 1px solid var(--smg-bd);
@@ -3853,9 +4013,11 @@
             #smg-settings-fab .smg-nav-ico { font-size: var(--smg-fs-22); }   /* o svg é 1em → gear de 21px, igual a dock (com fill:none) */
             #smg-settings-fab:hover { color: #fff; background: var(--smg-s2); }
             #smg-settings-fab:active { transform: scale(0.92); }
-            #smg-post-nav-wrapper.smg-dock-show ~ #smg-settings-fab { display: none !important; }
             @media (max-width: 600px) {
-                :root { --smg-mobile-topbar-h: 50px; }
+                html {
+                    --smg-mobile-topbar-h: 50px;
+                    --smg-topbar-reserve: calc(var(--smg-mobile-topbar-h) + env(safe-area-inset-top));
+                }
                 #smg-topbar-wrap {
                     position: fixed !important; top: 0; left: 0; right: 0; width: 100%;
                     height: calc(var(--smg-mobile-topbar-h) + env(safe-area-inset-top));
@@ -3876,64 +4038,13 @@
                 .smg-tb-center { display: none; }
                 .smg-tb-actions { display: flex !important; flex: 0 0 auto; gap: var(--smg-sp-2); }
                 .smg-tb-actions > * { display: none !important; }
-                .smg-tb-actions > .smg-tb-searchbtn,
-                .smg-tb-actions > .smg-tb-account,
-                html.smg-guest .smg-tb-actions > .smg-tb-loginbtn { display: inline-flex !important; }
+                .smg-tb-actions > .smg-tb-notices-btn { display: inline-flex !important; }
                 .smg-tb-act, .smg-tb-account { width: 44px; height: 44px; }
                 .smg-tb-act svg { width: 21px; height: 21px; }
-                html.smg-topbar-on body { padding-top: calc(var(--smg-mobile-topbar-h) + env(safe-area-inset-top)) !important; }
                 html.smg-topbar-on :target { scroll-margin-top: calc(var(--smg-mobile-topbar-h) + env(safe-area-inset-top)); }
 
-                /* Thread no mobile: topbar fixa completamente removida (no topo ficam apenas as infos da thread e os avisos) */
-                html.smg-thread #smg-topbar-wrap,
-                html.smg-thread .smg-mobile-threadbar {
-                    display: none !important;
-                }
-                html.smg-thread.smg-topbar-on body {
-                    padding-top: max(0px, env(safe-area-inset-top)) !important;
-                }
-                html.smg-thread.smg-topbar-on :target {
-                    scroll-margin-top: 10px !important;
-                }
-                html.smg-thread #smg-tb-inner { display: none !important; }
-                .smg-mobile-threadbar-back {
-                    width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--smg-r-pill);
-                    display: inline-flex; align-items: center; justify-content: center;
-                    background: transparent; color: var(--smg-w-95); cursor: pointer;
-                    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
-                    transition: background var(--smg-dur-15) ease, transform var(--smg-dur-12) ease;
-                }
-                .smg-mobile-threadbar-back:hover { background: var(--smg-w-10); }
-                .smg-mobile-threadbar-back:active { transform: scale(.91); }
-                .smg-mobile-threadbar-back svg {
-                    display: block; width: 23px; height: 23px; fill: none !important;
-                    stroke: currentColor !important; stroke-width: 2 !important;
-                }
-                .smg-mobile-threadbar-title {
-                    display: flex; align-items: center; justify-content: center; gap: var(--smg-sp-6);
-                    min-width: 0; width: 100%; overflow: hidden; white-space: nowrap;
-                    color: #fff; font-size: var(--smg-fs-15); font-weight: 750; line-height: 1.2;
-                    text-align: center; letter-spacing: -.01em;
-                }
-                /* Prefixos copiados do título nativo continuam compactos e mantêm a cor
-                   própria (Twitch, Patreon, etc.) sem empurrar o texto para outra linha. */
-                .smg-mobile-threadbar-title > .label,
-                .smg-mobile-threadbar-title > .prefix,
-                .smg-mobile-threadbar-title > [class*="label--"],
-                .smg-mobile-threadbar-title > [class*="prefix--"] {
-                    position: static !important; display: inline-flex !important; align-items: center;
-                    justify-content: center; flex: 0 0 auto; max-width: 42%; height: 20px;
-                    min-height: 20px; padding: 0 var(--smg-sp-8) !important; margin: 0 !important;
-                    border-radius: var(--smg-r-6) !important; font-size: var(--smg-fs-10) !important;
-                    font-weight: 800 !important; line-height: 1 !important; letter-spacing: .02em;
-                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-                    pointer-events: none; cursor: default !important; box-sizing: border-box;
-                }
-                .smg-mobile-threadbar-title-text {
-                    display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
-                .smg-mobile-threadbar-end { width: 44px; height: 44px; } #smg-settings-fab { display: none !important; } }   /* mobile: a navbar inferior já tem a engrenagem */
+                #smg-settings-fab { display: none !important; }
+            }
             /* filtro/ordem/grade da LISTA existem sempre (a dock nasce uma vez). Só aparecem numa listagem. */
             html:not(.smg-threadlist) #smg-list-filter,
             html:not(.smg-threadlist) #smg-list-sort,
@@ -3947,20 +4058,53 @@
             html.smg-thread #smg-list-filter-m,
             html.smg-thread #smg-list-sort-m,
             html.smg-thread #smg-view-toggle-m { display: none !important; }
-            html:not(.smg-thread) #smg-post-sort-toggle,
+            html:not(.smg-thread) #smg-post-sort-pop-trigger,
             html:not(.smg-thread) #smg-thread-watch,
             html:not(.smg-thread) #smg-thread-media,
-            html:not(.smg-thread) #smg-post-sort-toggle-m,
+            html:not(.smg-thread) #smg-post-sort-pop-trigger-m,
             html:not(.smg-thread) #smg-thread-watch-m,
             html:not(.smg-thread) #smg-thread-media-m { display: none !important; }
-            #smg-mobile-page-btn.is-off { display: none !important; }
+
+            html {
+                --smg-dock-unit: 40px;
+                --smg-dock-icon: 19px;
+                --smg-dock-caption-size: var(--smg-fs-12);
+                --smg-dock-count-size: var(--smg-fs-12);
+                --smg-dock-mobile-target: 48px;
+                --smg-dock-mobile-row: 54px;
+                --smg-dock-context-row: 52px;
+                --smg-dock-page-space: clamp(6px, calc(var(--smg-dock-unit) / 5), 12px);
+                --smg-dock-page-label-space: 0px;
+                --smg-dock-page-min-height: var(--smg-dock-unit);
+            }
+            html[data-smg-dock-labels="true"] { --smg-dock-page-label-space: var(--smg-sp-2); }
+            html[data-smg-dock-size="compact"] {
+                --smg-dock-unit: 32px;
+                --smg-dock-icon: 16px;
+                --smg-dock-caption-size: var(--smg-fs-10);
+                --smg-dock-count-size: var(--smg-fs-10);
+                --smg-dock-mobile-target: 44px;
+                --smg-dock-mobile-row: 46px;
+                --smg-dock-context-row: 48px;
+            }
+            html[data-smg-dock-size="large"] {
+                --smg-dock-unit: 54px;
+                --smg-dock-icon: 24px;
+                --smg-dock-caption-size: var(--smg-fs-14);
+                --smg-dock-count-size: var(--smg-fs-14);
+                --smg-dock-mobile-target: 58px;
+                --smg-dock-mobile-row: 64px;
+                --smg-dock-context-row: 62px;
+            }
 
             /* ---- dock: container ---- */
             #smg-post-nav-wrapper {
                 position: fixed;
-                left: 50%;
+                inset-inline: 0;
                 bottom: 20px;
-                transform: translateX(-50%);
+                width: max-content;
+                max-width: calc(100vw - 24px);
+                margin-inline: auto;
                 z-index: var(--smg-z-dock);
             }
             #smg-post-nav-panel {
@@ -3984,6 +4128,64 @@
                 transform: translateY(230%);
                 opacity: 0;
                 pointer-events: none;
+            }
+            /* Side rails float over the page and open popovers toward the content. */
+            html[data-smg-dock-position="left"] { --smg-dock-left: max(calc(env(safe-area-inset-left) + var(--smg-sp-8)), var(--smg-dock-content-inset, 0px)); --smg-dock-right: auto; --smg-dock-out: -115%; }
+            html[data-smg-dock-position="right"] { --smg-dock-left: auto; --smg-dock-right: max(calc(env(safe-area-inset-right) + var(--smg-sp-8)), var(--smg-dock-content-inset, 0px)); --smg-dock-out: 115%; }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) {
+                --smg-dock-side-width: calc(var(--smg-dock-unit) + 20px);
+            }
+            @media (min-width: 801px) {
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) {
+                    --smg-dock-content-inset: calc((100% - var(--smg-cw)) / 2 - var(--smg-dock-side-width) - var(--smg-sp-8));
+                }
+            }
+            html[data-smg-dock-position="left"] #smg-settings-fab { left: calc(env(safe-area-inset-left) + var(--smg-sp-8)); right: auto; }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper {
+                inset: calc(env(safe-area-inset-top) + var(--smg-sp-12)) var(--smg-dock-right)
+                       calc(env(safe-area-inset-bottom) + var(--smg-sp-12)) var(--smg-dock-left);
+                width: var(--smg-dock-side-width);
+                margin-inline: 0;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                transform: none;
+                pointer-events: none;
+            }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel {
+                flex-direction: column;
+                box-sizing: border-box;
+                pointer-events: auto;
+            }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper.manual-hidden #smg-post-nav-panel {
+                transform: translateX(var(--smg-dock-out));
+                pointer-events: none;
+            }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-dock-handle {
+                left: 0; bottom: auto; width: 100%; transform: none; pointer-events: auto;
+            }
+            @media (min-width: 601px) {
+                html.smg-threadlist:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper.smg-dock-as-list { display: flex !important; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-nav-group { flex-direction: column; width: 100%; margin-inline: 0; box-sizing: border-box; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-nav-divider { width: 100%; height: 1px; margin: var(--smg-sp-2) 0; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-nav-btn { flex-shrink: 0; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel :is(#smg-post-goto, .smg-nav-labeled) { min-width: 0 !important; padding-inline: var(--smg-sp-4) !important; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-nav-labeled .smg-nav-btn-text { display: none !important; }
+
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper > :is(#smg-listfilter-pop, #smg-listsort-pop),
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper [data-label]::after {
+                    top: 50%; bottom: auto; transform: translateY(-50%);
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper > :is(#smg-listfilter-pop, #smg-listsort-pop) {
+                    max-width: calc(100vw - var(--smg-dock-side-width) - var(--smg-sp-32));
+                }
+                html[data-smg-dock-position="left"] #smg-post-nav-wrapper > :is(#smg-listfilter-pop, #smg-listsort-pop),
+                html[data-smg-dock-position="left"] #smg-post-nav-wrapper [data-label]::after { left: calc(100% + var(--smg-sp-12)); right: auto; }
+                html[data-smg-dock-position="right"] #smg-post-nav-wrapper > :is(#smg-listfilter-pop, #smg-listsort-pop),
+                html[data-smg-dock-position="right"] #smg-post-nav-wrapper [data-label]::after { left: auto; right: calc(100% + var(--smg-sp-12)); }
+            }
+            @media (max-height: 600px) {
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel { overflow-y: auto; overscroll-behavior: contain; }
             }
             .smg-nav-group {
                 display: flex;
@@ -4172,14 +4374,13 @@
                 display: flex;
             }
 
-            /* ---- goto: número da página dentro do botão (thread + galeria do overlay de mídia) ---- */
-            #smg-post-goto, #smg-gal-goto {
+            /* Page trigger in the gallery overlay. */
+            #smg-gal-goto {
                 border-radius: var(--smg-r-12) !important; /* rounded-2xl */
                 min-width: 64px !important;
                 height: 34px !important;
                 padding: 0 var(--smg-sp-10) !important;
             }
-            #smg-post-goto .smg-nav-ico,
             #smg-gal-goto .smg-nav-ico {
                 font-size: var(--smg-fs-13) !important;
                 font-weight: 700 !important;
@@ -4187,12 +4388,7 @@
                 white-space: nowrap !important;
             }
 
-            /* ---- DOCK DO DESKTOP: barra de ferramentas lisa ----
-               Botões sem borda nem fundo (o hover dá o fundo), cantos de 12px em vez de círculos com aro,
-               um único tamanho (40px) e um único peso de ícone. O paginador é uma cápsula própria; o
-               estado ativo (seguindo, vista atual) é tinta do tema, não um disco preenchido.
-               Vale pra dock do tópico/lista E pra dock do overlay de mídia (galeria/feed): mesma peça.
-               Escopo pelo painel (com #id): vence o .smg-nav-btn.smg-active global e não toca o celular. */
+            /* Desktop dock and media toolbar share the same base button styles. */
             @media (min-width: 601px) {
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) { gap: var(--smg-sp-4); padding: var(--smg-sp-6); border-radius: var(--smg-r-20); border-color: var(--smg-w-10); background: var(--smg-s1); }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-group { gap: var(--smg-sp-2); }
@@ -4211,21 +4407,118 @@
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-btn.smg-nav-labeled { height: 40px !important; border-radius: var(--smg-r-12) !important; padding: 0 var(--smg-sp-12) 0 var(--smg-sp-10) !important; }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-btn.smg-nav-labeled .smg-nav-ico svg { width: 17px; height: 17px; }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-btn-text { font-size: var(--smg-fs-13); font-weight: 650; }
-                /* paginador: cápsula com fundo próprio, afastada do sort; o "n / N" é texto, não botão com aro */
-                :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-pager { margin: 0 var(--smg-sp-6); padding: var(--smg-sp-2); border-radius: var(--smg-r-14); background: var(--smg-w-04); border: 1px solid var(--smg-w-06); }
-                :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-nav-pager .smg-nav-btn { width: 36px; height: 36px; border-radius: var(--smg-r-10); }
-                :is(#smg-post-nav-panel, .smg-media-dock-panel) :is(#smg-post-goto, #smg-gal-goto) {
+                /* Spacing between the pager arrows and the adjacent controls. */
+                .smg-media-dock-panel .smg-nav-pager { margin: 0 var(--smg-sp-6); padding: var(--smg-sp-2); }
+                .smg-media-dock-panel .smg-nav-pager .smg-nav-btn { width: 36px; height: 36px; border-radius: var(--smg-r-10); }
+                .smg-media-dock-panel #smg-gal-goto {
                     width: auto; min-width: 68px !important; height: 36px !important; padding: 0 var(--smg-sp-10) !important;
                     border-radius: var(--smg-r-10) !important; color: #fff;
                 }
-                :is(#smg-post-nav-panel, .smg-media-dock-panel) :is(#smg-post-goto, #smg-gal-goto) .smg-nav-ico { width: auto; font-variant-numeric: tabular-nums; }
+                .smg-media-dock-panel #smg-gal-goto .smg-nav-ico { width: auto; font-variant-numeric: tabular-nums; }
                 /* fechar (overlay de mídia): pílula lisa com rótulo, acende no hover */
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-media-close { height: 40px; padding: 0 var(--smg-sp-14) 0 var(--smg-sp-12) !important; border-radius: var(--smg-r-12) !important; color: var(--smg-w-85); }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-media-close:not(:disabled):hover { background: var(--smg-w-12) !important; color: #fff; }
                 :is(#smg-post-nav-panel, .smg-media-dock-panel) .smg-media-close-label { font-size: var(--smg-fs-13); font-weight: 650; }
             }
-            .smg-nav-pager[hidden] { display: none !important; }
+            /* The page number stays an interactive control with a visible focus state. */
+            #smg-post-nav-panel .smg-dock-page-trigger,
+            .smg-media-dock-panel :is(.smg-nav-pager, #smg-gal-goto) {
+                background: transparent !important;
+                border: 0 !important;
+                box-shadow: none !important;
+                border-radius: 0 !important;
+            }
+            #smg-post-nav-panel .smg-dock-page-trigger:hover,
+            .smg-media-dock-panel #smg-gal-goto:hover { color: var(--smg-link) !important; }
+            #smg-post-nav-panel .smg-dock-page-trigger:focus-visible,
+            .smg-media-dock-panel #smg-gal-goto:focus-visible {
+                outline: 2px solid var(--smg-link) !important;
+                outline-offset: -2px;
+            }
+            .smg-dock-page-trigger[hidden], .smg-dock-control-pop[hidden] { display: none !important; }
+            #smg-post-nav-panel .smg-dock-page-trigger { gap: var(--smg-sp-4); }
+            html[data-smg-dock-position="bottom"] #smg-post-nav-panel .smg-dock-page-trigger {
+                padding-inline: calc(var(--smg-sp-4) + var(--smg-dock-page-space) + var(--smg-dock-page-label-space));
+            }
+            #smg-post-nav-panel .smg-dock-page-trigger > .smg-nav-ico {
+                width: auto !important; height: auto !important; flex: 0 0 auto;
+            }
+            .smg-dock-page-count {
+                font-size: var(--smg-dock-count-size); line-height: 1.15;
+                font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+            }
+            html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-page-trigger {
+                flex-direction: column; gap: var(--smg-sp-4);
+                height: auto !important; min-height: var(--smg-dock-page-min-height);
+                padding-block: calc(var(--smg-dock-page-space) + var(--smg-dock-page-label-space));
+            }
 
+            #smg-post-nav-panel { border-color: var(--smg-bd2); }
+            #smg-post-nav-panel .smg-nav-btn[hidden] { display: none !important; }
+            #smg-thread-actions:not([hidden]) {
+                display: flex; transform: none; min-width: 0;
+                width: min(240px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+                box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
+            }
+            #smg-thread-actions .smg-bar-poprow {
+                min-height: 36px; height: auto; white-space: normal; flex: none; padding-block: var(--smg-sp-6);
+            }
+            #smg-thread-actions .smg-bar-poprow:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px;
+            }
+            #smg-thread-actions .smg-bar-poprow:disabled { opacity: .5; cursor: default; }
+            @media (min-width: 601px) {
+                #smg-post-nav-panel {
+                    border-radius: var(--smg-r-pill);
+                    padding: var(--smg-sp-4);
+                    gap: var(--smg-sp-2);
+                }
+                #smg-post-nav-panel .smg-nav-btn {
+                    width: var(--smg-dock-unit); height: var(--smg-dock-unit);
+                    border-radius: var(--smg-r-round);
+                }
+                #smg-post-nav-panel .smg-nav-ico svg { width: var(--smg-dock-icon); height: var(--smg-dock-icon); }
+                #smg-post-nav-panel .smg-dock-page-trigger {
+                    width: auto; min-width: var(--smg-dock-unit);
+                }
+            }
+            #smg-post-nav-panel .smg-nav-btn:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px;
+            }
+            .smg-dock-caption { display: none; }
+            html[data-smg-dock-labels="true"] #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) {
+                flex-direction: column; gap: var(--smg-sp-2) !important;
+            }
+            html[data-smg-dock-labels="true"] #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) > .smg-nav-ico {
+                flex: 0 0 auto;
+            }
+            html[data-smg-dock-labels="true"] #smg-post-nav-panel .smg-dock-caption {
+                display: block; max-width: 100%; color: inherit; font-size: var(--smg-dock-caption-size);
+                font-weight: 600; line-height: 1.15; text-align: center;
+                white-space: normal; overflow-wrap: anywhere;
+            }
+            #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) .smg-nav-btn-text { display: none !important; }
+            @media (min-width: 601px) {
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel {
+                    padding: var(--smg-sp-4); gap: var(--smg-sp-4);
+                }
+                html[data-smg-dock-labels="true"] #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) {
+                    min-height: var(--smg-dock-unit); height: auto !important;
+                    padding-block: var(--smg-sp-4) !important;
+                }
+                html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) {
+                    --smg-dock-side-width: max(calc(var(--smg-dock-unit) + 20px), 58px);
+                }
+                html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"])
+                    #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) { width: 100% !important; }
+                html[data-smg-dock-labels="true"][data-smg-dock-position="bottom"] #smg-post-nav-panel {
+                    flex-wrap: wrap; justify-content: center;
+                }
+                html[data-smg-dock-labels="true"][data-smg-dock-position="bottom"]
+                    #smg-post-nav-panel .smg-nav-btn:has(.smg-dock-caption) {
+                    width: max-content !important; min-width: var(--smg-dock-unit); padding-inline: var(--smg-sp-8);
+                }
+            }
             /* ---- ORDENAÇÃO segmentada (Data | Reações): as duas opções à vista, a atual em pílula clara.
                Um único botão por baixo (makeSortSegments); a cápsula não reage ao hover como botão. ---- */
             .smg-nav-btn.smg-sort-seg {
@@ -4260,17 +4553,19 @@
             @media (prefers-reduced-motion: reduce) { .smg-sort-segs::before, .smg-sort-ic { transition: none; } }
 
             /* ---- goto: popover de pular pra uma página (thread e galeria: mesmo visual) ---- */
-            #smg-goto-pop,
             .smg-gallery-goto-pop {
                 position: absolute;
-                bottom: calc(100% + 12px);
+                top: calc(100% + var(--smg-sp-6));
                 left: 50%;
-                transform: translateX(-50%) translateY(6px);
+                transform: translateX(-50%) translateY(-6px);
                 display: flex;
                 flex-direction: column;
                 align-items: center;
                 gap: var(--smg-sp-12);
-                min-width: 232px;
+                width: min(100%, 268px);
+                max-height: 50dvh;
+                box-sizing: border-box;
+                overflow: auto;
                 padding: var(--smg-sp-16) var(--smg-sp-18);
                 border-radius: var(--smg-pop-r);
                 background: var(--smg-s1);
@@ -4281,15 +4576,71 @@
                 visibility: hidden;
                 opacity: 0;
                 pointer-events: none;
-                transition: opacity var(--smg-dur-20) ease, transform var(--smg-dur-20) ease, visibility var(--smg-dur-20);
+                transition: opacity var(--smg-dur-20) ease, transform var(--smg-dur-20) ease;
                 z-index: var(--smg-z-pop);
             }
-            #smg-post-nav-wrapper.goto-open #smg-goto-pop,
             .smg-media-dock.goto-open .smg-gallery-goto-pop {
                 visibility: visible;
                 opacity: 1;
                 pointer-events: auto;
                 transform: translateX(-50%) translateY(0);
+            }
+            .smg-dock-control-pop {
+                position: absolute; z-index: var(--smg-z-pop); pointer-events: auto;
+                display: grid; gap: var(--smg-sp-8); box-sizing: border-box;
+                padding: var(--smg-sp-10); border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-pop-r); background: var(--smg-s1);
+                color: var(--smg-tx); box-shadow: var(--smg-pop-shadow);
+                overflow: auto; overscroll-behavior: contain;
+            }
+            #smg-post-sort-pop { width: 168px; gap: var(--smg-sp-2); padding: var(--smg-sp-6); }
+            #smg-post-sort-pop button {
+                display: flex; align-items: center; gap: var(--smg-sp-8);
+                min-height: 44px; padding: 0 var(--smg-sp-10); border: 0;
+                border-radius: var(--smg-btn-r); background: transparent; color: inherit;
+                font: inherit; font-size: var(--smg-fs-13); cursor: pointer;
+            }
+            #smg-post-sort-pop button:hover { background: var(--smg-w-08); }
+            #smg-post-sort-pop button[aria-pressed="true"] { background: var(--smg-link-soft); color: var(--smg-link); }
+
+            #smg-mobile-page-pop { width: 256px; }
+            .smg-mp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--smg-sp-4); }
+            .smg-mp-head h2 { margin: 0; font: inherit; font-size: var(--smg-fs-14); font-weight: 700; }
+            .smg-mp-goto {
+                display: grid; grid-template-columns: minmax(0, 3.5rem) minmax(0, max-content) minmax(48px, 1fr); align-items: center;
+                gap: var(--smg-sp-8); margin: 0; padding: var(--smg-sp-6);
+                border: 1px solid var(--smg-bd); border-radius: var(--smg-r-12);
+                background: var(--smg-s2);
+            }
+            .smg-mobile-page-input {
+                width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box;
+                padding: 0 var(--smg-sp-4); border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-btn-r); background: var(--smg-s1); color: inherit;
+                font: inherit; font-size: var(--smg-fs-14); font-weight: 700; font-variant-numeric: tabular-nums;
+                text-align: center; appearance: textfield;
+            }
+            .smg-mobile-page-input::-webkit-inner-spin-button { appearance: none; }
+            .smg-mp-max { color: var(--smg-w-72); font-size: var(--smg-fs-12); font-variant-numeric: tabular-nums; }
+            .smg-mp-error { grid-column: 1 / -1; padding: var(--smg-sp-2) var(--smg-sp-4); font-size: var(--smg-fs-12); }
+            .smg-mp-error[hidden] { display: none; }
+            .smg-mp-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--smg-sp-4); }
+            .smg-mp-btn, .smg-mp-go, .smg-mp-close {
+                display: inline-flex; align-items: center; justify-content: center;
+                min-height: 44px; padding: 0 var(--smg-sp-6); border: 0;
+                border-radius: var(--smg-btn-r); background: var(--smg-w-06); color: inherit;
+                font: inherit; font-size: var(--smg-fs-13); font-weight: 700; text-decoration: none !important;
+                cursor: pointer;
+            }
+            .smg-mp-go {
+                min-width: 48px; min-height: 48px; padding-inline: var(--smg-sp-12);
+                background: var(--smg-link-strong); color: var(--smg-w-95);
+            }
+            .smg-mp-close { width: 44px; background: transparent; }
+            .smg-mp-btn:hover, .smg-mp-close:hover { background: var(--smg-w-12); }
+            .smg-mp-btn[aria-disabled="true"] { opacity: .4; cursor: default; }
+            .smg-mp-btn svg, .smg-mp-close svg { width: 16px; height: 16px; }
+            .smg-dock-control-pop :is(a, button, input):focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px;
             }
             .smg-goto-title,
             .smg-pop-title {
@@ -4380,6 +4731,7 @@
                 transform: scale(0.98);
             }
 `;
+
     // navigation/css-search.js
     // Owns: CSS for search dialog, results page, advanced search and dropdown.
     // Exposes: CSS_SEARCH.
@@ -4423,8 +4775,7 @@
             #smg-search-pop .smg-search-results,
             #smg-search-pop .smg-search-history {
                 flex: 1 1 auto !important;
-                /* min-height:0 fazia o flex item colapsar com overflow:auto e a 1ª linha
-                   (chips + prefixos do resultado) nascia cortada na base */
+                /* Keep the first result from collapsing inside the scrollable flex item. */
                 min-height: min(240px, 36vh) !important;
                 max-height: min(62vh, 560px) !important;
                 overflow-y: auto !important;
@@ -4441,24 +4792,15 @@
                 min-height: 48px !important;
                 box-sizing: border-box !important;
             }
-            .smg-search-sentinel .smg-loading {
-                position: static !important;
-                inset: auto !important;
-                display: none !important;
-                width: auto !important;
-                height: auto !important;
-                z-index: var(--smg-z-1) !important;
+            .smg-search-sentinel button {
+                min-height: 44px; padding: 0 var(--smg-sp-12); border-radius: var(--smg-chip-r);
+                border: 1px solid var(--smg-w-10); background: var(--smg-w-06);
+                color: var(--smg-tx); font-size: var(--smg-fs-12); font-weight: 600; cursor: pointer;
             }
-            .smg-search-sentinel.is-loading .smg-loading {
-                display: flex !important;
-            }
-            .smg-search-sentinel .smg-loading::after {
-                width: 22px !important;
-                height: 22px !important;
-                border-width: 2.5px !important;
-                border-color: var(--smg-w-14) !important;
-                border-top-color: var(--smg-link) !important;
-            }
+            .smg-search-sentinel button:hover { background: var(--smg-w-12); border-color: var(--smg-w-22); }
+            .smg-search-sentinel button:focus-visible { outline: 2px solid var(--smg-link); outline-offset: 2px; }
+            .smg-search-sentinel button[aria-disabled="true"] { cursor: progress; }
+            .smg-search-filtered-out { display: none !important; }
             .smg-search-results[hidden],
             .smg-search-empty[hidden],
             .smg-search-history[hidden],
@@ -4733,6 +5075,15 @@
                 width: 12px;
                 height: 12px;
                 opacity: 0.7;
+            }
+            #smg-search-pop .smg-multiselect-pop {
+                left: auto; right: 0; max-height: min(340px, 55dvh);
+            }
+            @media (max-width: 600px) {
+                #smg-search-pop .smg-search-global-toolbar { position: relative; }
+                #smg-search-pop .smg-multiselect-container { position: static; }
+                #smg-search-pop .smg-multiselect-pop { inset-inline: 0; width: auto; max-width: 100%; }
+                #smg-search-pop .smg-multiselect-item { min-height: 44px; box-sizing: border-box; }
             }
             .smg-search-global-toolbar .smg-multiselect-btn {
                 height: 32px;
@@ -5167,8 +5518,16 @@
                 background: transparent; color: #fff; transition: background var(--smg-dur-12) ease;
             }
             .smg-search-hist-item:hover { background: var(--smg-w-06); }
+            .smg-search-hist-query {
+                display: flex; align-items: center; gap: var(--smg-sp-6); flex: 1 1 auto;
+                min-width: 0; min-height: 36px; border: 0; padding: 0;
+                background: transparent; color: inherit; cursor: pointer; text-align: start;
+            }
+            .smg-search-hist-query:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px; border-radius: var(--smg-r-8);
+            }
             .smg-search-hist-q { flex: 1 1 auto; min-width: 0; font-size: var(--smg-fs-14); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-            .smg-search-hist-meta { flex: 0 1 auto; font-size: var(--smg-fs-12); color: var(--smg-w-40); white-space: nowrap; }
+            .smg-search-hist-meta { flex: 0 1 auto; min-width: 0; font-size: var(--smg-fs-12); color: var(--smg-w-40); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             .smg-search-hist-titles { flex: 0 0 auto; padding: var(--smg-sp-2) var(--smg-sp-6); border-radius: var(--smg-chip-r); background: var(--smg-w-06); color: var(--smg-w-50); font-size: var(--smg-fs-10); font-weight: 600; white-space: nowrap; }
             .smg-search-hist-remove {
                 flex: 0 0 auto; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
@@ -5192,34 +5551,8 @@
             /* resultados da busca INLINE (mostrados no próprio dropdown) */
             .smg-search-results { display: flex; flex-direction: column; gap: var(--smg-sp-2); }
             .smg-search-results-list { display: flex; flex-direction: column; gap: var(--smg-sp-2); width: 100%; }
-            .smg-search-chips-row {
-                display: flex; flex-wrap: nowrap; align-items: center; gap: var(--smg-sp-6);
-                flex: 0 0 auto; min-height: 44px; box-sizing: border-box;
-                overflow-x: auto; overflow-y: hidden; padding: var(--smg-sp-8) var(--smg-sp-6);
-                margin-bottom: var(--smg-sp-4);
-                border-bottom: 1px solid var(--smg-w-06);
-                scrollbar-width: none; -webkit-overflow-scrolling: touch;
-            }
-            .smg-search-chips-row::-webkit-scrollbar { display: none; }
-            .smg-search-result-chip {
-                flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--smg-sp-6);
-                height: 28px; padding: 0 var(--smg-sp-10); border-radius: var(--smg-chip-r);
-                border: 1px solid var(--smg-w-10); background: var(--smg-w-06);
-                color: var(--smg-w-72); font-size: var(--smg-fs-12); font-weight: 600;
-                cursor: pointer; white-space: nowrap; transition: all var(--smg-dur-15) ease;
-            }
-            .smg-search-result-chip:hover { background: var(--smg-w-12); color: #fff; border-color: var(--smg-w-22); }
-            .smg-search-result-chip.is-active {
-                background: var(--smg-link); color: #fff;
-                border-color: var(--smg-link); font-weight: 700;
-                box-shadow: 0 2px 8px rgba(255,119,178,0.3);
-            }
-            .smg-search-result-chip .smg-chip-count {
-                padding: var(--smg-sp-2) var(--smg-sp-6); border-radius: var(--smg-badge-r);
-                background: var(--smg-k-25); font-size: var(--smg-fs-11); font-weight: 700; line-height: 1;
-            }
-            .smg-search-result-chip.is-active .smg-chip-count { background: var(--smg-w-22); color: #fff; }
-            .smg-search-rloading { display: flex; align-items: center; justify-content: center; padding: var(--smg-sp-28) 0; }
+            .smg-search-rloading { display: flex; flex-direction: column; gap: var(--smg-sp-12); padding: var(--smg-sp-12) 0; }
+            .smg-search-skeleton { display: block; height: 64px; border-radius: var(--smg-r-8); background: var(--smg-s2); }
             .smg-search-noresults { padding: var(--smg-sp-18) var(--smg-sp-4); text-align: center; font-size: var(--smg-fs-14); color: var(--smg-w-50); }
             .smg-search-result {
                 display: flex; flex-direction: row; align-items: flex-start; gap: var(--smg-sp-12);
@@ -5280,14 +5613,15 @@
                 .smg-search-global-toolbar { gap: var(--smg-sp-6); }
                 .smg-search-tb-row { gap: var(--smg-sp-6); }
                 .smg-search-tb-spacer { display: none; }
-                .smg-search-hist-item { flex-wrap: wrap; min-height: 36px; row-gap: var(--smg-sp-4); }
-                .smg-search-hist-q { flex-basis: calc(100% - 88px); }
-                .smg-search-hist-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-                .smg-search-hist-acts,
-                .smg-search-hist-act,
-                .smg-search-hist-remove { opacity: 1; }
-                .smg-search-hist-act,
-                .smg-search-hist-remove { width: 28px; height: 28px; }
+                .smg-search-hist-item {
+                    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+                    align-items: center; gap: var(--smg-sp-4);
+                }
+                .smg-search-hist-query { display: grid; gap: var(--smg-sp-4); min-height: 44px; }
+                .smg-search-hist-q, .smg-search-hist-meta { width: 100%; }
+                .smg-search-hist-titles { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+                .smg-search-hist-acts { gap: 0; }
+                .smg-search-hist-act { width: 44px; height: 44px; opacity: 1; }
             }
 `;
 
@@ -5304,7 +5638,7 @@
                 display: none;
                 background: #000;
             }
-            #smg-media[data-view="feed"] #smg-feed { display: block; }
+            #smg-media[data-view="feed"] #smg-feed { display: flex; flex-direction: column; }
 
             /* aviso único: galeria/feed têm navegação própria. z-index ACIMA do feed/galeria (scrim cobre tudo). */
             #smg-navnotice { position: fixed; inset: 0; z-index: var(--smg-z-max-1); display: flex; align-items: center; justify-content: center; padding: var(--smg-sp-24); background: var(--smg-k-62); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
@@ -5314,8 +5648,10 @@
             .smg-navnotice-ok { display: block; width: 100%; padding: var(--smg-sp-12); border: 0; border-radius: var(--smg-r-10); background: var(--smg-link); color: #fff; font-size: var(--smg-fs-14); font-weight: 650; cursor: pointer; }
             .smg-navnotice-ok:hover { filter: brightness(1.06); }
             .smg-feed-track {
-                height: 100%;
-                width: 100%;
+                min-height: 0;
+                flex: 1 1 0;
+                margin-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+                container-type: size;
                 overflow: hidden;
                 position: relative;
                 touch-action: none;
@@ -5323,10 +5659,12 @@
             .smg-feed-reel {
                 display: flex;
                 flex-direction: column;
+                height: 100%;
                 will-change: transform;
             }
             .smg-feed-slide {
-                height: 100vh;
+                position: relative;
+                height: 100%;
                 width: 100%;
                 flex: 0 0 auto;
                 display: flex;
@@ -5334,8 +5672,10 @@
                 justify-content: center;
             }
             .smg-feed-media {
-                max-width: 100vw;
-                max-height: 100vh;
+                width: 100%;
+                height: 100%;
+                max-width: 100%;
+                max-height: 100%;
                 object-fit: contain;
                 user-select: none;
                 -webkit-user-drag: none;
@@ -5343,29 +5683,49 @@
             }
             .smg-feed-media.smg-zoomed { cursor: grab; }
             .smg-feed-media.smg-grabbing { cursor: grabbing; }
+            .smg-gif-open { position: absolute; z-index: 3; right: var(--smg-sp-12); bottom: var(--smg-sp-12); padding: var(--smg-sp-8); color: var(--smg-tx); background: var(--smg-s2); border: 1px solid var(--smg-bd2); border-radius: var(--smg-r-8); cursor: pointer; }
+            .smg-gif-open[hidden] { display: none; }
+            .smg-gif-player { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+            .smg-gif-canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+            .smg-gif-controls { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: var(--smg-sp-2); padding: var(--smg-sp-24) var(--smg-sp-12) var(--smg-sp-8); color: var(--smg-w-95); background: linear-gradient(to top, var(--smg-k-82), var(--smg-k-45), transparent); opacity: 0; pointer-events: none; transition: opacity var(--smg-dur-20) ease; }
+            .smg-gif-player:hover .smg-gif-controls, .smg-gif-player:focus-within .smg-gif-controls, .smg-gif-player.smg-gif-controls-visible .smg-gif-controls { opacity: 1; pointer-events: auto; }
+            .smg-gif-row { display: flex; align-items: center; gap: var(--smg-sp-2); min-height: 40px; }
+            .smg-gif-controls button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: 0 0 auto; padding: 0; border: 0; border-radius: var(--smg-r-round); color: inherit; background: transparent; cursor: pointer; }
+            .smg-gif-controls button:hover { background: var(--smg-w-14); }
+            .smg-gif-controls button:focus-visible, .smg-gif-seek:focus-visible { outline: 2px solid var(--smg-link); outline-offset: -2px; }
+            .smg-gif-controls button svg { width: 20px; height: 20px; }
+            .smg-gif-seek { width: 100%; min-width: 0; margin: 0; accent-color: var(--smg-link); }
+            .smg-gif-position { margin-left: var(--smg-sp-8); font: 600 var(--smg-fs-12)/1 var(--smg-mono); font-variant-numeric: tabular-nums; }
+            .smg-gif-expand { margin-left: auto; }
+            .smg-gif-inline { position: fixed; z-index: var(--smg-z-50); overflow: hidden; pointer-events: none; line-height: 0; }
+            .smg-gif-inline[hidden] { display: none; }
+            .smg-gif-inline .smg-gif-canvas { width: 100%; height: 100%; pointer-events: auto; }
+            .smg-gif-inline .smg-gif-controls, .smg-gif-inline .smg-gif-open { line-height: normal; }
             .smg-feed-embed {
                 width: 100%;
+                height: 100%;
                 display: flex;
                 align-items: center;
                 justify-content: center;
             }
             .smg-feed-embed iframe {
-                width: 95vw;
-                max-width: 95vw;
+                width: 100%;
+                width: min(100cqw, 177.778cqh);
+                max-width: 100%;
                 aspect-ratio: 16 / 9;
-                max-height: 95vh;
+                max-height: 100%;
                 border: 0;
                 border-radius: var(--smg-r-8);
                 background: #000;
                 pointer-events: none; /* deixa wheel/touch passarem pro feed (senão o iframe engole o scroll) */
             }
             .smg-feed-embed.is-live iframe { pointer-events: auto; } /* tap/click libera os controles do player */
-            /* redgifs no feed = nosso <video> (mesmo padrão de pointer-events do iframe) */
+            /* Fit the player's aspect ratio within the space left by the toolbars and previews. */
             .smg-feed-embed .smg-rg {
-                height: 90vh !important;
-                width: auto !important;
-                max-width: 95vw !important;
-                max-height: 90vh !important;
+                height: auto !important;
+                width: min(100cqw, calc(100cqh * var(--smg-rg-ratio, 1.7778))) !important;
+                max-width: 100% !important;
+                max-height: 100% !important;
                 margin: 0 !important;
                 pointer-events: none;
             }
@@ -5373,8 +5733,6 @@
             /* no feed, os CONTROLES sempre clicáveis (mesmo sem is-live) — senão os botões não funcionam lá */
             .smg-feed-embed .smg-rgc-bottom, .smg-feed-embed .smg-rgc-flash button, .smg-feed-embed .smg-rgc-src { pointer-events: auto; }
             .smg-feed-embed .smg-rgc-over { display: none; }   /* no feed já é o visualizador → esconde o botão "abrir no visualizador" */
-            /* no feed o player enche a caixa de 90vh (sizing por ALTURA) — sobrepõe o height:auto/max-height do inline */
-            .smg-feed-embed .smg-rg-v { height: 100% !important; max-height: none !important; }
             /* feed sem slide (carregando / sem mídia): centralizado sobre a pista vazia */
             .smg-feed-empty {
                 position: absolute;
@@ -5386,42 +5744,70 @@
                 font-size: var(--smg-fs-16);
             }
             .smg-feed-empty[hidden] { display: none; }
-            .smg-feed-nav {
-                position: absolute;
-                right: 18px;
-                z-index: var(--smg-z-5);
-                width: 48px;
-                height: 48px;
-                font-size: var(--smg-fs-22);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--smg-r-round);
-                cursor: pointer;
-                color: #fff;
-                border: 1px solid var(--smg-w-14);
-                background: rgba(20,20,24,0.82);   /* PERF: era backdrop-filter blur(6px) (repintava a cada frame de scroll do reel) — sólido semi-opaco fica visualmente igual sobre mídia escura */
-                transition: background var(--smg-dur-15) ease, transform var(--smg-dur-12) ease;
+            .smg-feed-tools {
+                display: flex; align-items: center; gap: var(--smg-sp-4); flex: none;
             }
-            .smg-feed-nav:hover { background: rgba(42,42,50,0.85); }
-            .smg-feed-nav:active { transform: scale(0.9); }
-            .smg-feed-nav svg { width: 1em; height: 1em; display: block; }
-            .smg-feed-prev { top: calc(50% - 56px); }
-            .smg-feed-next { top: calc(50% + 8px); }
+            .smg-feed-tool, .smg-feed-strip-toggle, .smg-feed-striparrow {
+                display: grid; place-items: center; padding: 0; flex: none;
+                width: 36px; height: 36px; border: 1px solid var(--smg-bd);
+                border-radius: var(--smg-btn-r); color: var(--smg-tx);
+                background: var(--smg-s1); cursor: pointer;
+            }
+            .smg-feed-tools button:hover, .smg-media-previews button:hover { background: var(--smg-s3); }
+            .smg-feed-tools button:focus-visible, .smg-media-previews button:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px;
+            }
+            .smg-feed-tool:disabled { opacity: .45; cursor: default; }
+            #smg-media .smg-provider-load {
+                display: inline-flex; align-items: center; justify-content: center;
+                min-height: 40px; padding: 0 var(--smg-sp-14);
+                border: 1px solid var(--smg-bd2); border-radius: var(--smg-btn-r);
+                color: var(--smg-tx); background: var(--smg-s2); cursor: pointer;
+            }
+            #smg-media .smg-provider-load:focus-visible { outline: 2px solid var(--smg-link); }
+            .smg-feed-provider-status { color: var(--smg-tx); }
+            .smg-feed-tool.smg-active { color: var(--smg-link); background: var(--smg-link-soft); }
+            .smg-feed-tool svg, .smg-media-previews svg { width: 18px; height: 18px; fill: none !important; }
             .smg-feed-counter {
-                position: absolute;
-                top: 20px;
-                left: 18px;
-                z-index: var(--smg-z-5);
-                padding: var(--smg-sp-6) var(--smg-sp-14);
-                border-radius: var(--smg-r-pill);
-                background: rgba(20,20,24,0.82);   /* PERF: sem backdrop-filter (repintava no scroll do reel) */
-                border: 1px solid var(--smg-w-12);
-                color: #fff;
-                font-size: var(--smg-fs-13);
-                font-weight: 600;
+                color: var(--smg-tx); font-size: var(--smg-fs-13); font-variant-numeric: tabular-nums;
+                min-width: 6ch; text-align: center; white-space: nowrap;
+            }
+            .smg-media-previews {
+                flex: none; display: grid; justify-items: center;
+            }
+            .smg-feed-strip-toggle { width: 48px; height: 32px; background: transparent; border-color: transparent; }
+            .smg-feed-strip-toggle[aria-expanded="false"] { margin-bottom: env(safe-area-inset-bottom); }
+            .smg-feed-strip-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
+            .smg-media-preview-panel {
+                width: 100%; min-width: 0; display: flex; align-items: center;
+                box-sizing: border-box; border-top: 1px solid var(--smg-bd); background: var(--smg-s1);
+                padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+            }
+            .smg-media-preview-panel[hidden] { display: none; }
+            .smg-feed-strip {
+                flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--smg-sp-8);
+                padding: var(--smg-sp-6) var(--smg-sp-8); overflow-x: auto; overflow-y: hidden;
+                scrollbar-width: thin; scrollbar-color: var(--smg-w-30) transparent;
+            }
+            .smg-feed-striparrow { margin-inline: var(--smg-sp-4); }
+            .smg-feed-striparrow:disabled { visibility: hidden; }
+            .smg-feed-thumb {
+                flex: none; width: clamp(36px, 9dvh, 64px); aspect-ratio: 1; padding: 0;
+                display: grid; place-items: center; overflow: hidden; cursor: pointer;
+                border: 2px solid transparent; border-radius: var(--smg-r-8); background: var(--smg-s2);
+                opacity: .7;
+            }
+            .smg-feed-thumb:hover, .smg-feed-thumb:focus-visible { opacity: 1; }
+            .smg-feed-thumb[aria-current="true"] { opacity: 1; border-color: var(--smg-link); }
+            .smg-feed-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+            .smg-feed-thumb-embed { color: var(--smg-tx); display: inline-flex; }
+            @media (max-width: 600px), (orientation: landscape) and (pointer: coarse) {
+                .smg-feed-tool, .smg-feed-strip-toggle { width: 44px; height: 44px; }
+                .smg-feed-thumb { width: clamp(44px, 9dvh, 64px); }
+                .smg-feed-striparrow { display: none; }
             }
 `;
+
     // navigation/css-dock-mobile.js
     // Owns: CSS for mobile navbar dock.
     // Exposes: CSS_DOCK_MOBILE.
@@ -5431,38 +5817,46 @@
             /* ---- mobile: a dock vira uma navbar full-width colada embaixo ---- */
             @media (max-width: 600px) {
                 .smg-side--desktop-only { display: none !important; }
-                html { --smg-navh: 54px; }   /* navbar 52 + borda */
+                html {
+                    --smg-navh: calc(var(--smg-dock-mobile-row) + var(--smg-sp-2));
+                    --smg-dock-page-min-height: var(--smg-dock-mobile-target);
+                    --smg-dock-reserve: 72px;
+                }
                 /* Thread/list docks add a second mobile row. Use page classes already
                    detected at document-start instead of :has(), which invalidates the
                    root style on every DOM mutation. */
-                html.smg-thread, html.smg-threadlist { --smg-navh: 100px; }
+                html.smg-thread, html.smg-threadlist {
+                    --smg-navh: calc(var(--smg-dock-mobile-row) + var(--smg-dock-context-row) + var(--smg-sp-8));
+                    --smg-dock-reserve: 138px;
+                }
                 #smg-post-nav-wrapper {
                     left: 0;
                     right: 0;
                     bottom: 0;
                     transform: none;
                     width: 100%;
+                    max-width: none;
                     transition: transform var(--smg-dur-20) cubic-bezier(.2,.8,.3,1);
                 }
                 /* auto-hide no scroll (ver syncNavAway): desce = some, sobe = volta. O botão de
                    opções é fixed DENTRO do wrapper, então o transform leva ele junto — que é o
                    que se quer: os dois somem e voltam como uma peça só. */
-                #smg-post-nav-wrapper.smg-nav-away { transform: translateY(115%); }
+                #smg-post-nav-wrapper.smg-nav-away:not(:focus-within) { transform: translateY(115%); }
                 /* respiro pra navbar fixa não cobrir o fim do conteúdo */
-                body { padding-bottom: calc(var(--smg-navh) + env(safe-area-inset-bottom)) !important; }
+                body { padding-bottom: calc(var(--smg-dock-reserve) + env(safe-area-inset-bottom)) !important; }
                 /* rede de segurança: conteúdo largo (embed/tabela) no post não vira scroll horizontal da página */
                 .bbWrapper, .message-userContent { overflow-x: hidden; }
                 #smg-post-nav-panel {
                     display: flex !important;
                     flex-direction: column !important;
-                    width: 100% !important;
+                    width: calc(100% - var(--smg-sp-12)) !important;
+                    margin-inline: auto;
                     max-width: none !important;
                     box-sizing: border-box !important;
                     padding: 0 !important;
                     padding-bottom: env(safe-area-inset-bottom) !important;
-                    border: none !important;
-                    border-top: 1px solid var(--smg-w-08) !important;
-                    border-radius: 0 !important;
+                    border: 1px solid var(--smg-w-08) !important;
+                    border-radius: var(--smg-r-20) var(--smg-r-20) 0 0 !important;
                     background: var(--smg-bg) !important;
                     box-shadow: 0 -4px 20px var(--smg-k-45) !important;
                     overflow: visible !important;
@@ -5570,7 +5964,7 @@
                     gap: var(--smg-sp-2) !important;
                     align-self: stretch !important;
                     width: auto !important;
-                    height: 40px !important;
+                    height: var(--smg-dock-context-row) !important;
                     margin: var(--smg-sp-6) var(--smg-sp-8) 0 !important;
                     padding: 0 var(--smg-sp-2) !important;
                     box-sizing: border-box !important;
@@ -5584,9 +5978,9 @@
                     flex: 1 1 0 !important;
                     min-width: 0 !important;
                     width: auto !important;
-                    height: 36px !important;
-                    min-height: 36px !important;
-                    max-height: 36px !important;
+                    height: calc(var(--smg-dock-context-row) - 4px) !important;
+                    min-height: 0 !important;
+                    max-height: none !important;
                     display: inline-flex !important;
                     align-items: center !important;
                     justify-content: center !important;
@@ -5602,9 +5996,9 @@
                 }
                 .smg-dock-thread-bar .smg-nav-btn:not(:disabled):active { background: var(--smg-w-08) !important; transform: none; }
                 .smg-dock-thread-bar .smg-nav-btn .smg-nav-ico {
-                    width: 20px !important;
-                    height: 20px !important;
-                    font-size: var(--smg-fs-20) !important;
+                    width: var(--smg-dock-icon) !important;
+                    height: var(--smg-dock-icon) !important;
+                    font-size: var(--smg-dock-icon) !important;
                     line-height: 1 !important;
                     margin: 0 !important;
                     padding: 0 !important;
@@ -5615,54 +6009,30 @@
                     color: inherit !important;
                 }
                 .smg-dock-thread-bar .smg-nav-btn .smg-nav-ico svg {
-                    width: 20px !important;
-                    height: 20px !important;
+                    width: var(--smg-dock-icon) !important;
+                    height: var(--smg-dock-icon) !important;
                     stroke-width: 1.9 !important;
                     display: block !important;
                 }
-                /* pílulas com texto: página (1 / 4) e ordenação (Data / Curtidas) */
-                .smg-dock-thread-bar .smg-nav-labeled { flex: 1.4 1 0 !important; }
-                .smg-dock-thread-bar .smg-nav-labeled .smg-nav-ico,
-                .smg-dock-thread-bar .smg-nav-labeled .smg-nav-ico svg {
-                    width: 16px !important;
-                    height: 16px !important;
+                html[data-smg-dock-position="bottom"] #smg-post-nav-panel #smg-mobile-page-btn {
+                    flex-basis: auto !important; min-width: max-content !important;
+                    padding-inline: calc(min(var(--smg-sp-4) + var(--smg-dock-page-space),
+                        2.5vw + var(--smg-dock-page-space) / 5) + var(--smg-dock-page-label-space)) !important;
                 }
-                .smg-dock-thread-bar .smg-nav-labeled .smg-nav-btn-text {
-                    display: inline-block !important;
-                    min-width: 0 !important;
-                    font-size: var(--smg-fs-13) !important;
-                    font-weight: 650 !important;
-                    font-variant-numeric: tabular-nums;
-                    line-height: 1 !important;
-                    color: inherit !important;
-                    white-space: nowrap !important;
-                    overflow: hidden !important;
-                    text-overflow: ellipsis !important;
+                html[data-smg-dock-labels="true"] .smg-dock-thread-bar {
+                    min-height: var(--smg-dock-context-row); height: auto !important;
                 }
-                /* pager desligado (página sem paginação) some de verdade: a regra de display acima vence o .is-off genérico */
-                .smg-dock-thread-bar #smg-mobile-page-btn.is-off { display: none !important; }
-                /* mesma linguagem da dock do desktop: ativo = fundo suave + tinta do tema; a página (n / N) é uma
-                   pílula própria, como a cápsula do paginador; o sort é o segmentado só com ícones (calendário | chama) */
-                .smg-dock-thread-bar .smg-nav-btn.smg-active { background: var(--smg-link-soft) !important; color: var(--smg-link) !important; }
-                .smg-dock-thread-bar #smg-mobile-page-btn { background: var(--smg-w-06) !important; color: #fff !important; margin: 0 var(--smg-sp-2) !important; }
-                .smg-dock-thread-bar .smg-nav-btn.smg-sort-seg {
-                    flex: 0 0 auto !important; height: 32px !important; min-height: 32px !important; max-height: 32px !important;
-                    padding: var(--smg-sp-2) !important; margin: 0 var(--smg-sp-2) !important;
-                    background: var(--smg-w-06) !important; border-radius: var(--smg-r-10) !important;
+                html[data-smg-dock-labels="true"] .smg-dock-thread-bar .smg-nav-btn:has(.smg-dock-caption) {
+                    flex-basis: auto !important; height: auto !important;
+                    min-height: calc(var(--smg-dock-context-row) - 4px) !important;
+                    padding: var(--smg-sp-2) !important;
                 }
-                .smg-dock-thread-bar .smg-sort-txt { display: none; }
-                .smg-dock-thread-bar .smg-nav-btn.smg-sort-seg > .smg-nav-ico { display: none !important; }
-                .smg-dock-thread-bar .smg-sort-opt { height: 26px; padding: 0 var(--smg-sp-10); border-radius: var(--smg-r-8); }
-                .smg-dock-thread-bar .smg-sort-segs::before { border-radius: var(--smg-r-8); }
-                .smg-dock-thread-bar .smg-sort-ic svg { width: 16px; height: 16px; }
-
-                /* ---- Linha 2: navbar global (5 itens, estilo tab bar) ---- */
                 #smg-post-nav-panel > .smg-nav-center {
                     display: flex !important;
                     flex-direction: row !important;
                     align-items: center !important;
                     width: 100% !important;
-                    height: 52px !important;
+                    height: var(--smg-dock-mobile-row) !important;
                     padding: 0 var(--smg-sp-8) !important;
                     box-sizing: border-box !important;
                     gap: 0 !important;
@@ -5671,7 +6041,7 @@
                 #smg-post-nav-panel > .smg-nav-center .smg-nav-btn {
                     flex: 1 1 0 !important;
                     width: auto !important;
-                    height: 48px !important;
+                    height: var(--smg-dock-mobile-target) !important;
                     display: inline-flex !important;
                     align-items: center !important;
                     justify-content: center !important;
@@ -5680,8 +6050,8 @@
                     color: var(--smg-w-85) !important;
                 }
                 #smg-post-nav-panel > .smg-nav-center .smg-nav-ico {
-                    width: 24px !important;
-                    height: 24px !important;
+                    width: var(--smg-dock-icon) !important;
+                    height: var(--smg-dock-icon) !important;
                     font-size: var(--smg-fs-24) !important;
                     color: inherit !important;
                     display: inline-flex !important;
@@ -5689,129 +6059,79 @@
                     justify-content: center !important;
                 }
                 #smg-post-nav-panel > .smg-nav-center .smg-nav-ico svg {
-                    width: 24px !important;
-                    height: 24px !important;
+                    width: var(--smg-dock-icon) !important;
+                    height: var(--smg-dock-icon) !important;
                     stroke-width: 1.9 !important;
                 }
                 #smg-post-nav-panel > .smg-nav-center .smg-nav-btn.smg-nav-active { color: var(--smg-link) !important; }
                 #smg-post-nav-panel > .smg-nav-divider,
-                #smg-dock-sheet-btn,
                 #smg-nav-settings {
                     display: none !important;
                 }
             }
 
-            /* Popover flutuante de paginação mobile (#smg-mobile-page-pop) */
-            #smg-mobile-page-pop {
-                display: none;
-                position: fixed;
-                bottom: calc(var(--smg-navh) + 12px);
-                left: 50%;
-                transform: translateX(-50%);
-                z-index: var(--smg-z-50);
-                background: var(--smg-s2);
-                border: 1px solid var(--smg-bd);
-                border-radius: var(--smg-pop-r);
-                padding: var(--smg-sp-6) var(--smg-sp-10);
-                box-shadow: var(--smg-pop-shadow);
-                align-items: center;
-                gap: var(--smg-sp-6);
+            @media (max-width: 600px) {
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) { --smg-dock-side-width: calc(var(--smg-dock-mobile-target) + 8px); }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-wrapper { top: calc(env(safe-area-inset-top) + 56px); }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel {
+                    border: 1px solid var(--smg-bd) !important;
+                    width: 100% !important;
+                    max-height: 100%;
+                    border-radius: var(--smg-r-pill) !important;
+                    padding: var(--smg-sp-2) !important;
+                    overflow-y: auto !important;
+                }
+                html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) {
+                    --smg-dock-side-width: max(calc(var(--smg-dock-mobile-target) + 8px), 58px);
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel > .smg-dock-thread-bar { display: none !important; }
+                html:is(.smg-thread, .smg-threadlist):is([data-smg-dock-position="left"], [data-smg-dock-position="right"])
+                    #smg-post-nav-panel > .smg-dock-page-controls {
+                    display: flex !important; flex-direction: column; width: 100%;
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-controls
+                    > :not(#smg-post-goto, #smg-post-sort-pop-trigger) { display: none !important; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-controls .smg-nav-btn {
+                    flex: 0 0 auto; width: 100% !important; min-width: 0 !important;
+                    height: var(--smg-dock-mobile-target) !important;
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel > .smg-nav-center {
+                    flex-direction: column !important;
+                    height: auto !important;
+                    padding: 0 !important;
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel
+                    :is(.smg-nav-center .smg-nav-btn, #smg-thread-more) {
+                    flex: 0 0 auto !important;
+                    width: 100% !important;
+                    height: var(--smg-dock-mobile-target) !important;
+                }
+                html.smg-thread:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-thread-actions {
+                    display: contents !important;
+                }
+                html.smg-thread:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-thread-actions > :not(#smg-thread-more) {
+                    display: none !important;
+                }
             }
-            #smg-mobile-page-pop.open {
-                display: flex !important;
-            }
-            .smg-mp-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 32px;
-                height: 32px;
-                border-radius: var(--smg-btn-r);
-                background: var(--smg-w-06);
-                color: #fff;
-                text-decoration: none;
-                border: 0;
-                cursor: pointer;
-                transition: background var(--smg-dur-15) ease;
-            }
-            .smg-mp-btn:hover {
-                background: var(--smg-s3);
-                color: #fff;
-            }
-            .smg-mp-btn[disabled] {
-                opacity: 0.3;
-                pointer-events: none;
-            }
-            .smg-mp-btn svg {
-                width: 16px;
-                height: 16px;
-            }
-            .smg-mp-goto {
-                display: flex;
-                align-items: center;
-                gap: var(--smg-sp-4);
-                background: var(--smg-w-04);
-                border: 1px solid var(--smg-bd);
-                border-radius: var(--smg-r-8);
-                padding: var(--smg-sp-2) var(--smg-sp-6);
-            }
-            .smg-mobile-page-input {
-                width: 42px;
-                height: 28px;
-                background: transparent;
-                border: 0;
-                color: #fff;
-                font-size: var(--smg-fs-13);
-                font-weight: 700;
-                text-align: center;
-                outline: none;
-            }
-            .smg-mp-sep, .smg-mp-max {
-                font-size: var(--smg-fs-12);
-                color: var(--smg-w-60);
-                font-weight: 600;
-            }
-            .smg-mp-go {
-                height: 28px;
-                padding: 0 var(--smg-sp-8);
-                border-radius: var(--smg-btn-r);
-                background: var(--smg-link);
-                color: #fff;
-                border: 0;
-                font-weight: 700;
-                font-size: var(--smg-fs-12);
-                cursor: pointer;
-            }
-            .smg-mp-close {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                border-radius: var(--smg-r-round);
-                background: transparent;
-                border: 0;
-                color: var(--smg-w-60);
-                cursor: pointer;
-                margin-left: var(--smg-sp-2);
-            }
-            .smg-mp-close:hover {
-                color: #fff;
-                background: var(--smg-w-10);
-            }
-            .smg-mp-close svg {
-                width: 14px;
-                height: 14px;
-            }
+
 `;
+
     // listing/css-listing-controls.js
     // Owns: CSS for listing filter and sort popovers.
     // Exposes: CSS_LISTING_CONTROLS.
     // Depends on: --smg-* tokens from styles/01-base.js; composed by core/05-styles.js (order matters).
     // ── CSS: listing filter and sort popovers ──
     const CSS_LISTING_CONTROLS = `
-            /* ---- settings / filtro por autor / filtro da listagem: popovers (padrão do search) ---- */
-            #smg-settings-pop, #smg-listfilter-pop, #smg-listsort-pop {
+            .smg-dock-backdrop {
+                position: fixed; inset: 0; z-index: var(--smg-z-15);
+                background: var(--smg-scrim);
+                -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+                opacity: 0; visibility: hidden; pointer-events: none;
+                transition: opacity var(--smg-dur-20) ease, visibility var(--smg-dur-20);
+            }
+
+            /* ---- filtro por autor / filtro da listagem: popovers (padrão do search) ---- */
+            #smg-listfilter-pop, #smg-listsort-pop {
                 position: absolute;
                 bottom: calc(100% + 12px);
                 left: 50%;
@@ -5835,7 +6155,6 @@
                 transition: opacity var(--smg-dur-20) ease, transform var(--smg-dur-20) ease, visibility var(--smg-dur-20);
                 z-index: var(--smg-z-pop);
             }
-            #smg-post-nav-wrapper.settings-open #smg-settings-pop,
             #smg-post-nav-wrapper.listfilter-open #smg-listfilter-pop,
             #smg-post-nav-wrapper.listsort-open #smg-listsort-pop {
                 visibility: visible;
@@ -6043,44 +6362,116 @@
     // Depends on: --smg-* tokens from styles/01-base.js; composed by core/05-styles.js (order matters).
     // ── CSS: settings panel ──
     const CSS_SETTINGS = `
-            /* ===== painel de settings (estilo painel do Twitter): header + busca + rail de categorias + seções + footer ===== */
-            /* tamanho FIXO: com só max-height a caixa media a seção aberta (e a página), e pulava de tamanho
-               a cada aba. Agora a caixa é sempre a mesma e o conteúdo rola dentro dela. */
-            #smg-settings-pop { width: 460px; height: min(620px, 82vh); max-height: none; padding: 0 !important; gap: 0 !important; overflow: hidden; display: flex; flex-direction: column; }
-            #smg-settings-pop .smg-set-body { min-height: 0; flex: 1 1 auto; }
-            .smg-set-head { display: flex; align-items: center; gap: var(--smg-sp-10); padding: var(--smg-sp-14) var(--smg-sp-16) var(--smg-sp-12); border-bottom: 1px solid var(--smg-w-08); }
-            .smg-set-logo { flex: 0 0 auto; width: 30px; height: 30px; border-radius: var(--smg-r-10); background: var(--smg-link); display: flex; align-items: center; justify-content: center; }
-            .smg-set-logo svg { width: 17px; height: 17px; fill: none !important; color: #fff; }
-            .smg-set-title { flex: 1; min-width: 0; font-size: var(--smg-fs-16); font-weight: 800; color: #fff; }
-            .smg-set-x { flex: 0 0 auto; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--smg-r-8); background: transparent; color: var(--smg-w-55); cursor: pointer; }
-            .smg-set-x:hover { background: var(--smg-w-12); color: #fff; }
-            .smg-set-x svg { width: 16px; height: 16px; fill: none !important; }
-            .smg-set-search { display: flex; align-items: center; gap: var(--smg-sp-8); margin: var(--smg-sp-12) var(--smg-sp-14); padding: var(--smg-sp-8) var(--smg-sp-12); border-radius: var(--smg-r-pill); background: var(--smg-w-06); border: 1px solid var(--smg-w-10); }
+            #smg-settings-modal {
+                position: fixed;
+                inset: 0;
+                margin: auto;
+                box-sizing: border-box;
+                width: min(820px, calc(100% - var(--smg-sp-24)));
+                height: min(690px, calc(100dvh - max(32px, env(safe-area-inset-top) + env(safe-area-inset-bottom))));
+                max-width: none;
+                max-height: none;
+                padding: 0;
+                overflow: hidden;
+                border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-sheet-r);
+                background: var(--smg-s1);
+                color: var(--smg-tx);
+                color-scheme: dark;
+                box-shadow: var(--smg-pop-shadow);
+            }
+            #smg-settings-modal[open] { display: flex; flex-direction: column; }
+            #smg-settings-modal::backdrop { background: var(--smg-scrim); }
+            .smg-set-head {
+                display: grid;
+                grid-template-columns: 44px minmax(0, 1fr) 44px;
+                align-items: center;
+                padding: var(--smg-sp-6) var(--smg-sp-12);
+                border-bottom: 1px solid var(--smg-bd);
+            }
+            .smg-set-title { grid-column: 2; margin: 0; text-align: center; font-size: var(--smg-fs-18); font-weight: 750; color: inherit; }
+            .smg-set-x { grid-column: 3; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--smg-btn-r); background: transparent; color: var(--smg-w-72); cursor: pointer; }
+            .smg-set-x:hover { background: var(--smg-w-08); color: var(--smg-tx); }
+            .smg-set-x svg { width: 18px; height: 18px; fill: none !important; }
+            .smg-set-search {
+                display: flex;
+                align-items: center;
+                gap: var(--smg-sp-8);
+                min-height: 42px;
+                box-sizing: border-box;
+                margin: var(--smg-sp-14) var(--smg-sp-20) var(--smg-sp-8);
+                padding: var(--smg-sp-6) var(--smg-sp-12);
+                border: 1px solid var(--smg-bd);
+                border-radius: var(--smg-input-r);
+                background: var(--smg-s2);
+            }
             .smg-set-search:focus-within { border-color: var(--smg-link); }
             .smg-set-searchic { flex: 0 0 auto; display: inline-flex; color: var(--smg-w-50); }
             .smg-set-searchic svg { width: 16px; height: 16px; fill: none !important; }
             .smg-set-q { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: #fff; font: inherit; font-size: var(--smg-fs-14); }
             .smg-set-q::placeholder { color: var(--smg-w-50); }
             .smg-set-body { display: flex; min-height: 0; flex: 1; }
-            .smg-set-rail { display: flex; flex-direction: column; gap: var(--smg-sp-4); padding: var(--smg-sp-10) var(--smg-sp-8); border-right: 1px solid var(--smg-w-08); flex: 0 0 auto; }
-            .smg-set-tab { width: 40px; height: 40px; border: 0; border-radius: var(--smg-tab-r); display: inline-flex; align-items: center; justify-content: center; background: transparent; color: var(--smg-w-50); cursor: pointer; transition: background var(--smg-dur-15) ease, color var(--smg-dur-15) ease; }
-            .smg-set-tab svg { width: 20px; height: 20px; fill: none !important; }
-            .smg-set-tab:hover { background: var(--smg-w-08); color: #fff; }
-            .smg-set-tab.active { background: var(--smg-link-soft); color: var(--smg-link); }
-            .smg-set-content { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--smg-sp-2) var(--smg-sp-10) var(--smg-sp-12); }
-            .smg-set-sectitle { font-size: var(--smg-fs-11); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--smg-w-50); padding: var(--smg-sp-12) var(--smg-sp-6) var(--smg-sp-6); }
-            .smg-set-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--smg-sp-14); padding: var(--smg-sp-10) var(--smg-sp-6); border-radius: var(--smg-r-10); cursor: pointer; }
+            .smg-set-rail {
+                display: flex;
+                flex: 0 0 216px;
+                flex-direction: column;
+                gap: var(--smg-sp-4);
+                box-sizing: border-box;
+                overflow: auto;
+                padding: var(--smg-sp-12);
+                border-right: 1px solid var(--smg-bd);
+                background: var(--smg-bg);
+            }
+            .smg-set-tab { flex: 0 0 auto; min-height: 42px; border: 0; border-radius: var(--smg-tab-r); display: flex; align-items: center; gap: var(--smg-sp-8); padding: var(--smg-sp-6) var(--smg-sp-10); text-align: left; background: transparent; color: var(--smg-w-85); font: inherit; font-size: var(--smg-fs-13); cursor: pointer; }
+            .smg-set-tab > span { display: inline-flex; flex: none; }
+            .smg-set-tab svg { width: 18px; height: 18px; fill: none !important; }
+            .smg-set-tab:hover { background: var(--smg-w-08); }
+            .smg-set-tab[aria-pressed="true"] { background: var(--smg-link-soft); color: var(--smg-link); font-weight: 700; }
+            .smg-set-tab--about { margin-top: auto; }
+            .smg-set-sec[hidden], .smg-set-sub[hidden], .smg-set-group > [hidden], .smg-set-empty[hidden] { display: none; }
+            .smg-set-sub + .smg-set-sub { margin-top: var(--smg-sp-16); }
+            .smg-set-subtitle { margin: 0 0 var(--smg-sp-6); font-size: var(--smg-fs-13); font-weight: 700; color: var(--smg-w-72); }
+            .smg-set-group { border: 1px solid var(--smg-bd); border-radius: var(--smg-r-14); background: var(--smg-s2); }
+            .smg-set-group > :not([hidden]) ~ :not([hidden]) { border-top: 1px solid var(--smg-bd); }
+            @media (min-width: 601px) {
+                .smg-set-tab::after {
+                    content: ''; margin-inline-start: auto; width: 6px; height: 6px;
+                    flex: none; border-block-start: 1px solid; border-inline-end: 1px solid;
+                    transform: rotate(45deg); opacity: .65;
+                }
+            }
+            .smg-set-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+            .smg-set-content { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--smg-sp-20) var(--smg-sp-16); }
+            .smg-set-sectitle { margin: 0; font-size: var(--smg-fs-22); font-weight: 750; color: var(--smg-tx); padding: var(--smg-sp-12) 0 var(--smg-sp-14); }
+            .smg-set-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--smg-sp-14); padding: var(--smg-sp-14); cursor: pointer; }
+            .smg-set-group > :first-child { border-radius: var(--smg-r-14) var(--smg-r-14) 0 0; }
+            .smg-set-group > :last-child { border-end-start-radius: var(--smg-r-14); border-end-end-radius: var(--smg-r-14); }
             .smg-set-row:hover { background: var(--smg-w-06); }
             .smg-set-text { display: flex; flex-direction: column; gap: var(--smg-sp-4); min-width: 0; }
             .smg-set-label { font-size: var(--smg-fs-14); font-weight: 600; color: var(--smg-w-95); line-height: 1.3; }
-            .smg-set-desc { font-size: var(--smg-fs-12); color: var(--smg-w-50); line-height: 1.4; }
+            .smg-set-desc { font-size: var(--smg-fs-12); color: var(--smg-w-72); line-height: 1.4; }
             .smg-set-row .smg-switch { margin-top: var(--smg-sp-2); }
             .smg-switch { position: relative; flex: 0 0 auto; width: 40px; height: 23px; border-radius: var(--smg-r-pill); background: var(--smg-w-14); border: 1px solid var(--smg-w-12); transition: background var(--smg-dur-15) ease; }
             .smg-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: var(--smg-r-round); background: #fff; transition: transform var(--smg-dur-20) cubic-bezier(.2,.8,.3,1); box-shadow: var(--smg-shadow-1); }
-            .smg-set-row input { position: absolute; opacity: 0; pointer-events: none; }
+            .smg-set-row input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
             .smg-set-row input:checked + .smg-switch { background: var(--smg-link); border-color: var(--smg-link); }
+            #smg-settings-modal :is(button, select, input[type="range"]):focus-visible,
+            .smg-set-row input:focus-visible + .smg-switch { outline: 2px solid var(--smg-link); outline-offset: 2px; }
+            .smg-set-position, .smg-set-size {
+                max-width: 65%;
+                min-height: 40px;
+                padding: 0 var(--smg-sp-8);
+                border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-input-r);
+                background: var(--smg-s2);
+                color: var(--smg-tx);
+                font: inherit;
+            }
+            .smg-set-row:has(.smg-set-position, .smg-set-size) {
+                align-items: center;
+            }
             .smg-set-row input:checked + .smg-switch::after { transform: translateX(17px); }
-            .smg-set-slider { display: flex; flex-direction: column; gap: var(--smg-sp-10); padding: var(--smg-sp-12) var(--smg-sp-6); }
+            .smg-set-slider { display: flex; flex-direction: column; gap: var(--smg-sp-10); padding: var(--smg-sp-14); }
             .smg-set-slidertop { display: flex; align-items: center; justify-content: space-between; gap: var(--smg-sp-10); }
             .smg-set-val { flex: 0 0 auto; color: var(--smg-link); font-weight: 700; background: var(--smg-link-soft); border-radius: var(--smg-r-6); padding: var(--smg-sp-2) var(--smg-sp-8); font-size: var(--smg-fs-13); min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
             .smg-set-slider input[type=range] { width: 100%; accent-color: var(--smg-link); cursor: pointer; }
@@ -6089,11 +6480,7 @@
                 align-items: center;
                 justify-content: space-between;
                 gap: var(--smg-sp-12);
-                padding: var(--smg-sp-10) var(--smg-sp-8);
-                border-radius: var(--smg-card-r);
-                background: var(--smg-w-04);
-                border: 1px solid var(--smg-w-06);
-                margin-top: var(--smg-sp-6);
+                padding: var(--smg-sp-14);
             }
             .smg-set-btn-danger {
                 flex: 0 0 auto;
@@ -6117,22 +6504,56 @@
                 transform: scale(0.96);
             }
             .smg-set-empty { padding: var(--smg-sp-32) var(--smg-sp-16); text-align: center; color: var(--smg-w-50); font-size: var(--smg-fs-14); }
-            .smg-set-foot { display: flex; align-items: center; gap: var(--smg-sp-10); padding: var(--smg-sp-12) var(--smg-sp-16); border-top: 1px solid var(--smg-w-08); }
-            .smg-set-reset { border: 0; background: transparent; color: var(--smg-w-55); font: inherit; font-size: var(--smg-fs-13); font-weight: 600; padding: var(--smg-sp-6) var(--smg-sp-10); border-radius: var(--smg-btn-r); cursor: pointer; }
+            .smg-set-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--smg-sp-10); padding: var(--smg-sp-10) var(--smg-sp-16); border-top: 1px solid var(--smg-bd); }
+            .smg-set-reset { min-height: 40px; border: 0; background: transparent; color: var(--smg-w-72); font: inherit; font-size: var(--smg-fs-13); font-weight: 600; padding: var(--smg-sp-6) var(--smg-sp-10); border-radius: var(--smg-btn-r); cursor: pointer; }
             .smg-set-reset:hover { color: #fb7185; background: rgba(244,63,94,0.1); }
-            .smg-set-reload { border: 1px solid var(--smg-bd2); background: var(--smg-s3); color: #fff; font: inherit; font-size: var(--smg-fs-13); font-weight: 600; padding: var(--smg-sp-6) var(--smg-sp-12); border-radius: var(--smg-r-10); cursor: pointer; }
-            .smg-set-reload:hover { filter: brightness(1.12); }
-            .smg-set-ver { margin-left: auto; color: var(--smg-w-40); font-size: var(--smg-fs-12); }
-
-            /* ---- backdrop dos popovers do dock (vira o scrim do bottom sheet no mobile) ---- */
-            .smg-dock-backdrop {
-                position: fixed; inset: 0; z-index: var(--smg-z-15);
-                background: var(--smg-scrim);
-                -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
-                opacity: 0; visibility: hidden; pointer-events: none;
-                transition: opacity var(--smg-dur-20) ease, visibility var(--smg-dur-20);
+            .smg-set-apply {
+                margin-inline-start: auto;
+                min-height: 40px;
+                min-width: 100px;
+                padding: var(--smg-sp-6) var(--smg-sp-16);
+                border: 1px solid var(--smg-link);
+                border-radius: var(--smg-btn-r);
+                background: var(--smg-link-strong);
+                background: color-mix(in srgb, var(--smg-link-strong) 72%, var(--smg-bg));
+                color: var(--smg-w-95);
+                font: inherit;
+                font-size: var(--smg-fs-13);
+                font-weight: 750;
+                cursor: pointer;
+            }
+            .smg-set-apply:hover { filter: brightness(1.12); }
+            .smg-set-version {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: var(--smg-sp-8);
+                margin: 0;
+                padding: var(--smg-sp-12);
+            }
+            .smg-set-ver {
+                margin: 0;
+                padding: var(--smg-sp-4) var(--smg-sp-8);
+                border-radius: var(--smg-r-6);
+                background: var(--smg-s3);
+                color: var(--smg-tx);
+                font-size: var(--smg-fs-12);
+                font-variant-numeric: tabular-nums;
             }
 
+            @media (max-width: 600px) {
+                .smg-set-body { flex-direction: column; }
+                .smg-set-rail { flex: 0 0 auto; flex-direction: row; padding: var(--smg-sp-6) var(--smg-sp-8); border-right: 0; border-bottom: 1px solid var(--smg-bd); overscroll-behavior-inline: contain; }
+                .smg-set-tab--about { margin-top: 0; }
+                .smg-set-search { margin-inline: var(--smg-sp-12); }
+                .smg-set-content { padding-inline: var(--smg-sp-12); }
+                .smg-set-foot { flex-wrap: wrap; padding-inline: var(--smg-sp-10); }
+                .smg-set-q { font-size: var(--smg-fs-16); }
+                .smg-set-action-card { flex-wrap: wrap; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .smg-switch, .smg-switch::after, .smg-set-btn-danger { transition: none; }
+            }
             `;
 
     // styles/04-mobile.js
@@ -6273,15 +6694,14 @@
             html.smg-threadlist .block-outer-opposite .button:hover { background: var(--smg-s2) !important; border-color: var(--smg-bd2) !important; }
             @media (max-width: 600px) {
                 /* scrim aparece quando um popover do dock está aberto */
-                #smg-post-nav-wrapper.settings-open .smg-dock-backdrop,
                 #smg-post-nav-wrapper.listfilter-open .smg-dock-backdrop,
                 #smg-post-nav-wrapper.listsort-open .smg-dock-backdrop {
                     opacity: 1; visibility: visible; pointer-events: auto;
                 }
 
-                /* config / filtro por autor / filtro da listagem: ancorados embaixo, full-width.
+                /* filtro por autor / filtro da listagem: ancorados embaixo, full-width.
                    opacity fixa em 1 → slide puro (sem fade ao fechar); show/hide via transform + pointer-events */
-                #smg-settings-pop, #smg-listfilter-pop, #smg-listsort-pop {
+                #smg-listfilter-pop, #smg-listsort-pop {
                     position: fixed; left: 0; right: 0; bottom: 0; top: auto;
                     width: 100%; max-width: 100%; max-height: 86vh; max-height: 86dvh; z-index: var(--smg-z-20);
                     border: none; border-top: 1px solid var(--smg-w-10);
@@ -6292,8 +6712,6 @@
                     transition: transform var(--smg-dur-30) cubic-bezier(.2,.85,.25,1);
                     box-shadow: var(--smg-sheet-shadow);
                 }
-                #smg-settings-pop { height: 82vh; height: 82dvh; }   /* sheet de altura fixa: não pula de tamanho entre as abas */
-                #smg-post-nav-wrapper.settings-open #smg-settings-pop,
                 #smg-post-nav-wrapper.listfilter-open #smg-listfilter-pop,
                 #smg-post-nav-wrapper.listsort-open #smg-listsort-pop {
                     transform: translateY(0);
@@ -6467,9 +6885,17 @@
                     overflow-y: auto !important;
                 }
                 #smg-search-pop .smg-search-result { padding: var(--smg-sp-10) var(--smg-sp-6); gap: var(--smg-sp-10); border-radius: var(--smg-r-12); }
-                #smg-search-pop .smg-search-result-fig { flex-basis: 78px; width: 78px; height: 58px; }
-                #smg-search-pop .smg-search-result-title { font-size: var(--smg-fs-14); }
-                #smg-search-pop .smg-search-result-snippet { font-size: var(--smg-fs-13); }
+                #smg-search-pop .smg-search-result-fig { flex-basis: clamp(56px, 18vw, 78px); width: clamp(56px, 18vw, 78px); height: 58px; }
+                #smg-search-pop .smg-search-result-title,
+                #smg-search-pop .smg-search-result-meta {
+                    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+                    white-space: normal; overflow-wrap: anywhere; overflow: hidden;
+                }
+                #smg-search-pop .smg-search-result-title { flex: 1 1 100%; font-size: var(--smg-fs-14); }
+                #smg-search-pop .smg-search-result-titlerow :is(.label, .prefix, .labelLink) {
+                    flex: 0 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden !important; text-overflow: ellipsis;
+                }
+                #smg-search-pop .smg-search-result-snippet { font-size: var(--smg-fs-13); overflow-wrap: anywhere; }
                 #smg-search-pop .smg-search-result-meta { font-size: var(--smg-fs-11); }
                 /* histórico: a LISTA é quem rola (o scroll dela carrega os lotes), então ela ocupa a
                    altura toda do sheet; o teto de 46vh do desktop cortava as buscas no meio da tela */
@@ -6478,8 +6904,8 @@
                 #smg-search-pop .smg-search-hist-head { padding: 0 var(--smg-sp-4); }
                 #smg-search-pop .smg-search-hist-item { min-height: 44px; padding: var(--smg-sp-8) var(--smg-sp-6); }
 
-                /* grip (puxador) no topo dos demais sheets (settings, filtro, ordenar) */
-                #smg-settings-pop::before, #smg-listfilter-pop::before, #smg-listsort-pop::before {
+                /* grip (puxador) no topo dos demais sheets (filtro, ordenar) */
+                #smg-listfilter-pop::before, #smg-listsort-pop::before {
                     content: ''; flex: 0 0 auto; width: 40px; height: 5px;
                     border-radius: var(--smg-r-pill); background: var(--smg-w-22);
                     margin: var(--smg-sp-2) auto var(--smg-sp-10);
@@ -6616,6 +7042,8 @@
             .smg-bar-pop input { width: 66px; height: 34px; box-sizing: border-box; text-align: center; border-radius: var(--smg-r-8); border: 1px solid var(--smg-bd2); background: var(--smg-s1); color: #fff; font-size: var(--smg-fs-14); font-weight: 600; }
             .smg-bar-go { height: 34px; padding: 0 var(--smg-sp-14); border-radius: var(--smg-btn-r); border: 0; background: #fff; color: #141414; font-weight: 700; cursor: pointer; }
             .smg-bar-poprow { display: flex; align-items: center; gap: var(--smg-sp-8); height: 36px; padding: 0 var(--smg-sp-10); border-radius: var(--smg-r-8); border: 0; background: transparent; color: var(--smg-w-85); font-size: var(--smg-fs-14); font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; white-space: nowrap; }
+            .smg-bar-poprow:focus-visible,
+            .smg-bar-pop:focus-within :is(input, .smg-bar-go):focus-visible { outline: 2px solid var(--smg-link); outline-offset: -2px; }
             .smg-bar-poprow:hover { background: var(--smg-s3); color: #fff; }
             /* mobile: barra full-width · números viram compacto cur/max · ações à direita
                rola na horizontal se não couber (não clipa botão em tela estreita) */
@@ -6729,6 +7157,8 @@
                 margin: 0 auto;
                 display: flex;
                 align-items: center;
+                justify-content: space-between;
+                gap: var(--smg-sp-8);
                 box-sizing: border-box;
             }
             html.smg-thread .smg-thead-sticky-title {
@@ -6741,7 +7171,32 @@
                 line-height: 1.2;
                 white-space: nowrap;
                 text-overflow: ellipsis;
+                pointer-events: auto;
+                -webkit-user-select: text;
+                user-select: text;
+                cursor: text;
             }
+            .smg-thead-cross-search {
+                display: inline-flex;
+                flex: 0 0 auto;
+                align-items: center;
+                justify-content: center;
+                box-sizing: border-box;
+                width: var(--smg-sp-32);
+                height: var(--smg-sp-32);
+                border: 1px solid var(--smg-bd);
+                border-radius: var(--smg-btn-r);
+                background: var(--smg-s2);
+                pointer-events: auto;
+            }
+            .smg-thead-cross-search img {
+                display: block;
+                width: var(--smg-sp-24);
+                height: var(--smg-sp-24);
+                object-fit: contain;
+            }
+            .smg-thead-cross-search:hover { background: var(--smg-s3); }
+            .smg-thead-cross-search:focus-visible { outline: 2px solid var(--smg-link); outline-offset: -2px; }
             @media (max-width: 800px) {
                 html.smg-thread .smg-thead-sticky { top: 44px; }
                 html.smg-thread .smg-thead-sticky-inner {
@@ -6833,6 +7288,7 @@
                 box-sizing: border-box !important;
             }
             html.smg-thread .p-body-header.smg-thead-unified .p-title-value {
+                text-align: left !important;
                 font-size: var(--smg-fs-28) !important;
                 font-weight: 800 !important;
                 line-height: 1.25 !important;
@@ -6875,6 +7331,8 @@
             .smg-thead-badges-row {
                 display: flex !important;
                 align-items: center !important;
+                justify-content: flex-start !important;
+                text-align: left !important;
                 flex-wrap: wrap !important;
                 gap: var(--smg-sp-6) !important;
                 margin: 0 !important;
@@ -6895,7 +7353,8 @@
             .smg-thead-titleline {
                 display: flex;
                 align-items: flex-start;
-                gap: 0;
+                justify-content: space-between;
+                gap: var(--smg-sp-8);
                 min-width: 0;
                 flex: 1 1 auto;
                 overflow: hidden;
@@ -6905,7 +7364,7 @@
                 margin-left: 0 !important;
             }
             .smg-thead-titleline .p-title-value {
-                flex: 1 1 auto;
+                flex: 0 1 auto;
                 min-width: 0;
             }
             .smg-thead-titleline .smg-thead-title-text {
@@ -6934,45 +7393,38 @@
                 object-fit: cover !important;
                 display: block !important;
             }
-            html.smg-thread .smg-thead-tags-bar {
-                margin: var(--smg-sp-6) 0 var(--smg-sp-14) 0 !important;
-                padding: 0 !important;
-                width: 100%;
-                display: block;
+            html.smg-thread .smg-thead-created {
+                color: var(--smg-w-72); font-size: var(--smg-fs-13);
+                line-height: 1.35; text-align: left;
             }
-            html.smg-smg.smg-thread .smg-thead-tags-bar {
-                margin: var(--smg-sp-6) auto var(--smg-sp-14) auto !important;
+            html.smg-thread .smg-thead-created a { color: inherit; }
+            html.smg-thread .smg-thead-created a:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: 2px;
             }
-            html.smg-smg.smg-thread .smg-thead-tags-bar > .pageContent {
-                width: 100%;
-                box-sizing: border-box;
+            html.smg-thread .smg-thead-hero .smg-thead-tags-bar {
+                display: block; width: 100%; min-width: 0;
+                margin: 0 !important; padding: 0 !important;
+                text-align: left;
             }
-            html.smg-smg.smg-thread .smg-thead-tags-bar:not(:has(.pageContent)) {
-                max-width: var(--smg-cw) !important;
-                margin-left: auto !important;
-                margin-right: auto !important;
-                padding-left: var(--smg-sp-10) !important;
-                padding-right: var(--smg-sp-10) !important;
-                box-sizing: border-box;
+            html.smg-thread .smg-thead-hero .smg-thead-tags .p-description {
+                width: 100%; min-width: 0; box-sizing: border-box;
+                margin: 0 !important; padding: 0 !important; text-indent: 0 !important;
             }
-            html.smg-thread .smg-thead-tags-bar .p-description {
-                margin: 0 !important;
+            html.smg-thread .smg-thead-hero .smg-thead-tags-row {
+                display: flex !important; align-items: center !important;
+                justify-content: flex-start !important; flex-wrap: wrap !important;
+                gap: var(--smg-sp-6) !important; width: 100%; min-width: 0;
+                margin: 0 !important; padding: 0 !important;
             }
-            .smg-thead-tags { margin: 0; }
-            .smg-thead-tags .p-description { margin: 0 !important; }
-            /* O ícone de tags e a lista são uma unidade de layout. Alguns skins colocam
-               o ícone fora de .tagList; o JS normaliza os pais diretos nesta linha. */
-            html.smg-thread .smg-thead-tags-row {
-                display: flex !important;
-                align-items: center !important;
-                flex-wrap: wrap !important;
-                gap: var(--smg-sp-6) !important;
-                min-width: 0;
-                width: 100%;
-                margin: 0 !important;
-                padding: 0 !important;
+            html.smg-thread .smg-thead-hero .smg-thead-tags-row :is(ul, li, .tagList) {
+                display: contents !important;
             }
+            html.smg-thread .smg-thead-hero .smg-thead-tags-row .tagList-icon:not(:is(a, button, [tabindex]), :has(a, button, [tabindex])) {
+                display: none !important;
+            }
+            html.smg-thread .smg-thead-tags-row .listInline--bullet > li::before { content: none !important; }
             html.smg-thread .smg-thead-tags-row .tagItem {
+                max-width: 100%; overflow-wrap: anywhere; white-space: normal; margin: 0 !important;
                 font-size: var(--smg-fs-12) !important;
                 font-weight: 500 !important;
                 padding: var(--smg-sp-4) var(--smg-sp-10) !important;
@@ -6988,18 +7440,6 @@
                 border-color: var(--smg-w-18) !important;
                 color: #fff !important;
             }
-            html.smg-thread .smg-thead-tags-row > .listInline,
-            html.smg-thread .smg-thead-tags-row > .tagList,
-            html.smg-thread .smg-thead-tags-row > .tagList-icon {
-                display: inline-flex !important; align-items: center !important; flex-wrap: wrap;
-                gap: var(--smg-sp-4); min-width: 0; margin: 0 !important; padding: 0 !important;
-            }
-            html.smg-thread .smg-thead-tags-row .tagList-icon {
-                flex: 0 0 auto; line-height: 1; white-space: nowrap;
-            }
-            html.smg-thread .smg-thead-tags-row .tagList {
-                flex: 0 1 auto; max-width: 100%;
-            }
             @media (max-width: 800px) {
                 html.smg-thread .smg-thead-unified .p-title { flex-wrap: wrap !important; }
                 html.smg-thread .smg-thead-unified .p-title-value { flex: 1 1 100%; }
@@ -7013,7 +7453,9 @@
             html.smg-thread .uix_headerInner,
             html.smg-thread .uix_headerInner--opposite { text-align: left !important; }
             html.smg-thread .uix_headerInner--opposite { justify-content: flex-start !important; align-items: flex-start !important; }
-            html.smg-thread .p-title-pageAction { display: none !important; }   /* botão Quote/responder do header — removido */
+            /* Keep the standalone bar and the native title actions available without the dock. */
+            html.smg-thread:has(#smg-post-nav-wrapper:not(.manual-hidden, .smg-dock-baronly, [hidden]) #smg-post-nav-panel:not([inert], [hidden]))
+                :is(.block-outer:has(> .smg-bar), .p-body-header .p-title-pageAction) { display: none !important; }
             /* MOBILE: o header permanece no fluxo da página; o título compacto fixo não aparece. */
             @media (max-width: 600px) {
                 /* Header da thread normal (topo) no mobile */
@@ -7161,7 +7603,7 @@
 
                 /* CABEÇALHO DO TÓPICO: grade. Imagem à esquerda dos prefixos + título; as tags descem para uma
                    faixa ÚNICA na largura toda, rolando na horizontal (com 10+ tags o bloco quebrava em 3-4
-                   linhas e o ícone de tag ficava sozinho numa linha acima delas). .smg-thead-info vira
+                   linhas). .smg-thead-info vira
                    display:contents para os filhos dele entrarem na grade. */
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-hero {
                     display: grid !important;
@@ -7173,7 +7615,7 @@
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-hero:not(:has(> .smg-thead-thumb)) { grid-template-columns: minmax(0, 1fr); }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-info { display: contents !important; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-thumb {
-                    grid-row: 1 / span 2; align-self: center !important;
+                    grid-row: 1 / span 3; align-self: center !important;
                     flex: none !important; width: 72px !important; min-width: 72px !important; height: 72px !important;
                     border-radius: var(--smg-r-14) !important;
                 }
@@ -7181,6 +7623,7 @@
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-badges-row { grid-column: -2 / -1; grid-row: 1; align-self: end; justify-content: flex-start !important; gap: var(--smg-sp-4) !important; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-titleline { grid-column: -2 / -1; grid-row: 2; align-self: start; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-hero:not(:has(.smg-thead-badges-row)) .smg-thead-titleline { grid-row: 1 / span 2; align-self: center; }
+                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-created { grid-column: -2 / -1; grid-row: 3; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-titleline .p-title-value {
                     display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
                     font-size: var(--smg-fs-18) !important; line-height: 1.25 !important; letter-spacing: -0.01em;
@@ -7188,27 +7631,12 @@
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-titleline .smg-thead-title-text { font-size: inherit !important; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags,
                 html.smg-smg.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags-bar {
-                    grid-column: 1 / -1; grid-row: 3; min-width: 0; max-width: none !important;
-                    margin: var(--smg-sp-4) 0 0 !important; padding: 0 !important;
+                    grid-column: -2 / -1; grid-row: 4; min-width: 0; max-width: none !important;
+                    margin: 0 !important; padding: 0 !important;
                 }
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description {
-                    display: flex !important; flex-wrap: nowrap !important; align-items: center; gap: var(--smg-sp-6);
-                    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
-                    -webkit-mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent);
-                    mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent);
-                    padding-right: var(--smg-sp-24) !important;
-                }
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description::-webkit-scrollbar { display: none; }
-                /* todo invólucro (lista, item, .tagList, a linha agrupada do JS) some do layout: ícone e
-                   tags viram itens da MESMA faixa, seja qual for o aninhamento que o tema usa */
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description :is(ul, li, .tagList, .tagList-icon, .smg-thead-tags-row) { display: contents !important; }
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description .fa--xf {
-                    flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--smg-w-50); font-size: var(--smg-fs-14) !important; margin: 0 !important;
-                }
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description .fa--xf svg { width: 15px; height: 15px; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .tagItem {
-                    flex: 0 0 auto; display: inline-flex !important; align-items: center; height: 28px; box-sizing: border-box;
-                    padding: 0 var(--smg-sp-10) !important; white-space: nowrap;
+                    flex: 0 0 auto; display: inline-flex !important; align-items: center; min-height: 28px; max-width: 100%; box-sizing: border-box;
+                    padding: var(--smg-sp-4) var(--smg-sp-10) !important; overflow-wrap: anywhere;
                     font-size: var(--smg-fs-12) !important; font-weight: 550 !important; line-height: 1 !important;
                     border-radius: var(--smg-r-pill) !important; background: var(--smg-w-06) !important;
                     border: 1px solid var(--smg-w-08) !important; color: var(--smg-w-85) !important; text-decoration: none !important;
@@ -7221,12 +7649,6 @@
                 html.smg-thread .p-body-header.smg-thead-unified .uix_headerInner::before,
                 html.smg-thread .p-body-header.smg-thead-unified .uix_headerInner::after { content: none !important; display: none !important; }
                 html.smg-thread .p-body-header.smg-thead-unified { padding: var(--smg-sp-8) var(--smg-sp-12) var(--smg-sp-10) !important; }
-
-                /* A dock já fornece as ações; não duplica a barra do block-outer no mobile. */
-                html.smg-thread .block-outer--top,
-                html.smg-thread .block-outer:first-of-type {
-                    display: none !important;
-                }
                 /* AÇÕES DO POST no celular: salvar e compartilhar viram só ícone e as reações
                    perdem a palavra (fica "joinha 283"). Com os três rótulos a barra quebrava em
                    duas linhas — e "Salvar"/"Compartilhar" são ícones universais, o texto só
@@ -7310,6 +7732,9 @@
             html.smg-thread .pageNav-page--current > a { text-decoration: none !important; }
             html.smg-thread .block-outer a:focus, html.smg-thread .block-outer a:focus-visible,
             html.smg-thread .block-outer button:focus, html.smg-thread .block-outer button:focus-visible { outline: none !important; box-shadow: none !important; }
+            html.smg-thread .block-outer .smg-bar-btn:focus-visible {
+                outline: 2px solid var(--smg-link) !important; outline-offset: -2px;
+            }
             /* CTA de responder (SMG) em destaque (botão branco) */
             html.smg-thread .p-title-pageAction .button--cta {
                 border-radius: var(--smg-r-10) !important; border: none !important;
@@ -8009,72 +8434,11 @@
             html.smg-threadlist .articlePreview-replies { margin-left: auto !important; flex: 0 0 auto; }
             html.smg-threadlist .articlePreview-replies a { color: var(--smg-w-60) !important; }
 
-            /* ---- feed: barra de ferramentas (filtro / mudo) ---- */
-            .smg-feed-tools { position: absolute; top: 18px; right: 18px; z-index: var(--smg-z-6); display: flex; gap: var(--smg-sp-10); }
-            .smg-feed-tool {
-                width: 46px; height: 46px; font-size: var(--smg-fs-22);
-                display: flex; align-items: center; justify-content: center;
-                border-radius: var(--smg-r-round); cursor: pointer; color: #fff;
-                border: 1px solid var(--smg-w-14);
-                background: rgba(20,20,24,0.82);   /* PERF: sem backdrop-filter (repintava no scroll do reel) */
-                transition: background var(--smg-dur-15) ease, transform var(--smg-dur-12) ease;
-            }
-            .smg-feed-tool:hover { background: rgba(42,42,50,0.85); }
-            .smg-feed-tool:active { transform: scale(0.9); }
-            .smg-feed-tool.smg-active { background: var(--smg-link-strong); border-color: var(--smg-link-strong); color: #fff; }
-            .smg-feed-tool svg { width: 1em; height: 1em; display: block; }
-            /* o CSS do fórum enche os SVGs (fill); força outline em tudo dentro do feed */
-            #smg-feed svg { fill: none !important; }
-            #smg-feed .smg-rgc-play svg, #smg-feed .smg-rgc-barplay svg, #smg-feed .smg-gallery-play svg { fill: currentColor !important; }   /* play/pause + play da galeria são PREENCHIDOS (não outline) → re-afirma o fill, senão somem com a regra acima */
-
-            /* ---- feed: filmstrip (tira de thumbnails) ---- */
-            .smg-feed-media { transform-origin: center center; }
-            /* fita SOBRE a dock do overlay (dock: 20px + 62px de altura): a dock fica no mesmo lugar nas duas vistas */
-            .smg-feed-strip {
-                position: absolute; left: 0; right: 0; bottom: 86px; height: 92px;
-                display: flex; align-items: center; gap: var(--smg-sp-8);
-                padding: var(--smg-sp-10) var(--smg-sp-14); overflow-x: auto; overflow-y: hidden; z-index: var(--smg-z-6);
-                background: linear-gradient(0deg, var(--smg-k-92), rgba(0,0,0,0));
-                transform: translateY(110%);
-                transition: transform var(--smg-dur-30) cubic-bezier(.2,.8,.3,1);
-                scrollbar-width: thin; scrollbar-color: var(--smg-w-30) transparent;
-            }
-            .smg-feed-strip::-webkit-scrollbar { height: 7px; }
-            .smg-feed-strip::-webkit-scrollbar-thumb { background: var(--smg-w-22); border-radius: var(--smg-r-4); }
-            #smg-feed.strip-open .smg-feed-strip { transform: translateY(0); }
-            /* setas < > de navegação do filmstrip (sobre as pontas, com gradiente; somem nas extremidades) */
-            .smg-feed-striparrow {
-                position: absolute; bottom: 86px; height: 92px; width: 54px; z-index: var(--smg-z-7);
-                display: none; align-items: center; border: 0; color: #fff; cursor: pointer; padding: 0;
-                transition: opacity var(--smg-dur-20) ease;
-            }
-            #smg-feed.strip-open .smg-feed-striparrow { display: flex; }
-            #smg-feed.strip-open .smg-feed-striparrow.is-hidden { opacity: 0; pointer-events: none; }
-            .smg-feed-striparrow--prev { left: 0; justify-content: flex-start; padding-left: var(--smg-sp-10); background: linear-gradient(90deg, var(--smg-k-92), rgba(0,0,0,0)); }
-            .smg-feed-striparrow--next { right: 0; justify-content: flex-end; padding-right: var(--smg-sp-10); background: linear-gradient(270deg, var(--smg-k-92), rgba(0,0,0,0)); }
-            .smg-feed-striparrow svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 3px var(--smg-k-82)); transition: transform var(--smg-dur-12) ease; }
-            .smg-feed-striparrow:hover svg { transform: scale(1.18); }
             @media (max-width: 600px) {
                 html.smg-threadlist .block--articles .block-body,
                 html.smg-threadlist .smg-article-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: var(--smg-sp-10) !important; padding: var(--smg-sp-12) !important; }
                 html.smg-threadlist .articlePreview-title { font-size: var(--smg-fs-13) !important; }
-                .smg-feed-tools { right: 14px; gap: var(--smg-sp-8); }
-                .smg-feed-tool { width: 40px; height: 40px; font-size: var(--smg-fs-18); } .smg-feed-striparrow { display: none !important; } }   /* mobile: rola por swipe */
-            /* thumbs SEMPRE abertas → imagem/iframe/player sobem pra não ficar atrás da fita (92px) + dock (86px) */
-            #smg-feed.strip-open .smg-feed-media,
-            #smg-feed.strip-open .smg-feed-embed iframe { max-height: calc(100vh - 190px); margin-bottom: 178px; }
-            #smg-feed.strip-open .smg-feed-embed .smg-rg { max-height: calc(100vh - 190px) !important; margin-bottom: 178px !important; }
-            .smg-feed-thumb {
-                flex: 0 0 auto; width: 64px; height: 64px; border-radius: var(--smg-r-8); overflow: hidden;
-                border: 2px solid transparent; background: #1c1c22; cursor: pointer; padding: 0;
-                position: relative; opacity: .6;
-                transition: opacity var(--smg-dur-15) ease, border-color var(--smg-dur-15) ease, transform var(--smg-dur-12) ease;
             }
-            .smg-feed-thumb:hover { opacity: 1; transform: translateY(-2px); }
-            .smg-feed-thumb.active { opacity: 1; border-color: var(--smg-w-72); }
-            .smg-feed-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-            .smg-feed-thumb-embed { display: flex; align-items: center; justify-content: center; color: var(--smg-w-85); font-size: var(--smg-fs-22); }
-            .smg-feed-thumb-embed svg { width: 1em; height: 1em; }
 
             /* ITENS ativos/atuais/primários seguem o ACENTO do tema (eram BRANCOS nos 2 sites → agora verde/rosa por site) */
             /* (a aba ativa da home saiu daqui: agora é sublinhado-accent, não fill — ver .smg-feed-tab::after) */
@@ -8867,17 +9231,20 @@
             .smg-alpop-status--busy { color: var(--smg-w-55); }
             .smg-alpop-foot { flex: 0 0 auto; display: flex; justify-content: flex-start; padding: var(--smg-sp-8) var(--smg-sp-10); border-top: 1px solid var(--smg-w-08); }
             .smg-alpop-foot a { padding: var(--smg-sp-6) var(--smg-sp-10); border-radius: var(--smg-r-8); color: var(--smg-w-60); font-size: var(--smg-fs-13); font-weight: 600; text-decoration: none; }
+            #smg-alpop :is(button, a):focus-visible { outline: 2px solid var(--smg-link); outline-offset: -2px; }
             .smg-alpop-foot a:hover { background: var(--smg-w-10); color: var(--smg-tx); }
             .smg-tb-bellbtn.active { color: var(--smg-link); }
             .smg-alpop-scrim { display: none; }
             .smg-alpop-handle { display: none; }
             @media (max-width: 600px) {
-                #smg-alpop { top: auto !important; right: 0 !important; bottom: 0; left: 0 !important; width: 100% !important; height: var(--smg-drawer-half); max-height: var(--smg-drawer-full); z-index: var(--smg-z-sheet-1); border: 0; border-top: 1px solid var(--smg-w-10); border-radius: var(--smg-sheet-r) var(--smg-sheet-r) 0 0; background: var(--smg-s1); box-shadow: var(--smg-sheet-shadow); transition: height var(--smg-dur-30) cubic-bezier(.2,.8,.3,1), transform var(--smg-dur-30) cubic-bezier(.2,.8,.3,1); }
-                #smg-alpop.is-full { height: var(--smg-drawer-full); }
+                #smg-alpop { top: auto !important; right: 0 !important; bottom: 0; left: 0 !important; width: 100% !important; height: 92dvh; max-height: 100dvh; padding-top: max(0px, calc(env(safe-area-inset-top) - 8dvh)); z-index: var(--smg-z-sheet-1); border: 0; border-top: 1px solid var(--smg-w-10); border-radius: var(--smg-sheet-r) var(--smg-sheet-r) 0 0; background: var(--smg-s1); box-shadow: var(--smg-sheet-shadow); transition: height var(--smg-dur-30) cubic-bezier(.2,.8,.3,1), transform var(--smg-dur-30) cubic-bezier(.2,.8,.3,1); }
+                #smg-alpop.is-full { height: 100dvh; padding-top: env(safe-area-inset-top); }
                 .smg-alpop-handle { display: block; margin: var(--smg-sp-8) auto 0; }
                 .smg-alpop-scrim.open { display: block; position: fixed; inset: 0; z-index: var(--smg-z-sheet); background: var(--smg-k-55); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
                 .smg-tb-bellbtn { display: none !important; }
-                .smg-alpop-head { min-height: 52px; }
+                .smg-alpop-head { min-height: 54px; }
+                .smg-alpop-btn { width: 44px; height: 44px; }
+                .smg-alpop-foot a { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; }
                 .smg-alpop-foot { padding-bottom: calc(var(--smg-sp-8) + env(safe-area-inset-bottom)); }
             }
         `;
@@ -8922,7 +9289,7 @@
             /* o fade de saída (120 ms) vale pra TODA página: o skeleton segue visível enquanto smg-skeleton-fade-out */
             html.smg-page-pending #smg-page-skeleton, html.smg-skeleton-fade-out #smg-page-skeleton { display: block; }
             /* Component-level loading states & decoupling: */
-            html.smg-topbar-ready #smg-topbar-wrap {
+            html.smg-page-pending.smg-topbar-ready #smg-topbar-wrap {
                 visibility: visible !important;
                 pointer-events: auto !important;
                 z-index: var(--smg-z-gate) !important;
@@ -8930,17 +9297,13 @@
             html.smg-topbar-ready .smg-page-skeleton-chrome {
                 display: none !important;
             }
-            html.smg-topbar-ready #smg-page-skeleton {
-                top: 62px !important;
-                min-height: calc(100vh - 62px) !important;
-                min-height: calc(100dvh - 62px) !important;
+            html.smg-topbar-on.smg-topbar-ready #smg-page-skeleton {
+                top: var(--smg-topbar-reserve) !important;
+                min-height: calc(100dvh - var(--smg-topbar-reserve)) !important;
             }
-            @media (max-width: 1100px) {
-                html.smg-topbar-ready #smg-page-skeleton {
-                    top: 52px !important;
-                    min-height: calc(100vh - 52px) !important;
-                    min-height: calc(100dvh - 52px) !important;
-                }
+            .smg-page-skeleton-inline-notices {
+                position: relative; overflow: hidden;
+                border-radius: var(--smg-r-14); background: var(--smg-w-04);
             }
             html.smg-navbar-ready #smg-post-nav-wrapper {
                 visibility: visible !important;
@@ -8971,7 +9334,7 @@
             }
             .smg-page-skeleton *, .smg-page-skeleton *::before, .smg-page-skeleton *::after { box-sizing: border-box; }
             .smg-page-skeleton-chrome {
-                display: flex; align-items: center; gap: var(--smg-sp-24); height: 62px;
+                display: flex; align-items: center; gap: var(--smg-sp-24); height: var(--smg-topbar-reserve);
                 padding: 0 max(18px, calc((100% - var(--smg-cw)) / 2));
                 border-bottom: 1px solid var(--smg-w-08); background: var(--smg-bg);
             }
@@ -9064,7 +9427,7 @@
             html.smg-threadlist.smg-tv-grid .structItem--thread:not([data-smg-ph-ready]) .structItem-cell--icon:not(.structItem-cell--iconEnd)::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, var(--smg-w-08), transparent); animation: smg-skel-shimmer 1.3s ease-in-out infinite; pointer-events: none; }
             @keyframes smg-skel-shimmer { 100% { transform: translateX(100%); } }
             @media (max-width: 1100px) {
-                .smg-page-skeleton-chrome { height: 52px; padding: 0 var(--smg-sp-14); }
+                .smg-page-skeleton-chrome { padding: 0 var(--smg-sp-14); }
                 .smg-page-skeleton-chrome-logo { flex-basis: 100px; width: 100px; height: 24px; }
                 .smg-page-skeleton-chrome-nav { display: none; }
                 .smg-page-skeleton-chrome-actions { margin-left: auto; gap: var(--smg-sp-10); }
@@ -9074,17 +9437,9 @@
                 .smg-page-skeleton-main { width: 100%; max-width: none; padding-left: var(--smg-sp-16); padding-right: var(--smg-sp-16); }
             }
             @media (max-width: 600px) {
-                html.smg-topbar-ready #smg-page-skeleton {
-                    top: calc(54px + env(safe-area-inset-top)) !important;
-                    min-height: calc(100vh - 54px - env(safe-area-inset-top)) !important;
-                    min-height: calc(100dvh - 54px - env(safe-area-inset-top)) !important;
+                .smg-page-skeleton-chrome {
+                    height: var(--smg-topbar-reserve); padding: env(safe-area-inset-top) var(--smg-sp-14) 0;
                 }
-                html.smg-thread.smg-topbar-ready #smg-page-skeleton {
-                    top: 0 !important;
-                    min-height: 100vh !important;
-                    min-height: 100dvh !important;
-                }
-                .smg-page-skeleton-chrome { height: calc(54px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--smg-sp-14) 0; }
                 .smg-page-skeleton-main { width: 100%; max-width: none; min-height: calc(100vh - 54px); min-height: calc(100dvh - 54px); padding: var(--smg-sp-14) var(--smg-sp-12) 38px; }
                 .smg-page-skeleton-header { min-height: 82px; padding: var(--smg-sp-14) 0 var(--smg-sp-12); }
                 .smg-page-skeleton-title { width: 78%; height: 21px; }
@@ -9140,6 +9495,123 @@
                 .smg-skeleton-shimmer::after, .smg-gallery-tile.is-loading::after, html.smg-threadlist.smg-tv-grid .structItem--thread:not([data-smg-ph-ready]) .structItem-cell--icon:not(.structItem-cell--iconEnd)::after { animation: none; }
             }
         `;
+
+    // styles/10-footer.js
+    // Owns: the stock XenForo and UIX footer layout, preferences, utility links and credits.
+    // Exposes: CSS_FOOTER.
+    // Depends on: --smg-* tokens from styles/01-base.js.
+    const CSS_FOOTER = `
+            html:is(.smg-sc, .smg-smg) .p-footer {
+                background: var(--smg-s1) !important;
+                color: var(--smg-tx);
+                border-top: 1px solid var(--smg-bd) !important;
+            }
+            /* Each theme may add a separate inner wrapper for an ad. The native
+               background on those wrappers should not leak through the footer. */
+            html.smg-smg .p-footer > .p-footer-inner,
+            html.smg-smg .p-footer .uix_copyrightBlock { background: transparent !important; }
+            html.smg-smg .p-footer > .p-footer-inner:not(:has(.p-footer-linkList, .p-footer-copyright, a[href], button, form)):is(
+                :empty,
+                :has(> :only-child:is(div, ins):empty:not([id], [data-xf-init], [data-ad-slot], [data-ad-client])),
+                :has(> :only-child[data-ad-status="unfilled"]),
+                :has(> :only-child > :only-child[data-ad-status="unfilled"])
+            ) { display: none !important; }
+            .p-footer .p-footer-inner:has(.p-footer-linkList) {
+                box-sizing: border-box;
+                padding: var(--smg-sp-20) var(--smg-sp-12) var(--smg-sp-16);
+            }
+            /* UIX puts the utility links alongside the native row inside a wrapper. */
+            .p-footer :is(.p-footer-row, .p-footer-inner > :has(> .p-footer-row-opposite)) {
+                display: flex !important;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: var(--smg-sp-8) var(--smg-sp-16);
+                margin: 0 !important;
+            }
+            .p-footer .p-footer-inner > :is(.p-footer-row, :has(> .p-footer-row-opposite)) {
+                padding: var(--smg-sp-8) var(--smg-sp-10);
+                border: 1px solid var(--smg-bd);
+                border-radius: var(--smg-card-r);
+                background: var(--smg-s2);
+            }
+            .p-footer :is(.p-footer-row-main, .p-footer-row-opposite) {
+                float: none !important;
+                min-width: 0;
+                margin: 0 !important;
+            }
+            .p-footer .p-footer-row-opposite { flex: 1 1 360px; }
+            .p-footer .p-footer-linkList {
+                display: flex !important;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: var(--smg-sp-4);
+                margin: 0 !important;
+                padding: 0 !important;
+                list-style: none;
+            }
+            .p-footer .p-footer-row-opposite .p-footer-linkList { justify-content: flex-end; }
+            .p-footer .p-footer-linkList > li { min-width: 0; max-width: 100%; margin: 0 !important; }
+            .p-footer .p-footer-linkList > li > :is(a, button) {
+                display: inline-flex;
+                align-items: center;
+                gap: var(--smg-sp-6);
+                min-height: 36px;
+                max-width: 100%;
+                box-sizing: border-box;
+                padding: var(--smg-sp-4) var(--smg-sp-8);
+                border-radius: var(--smg-btn-r);
+                color: var(--smg-w-85) !important;
+                font-size: var(--smg-fs-13);
+                line-height: 1.3;
+                white-space: normal;
+                overflow-wrap: anywhere;
+                text-decoration: none;
+            }
+            .p-footer .p-footer-row-main .p-footer-linkList > li > :is(a, button) {
+                border: 1px solid var(--smg-bd);
+                background: var(--smg-w-04);
+            }
+            .p-footer .p-footer-linkList > li > :is(a, button):hover {
+                color: var(--smg-link) !important;
+                background: var(--smg-link-soft);
+            }
+            .p-footer .p-footer-linkList > li > :is(a, button):focus-visible,
+            .p-footer .p-footer-copyright a:focus-visible {
+                outline: 2px solid var(--smg-link);
+                outline-offset: 2px;
+            }
+            .p-footer .p-footer-inner > .p-footer-copyright { margin: var(--smg-sp-12) 0 0 !important; }
+            .p-footer .p-footer-copyrightRow {
+                padding: var(--smg-sp-10) var(--smg-sp-12);
+                border-top: 1px solid var(--smg-bd);
+                background: var(--smg-bg) !important;
+            }
+            .p-footer .p-footer-copyright {
+                color: var(--smg-w-60);
+                font-size: var(--smg-fs-12);
+                line-height: 1.5;
+                text-align: center;
+                overflow-wrap: anywhere;
+            }
+            .p-footer .p-footer-copyright:empty { display: none; }
+            .p-footer .p-footer-copyright a { color: var(--smg-w-72); text-underline-offset: 2px; }
+            .p-footer .p-footer-copyright a:hover { color: var(--smg-link); text-decoration: underline; }
+            @media (max-width: 800px) {
+                .p-footer .p-footer-inner > :is(.p-footer-row, :has(> .p-footer-row-opposite)) {
+                    align-items: stretch;
+                    flex-direction: column;
+                }
+                .p-footer .p-footer-row-opposite {
+                    flex: 0 0 auto;
+                    padding-top: var(--smg-sp-6);
+                    border-top: 1px solid var(--smg-bd);
+                }
+                .p-footer .p-footer-row-opposite .p-footer-linkList { justify-content: flex-start; }
+            }
+            @media (max-width: 600px) {
+                .p-footer .p-footer-linkList > li > :is(a, button) { min-height: 40px; }
+            }
+    `;
 
     // core/06-helpers.js
     // Owns: shared helpers: URL/proxy decoding, text and title cleanup, fetchDoc/postForm, toast, sheet/modal/popover
@@ -9342,6 +9814,91 @@
     // tag comparável: minúscula, sem '#' nem espaço nas pontas
     function normalizeTag(s) {
         return (s || '').toLowerCase().replace(/^[#\s]+|[#\s]+$/g, '').trim();
+    }
+
+    const SEARCH_RESULT_TITLE = '.contentRow-title, .contentRow-header, h3, .structItem-title';
+    const SEARCH_RESULT_BADGE = '.labelLink, .label, .prefix, [class*="label--"], [class*="prefix--"], .tagItem, a[href*="/tags/"]';
+
+    function searchSocialHandle(str) {
+        if (!str) return '';
+        let s = str.trim();
+        const m = s.match(/(?:https?:\/\/)?(?:www\.)?(?:instagram\.com|threads\.net|twitter\.com|x\.com|tiktok\.com|onlyfans\.com|fansly\.com|patreon\.com|t\.me|telegram\.me|youtube\.com|reddit\.com\/(?:user|u))\/(?:@)?([a-zA-Z0-9_.-]+)/i);
+        if (m && m[1]) {
+            s = m[1];
+        } else if (/^@([a-zA-Z0-9_.-]+)$/.test(s)) {
+            s = s.slice(1);
+        }
+        return s.replace(/[/?#].*$/, '').replace(/[/]$/, '').trim();
+    }
+
+    function forumSearchAction() {
+        const action = document.querySelector('form[data-xf-init="quick-search"]')?.getAttribute('action');
+        if (!action) return '/search/search';
+        try {
+            const base = document.querySelector('base[href]') ? document.baseURI : new URL('/', location.href);
+            const url = new URL(action, base);
+            if (url.origin === location.origin && /\/search\/search\/?$/.test(url.pathname)) return url.pathname;
+        } catch {}
+        return '/search/search';
+    }
+
+    function flexibleSearchKeywords(text, prefix) {
+        return [...new Set(searchWords(searchSocialHandle(text)))].map(word =>
+            prefix && word.length >= 3 ? word + '*' : word).join(' OR ');
+    }
+
+    function searchWords(text) {
+        return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    }
+
+    function searchTitleLink(row) {
+        const sections = ['.contentRow-title', '.structItem-title', 'h3', '.contentRow-header', '.contentRow-main'];
+        for (const selector of sections) {
+            const section = row.matches(selector) ? row : row.querySelector(selector);
+            if (!section) continue;
+            const links = section.matches('a[href]') ? [section] : section.querySelectorAll('a[href]');
+            const title = Array.from(links).find(link => !link.matches('.username, .avatar, ' + SEARCH_RESULT_BADGE) &&
+                !link.closest('.contentRow-snippet, .contentRow-minor, .contentRow-extra'));
+            if (title) return title;
+        }
+        return null;
+    }
+
+    function searchTitleText(link) {
+        if (!link) return '';
+        const clone = link.cloneNode(true);
+        clone.querySelectorAll(SEARCH_RESULT_BADGE).forEach(el => el.remove());
+        return clone.textContent.replace(/\s+/g, ' ').trim();
+    }
+
+    function searchBadgeKey(value) {
+        return normalizeTag(value).replace(/^[\[\]\s]+|[\[\]\s]+$/g, '').replace(/\s+/g, ' ');
+    }
+
+    // Match tiers first, then term coverage and title length. Equal scores keep server order.
+    function orderSearchResults(rows, query, options) {
+        const phrase = query.join(' ');
+        const compact = query.join('');
+        const terms = [...new Set(query)];
+        if (!terms.length) return rows;
+        const scored = rows.map(row => {
+            const words = searchWords(row.title);
+            const title = words.join(' ');
+            const whole = terms.filter(term => words.includes(term)).length;
+            const matched = terms.filter(term => words.some(word =>
+                word === term || (options.prefix && term.length >= 3 && word.startsWith(term)))).length;
+            const exact = title === phrase;
+            const joinedMatch = (words.length === 1 || query.length === 1) && words.join('') === compact;
+            const partial = terms.some(term => term.length >= 3 && words.some(word => word.includes(term)));
+            const tier = exact ? 7 : joinedMatch ? 6 : (' ' + title + ' ').includes(' ' + phrase + ' ') ? 5
+                : whole === terms.length ? 4 : matched === terms.length ? 3 : matched ? 2 : partial ? 1 : 0;
+            return { row, tier, whole, matchesTitle: exact || joinedMatch || matched === terms.length, matched, length: words.length };
+        }).filter(entry => !options.titles || entry.matchesTitle);
+        if (!options.date) {
+            scored.sort((a, b) => b.tier - a.tier || b.whole - a.whole || b.matched - a.matched ||
+                (a.tier >= 2 ? a.length - b.length : 0));
+        }
+        return scored.map(entry => entry.row);
     }
 
     // posição do 1º padrão que casa com o texto (ordem de prioridade); 999 = nenhum
@@ -9843,8 +10400,9 @@
     function addSwipeClose(panel, closeFn, isActive, drawer) {
         if (!panel || typeof closeFn !== 'function') return;
         let y0 = 0, dy = 0, h0 = 0, drag = false;
-        const halfH = () => Math.round(window.innerHeight * DRAWER_HALF);
-        const fullH = () => window.innerHeight - 12;
+        const viewportHeight = () => window.visualViewport?.height || window.innerHeight;
+        const halfH = () => Math.round(viewportHeight() * (drawer?.startRatio || DRAWER_HALF));
+        const fullH = () => viewportHeight() - (drawer?.startRatio ? 0 : 12);
         panel.addEventListener('touchstart', e => {
             drag = false;
             if (e.touches.length !== 1) return;
@@ -9906,8 +10464,14 @@
     // consome o estado (history.back). key = o elemento; onPop = como a UI fecha quando o voltar chega.
     // fromPop/fromNav: quem já mexeu no history (popstate, navegação) não pode dar outro back.
     const smgModalIsOpen = key => smgSheets.open.some(m => m.key === key);
-    function smgModalOpen(key, onPop) {
+    function smgModalOpen(key, onPop, replaceKey) {
         if (!key || smgModalIsOpen(key)) return;
+        const top = smgSheets.open[smgSheets.open.length - 1];
+        if (top && top.key === replaceKey) {
+            // Reuse the history entry when the options sheet opens the settings dialog.
+            smgSheets.open[smgSheets.open.length - 1] = { key, onPop };
+            return;
+        }
         smgLockScroll();
         smgSheets.open.push({ key, onPop });
         try { history.pushState({ smgSheet: true }, ''); } catch (e) {}
@@ -9935,10 +10499,11 @@
         }
         return closed;
     }
-    function smgSheetOpen(sheet) {
+    function smgSheetOpen(sheet, replaceSheet) {
         if (!sheet || smgModalIsOpen(sheet)) return;
-        sheet.classList.remove('is-full');   // drawer sempre abre na metade
-        smgModalOpen(sheet, () => sheet.classList.remove('open'));
+        replaceSheet?.classList.remove('open');
+        sheet.classList.remove('is-full');
+        smgModalOpen(sheet, () => sheet.classList.remove('open'), replaceSheet);
         sheet.classList.add('open');
     }
     function smgSheetClose(sheet, fromPop) {
@@ -10054,10 +10619,10 @@
     // mapa e a thread 12345 de um viraria a foto da thread 12345 do outro. Cada fórum tem o seu.
     const THUMBC_SITE = /socialmediagirls/i.test(location.hostname) ? 'smg' : 'sc';
     const THUMBC_KEY = 'smg-thumb-cache-' + THUMBC_SITE;
-    const THUMBTPL_KEY = 'smg-thumb-tpl-' + THUMBC_SITE;
-    const THUMBC_MAX = 1400, THUMBC_KEEP = 1000;   // ~2 chaves por thread (id + título) → teto em ~700 threads
+    const THUMBC_MAX = 1400, THUMBC_KEEP = 1000;
+    const THUMBC_PRIORITY = { header: 1, listing: 2, latest: 3 };
     let thumbCache = null, thumbCacheT = 0, thumbCacheBound = false;
-    const followedThumbsMap = new Map();
+    const thumbCachePending = Object.create(null);
 
     // URL da thumb da THREAD (não do avatar do autor): simpcity põe no background-image de um <img>
     // 1x1 (.dcThumbnail), SMG usa <img src> real (.dtt-thread-thumbnail). Só esses dois holders contam
@@ -10072,35 +10637,41 @@
         // a imagem padrão do fórum (no_image, o logo do site) não é foto da thread: sem URL, quem chama usa o placeholder
         return (/^data:/i.test(u) || /defaultThumbnailImage|no_image/i.test(u)) ? '' : u;
     }
-    // chave da thread: o ID quando a URL tem (o normal no XF: /threads/slug.123/). O SLUG só entra
-    // quando NÃO há id — usá-lo como reserva geral seria pior que perder a foto: dois tópicos de
-    // mesmo título (comum) colidiriam e um mostraria a foto do outro.
-    function threadIdOf(href) {
-        const seg = String(href || '').match(/\/threads\/([^/?#]+)/);
-        const id = seg && seg[1].match(/(\d+)$/);
-        return id ? id[1] : '';
+    function latestThreadPostLink(row) {
+        return row.querySelector('.structItem-latestDate')?.closest('a[href]')
+            || row.querySelector('.structItem-cell--latest a[href*="/post-"], .structItem-cell--latest a[href*="/posts/"]');
     }
-    function threadSlugOf(href) {
-        const seg = String(href || '').match(/\/threads\/([^/?#]+)/);
-        if (!seg) return '';
-        const slug = seg[1].replace(/\.\d+$/, '').toLowerCase();
-        return (slug && !/^\d+$/.test(slug)) ? 's:' + slug : '';
+
+    function sameSiteThumbTarget(href) {
+        if (!href) return null;
+        try {
+            const url = new URL(href, location.origin);
+            return url.origin === location.origin ? url : null;
+        } catch { return null; }
     }
-    // chave por TÍTULO. Os alertas do XF linkam pro POST (/posts/50320449/) e não dizem em lugar
-    // nenhum de que thread se trata — o único elo com a listagem é o texto do título. Normalizado
-    // igual dos dois lados (o limpador de alertas troca | e / por vírgula), casa alerta × listagem.
-    // Ressalva: dois tópicos de MESMO título dividem a chave; na prática são a mesma modelo em
-    // fóruns diferentes, então a foto sai plausível — e é melhor que linha nenhuma ter foto.
-    function threadTitleKey(t) {
-        const s = String(t || '').replace(/ /g, ' ')   // &nbsp; (o alerta separa os chips com ele)
-            .replace(/[|/]/g, ',').replace(/\s*,\s*/g, ', ')
-            .replace(/\s+/g, ' ').trim().toLowerCase();
-        return s.length >= 3 ? 't:' + s : '';
+
+    function thumbThreadKey(url) {
+        return url?.pathname.match(/\/threads\/(?:[^/]+\.)?(\d+)(?:\/|$)/)?.[1] || '';
     }
+
+    function thumbPostKey(url) {
+        if (!url) return '';
+        const match = url.pathname.match(/\/posts\/(\d+)\/?$/)
+            || (thumbThreadKey(url) && (url.pathname.match(/\/post-(\d+)\/?$/) || url.hash.match(/^#(?:js-)?post-(\d+)$/)));
+        if (match) return 'p:' + match[1];
+        const id = /\/goto\/post\/?$/.test(url.pathname) && url.searchParams.get('id');
+        return id && /^\d+$/.test(id) ? 'p:' + id : '';
+    }
+
+    function readThumbCache() {
+        try {
+            const cache = JSON.parse(gmGet(THUMBC_KEY, '{}'));
+            return cache && typeof cache === 'object' && !Array.isArray(cache) ? cache : {};
+        } catch { return {}; }
+    }
+
     function thumbCacheAll() {
-        if (thumbCache) return thumbCache;
-        try { thumbCache = JSON.parse(gmGet(THUMBC_KEY, '{}')) || {}; } catch (e) { thumbCache = {}; }
-        return thumbCache;
+        return thumbCache || (thumbCache = readThumbCache());
     }
     // ZOOM NO HOVER: a foto do cabeçalho do tópico e as fotos do rail de alertas abrem ampliadas num preview
     // flutuante enquanto o mouse está em cima. Um listener delegado no document (cabeçalho e rail se refazem a
@@ -10141,126 +10712,83 @@
         document.addEventListener('smg:page', hide);
     }
 
-    // ordem: id da thread (exato) → título (único elo quando o link é de /posts/N) → padrão de URL
-    function thumbCacheGet(href, title) {
-        const id = threadIdOf(href);
-        const slug = (!id && threadSlugOf(href));
-        const titleK = threadTitleKey(title);
-        const canon = (href) ? canonicalThreadPath(href) : '';
-
-        // 1. In-memory followed thumbs (IndexedDB)
-        if (followedThumbsMap.size) {
-            if (id && followedThumbsMap.has(id)) return followedThumbsMap.get(id);
-            if (canon && followedThumbsMap.has(canon)) return followedThumbsMap.get(canon);
-            if (slug && followedThumbsMap.has(slug)) return followedThumbsMap.get(slug);
-            if (titleK && followedThumbsMap.has(titleK)) return followedThumbsMap.get(titleK);
-        }
-
-        // 2. Persistent thumbCache (localStorage)
+    function thumbCacheGet(href) {
+        const target = sameSiteThumbTarget(href);
         const all = thumbCacheAll();
-        const keys = [id, slug, titleK].filter(Boolean);
-        for (const k of keys) { const rec = all[k]; if (rec && rec.u) return rec.u; }
-        return id ? thumbTplApply(id) : '';
+        const id = thumbThreadKey(target) || all[thumbPostKey(target)]?.thread;
+        const rec = all[id];
+        return rec && Object.hasOwn(THUMBC_PRIORITY, rec.source) ? rec.u : '';
     }
 
-    // PADRÃO de URL das thumbs. Nos dois fóruns a thumb é um arquivo derivado do ID da thread
-    // (ex.: /data/thread_thumbnails/12/12345.jpg). Aprendendo esse formato a partir do que já foi
-    // colhido, dá pra montar a URL de QUALQUER thread — inclusive as que nunca apareceram numa
-    // listagem, que é o caso da maioria dos alertas quando se está lendo uma thread.
-    // Só vale depois de CONFERIDO contra outras entradas do cache: se a URL tiver hash/assinatura
-    // (não derivável), nenhum padrão passa na conferência e tudo segue como antes (glifo).
-    // Errar é barato: a imagem 404 cai no onerror e a linha volta pro glifo.
-    let thumbTpl = null;   // null = ainda não tentei · '' = não derivável
-    const thumbTplFill = (tpl, id) =>
-        tpl.split('%id%').join(id).split('%b%').join(String(Math.floor(parseInt(id, 10) / 1000)));
-    function thumbTplLearn() {
+    function thumbCachePut(href, url, source, postHref) {
+        const id = thumbThreadKey(sameSiteThumbTarget(href));
+        if (!id || !url || !Object.hasOwn(THUMBC_PRIORITY, source)) return false;
+        try { url = new URL(url, location.origin).href; } catch { return false; }
+        if (!/^https?:/i.test(url)) return false;
+
         const all = thumbCacheAll();
-        const ids = Object.keys(all).filter(k => /^\d+$/.test(k) && all[k] && all[k].u);   // só as chaves de ID (as de slug não derivam nada)
-        if (ids.length < 4) return '';   // amostra pequena demais pra conferir
-        for (const id of ids.slice(0, 10)) {
-            const url = all[id].u;
-            let tpl = url.split(id).join('%id%');
-            if (tpl === url) continue;                       // o id nem aparece na URL → não é derivável
-            const bucket = String(Math.floor(parseInt(id, 10) / 1000));
-            tpl = tpl.replace('/' + bucket + '/', '/%b%/');   // pasta de "milhar", quando o host usa uma
-            const hits = ids.filter(x => x !== id && thumbTplFill(tpl, x) === all[x].u).length;
-            if (hits >= 3) return tpl;                        // reproduziu outras 3 → é o padrão da casa
+        const old = all[id];
+        let changed = false;
+        const write = (key, rec) => {
+            all[key] = rec;
+            thumbCachePending[key] = rec;
+            changed = true;
+        };
+        if ((!old || (THUMBC_PRIORITY[old.source] || 0) <= THUMBC_PRIORITY[source]) &&
+            (old?.source !== source || old.u !== url)) {
+            write(id, { u: url, source, t: Date.now() });
         }
-        return '';
-    }
-    function thumbTplApply(id) {
-        if (thumbTpl === null) {
-            thumbTpl = gmGet(THUMBTPL_KEY, '') || '';
-            const learned = thumbTplLearn();                  // re-aprende quando o cache cresce (padrão pode mudar)
-            if (learned && learned !== thumbTpl) { thumbTpl = learned; gmSet(THUMBTPL_KEY, learned); }
+
+        const postTarget = sameSiteThumbTarget(postHref);
+        const postKey = thumbPostKey(postTarget);
+        const postThread = thumbThreadKey(postTarget);
+        if (postKey && (!postThread || postThread === id) && all[postKey]?.thread !== id) {
+            write(postKey, { thread: id, t: Date.now() });
         }
-        return thumbTpl ? thumbTplFill(thumbTpl, id) : '';
-    }
-    function thumbCachePut(href, url, title) {
-        if (!url) return false;
-        const keys = [threadIdOf(href) || threadSlugOf(href), threadTitleKey(title)].filter(Boolean);
-        if (!keys.length) return false;
-        const all = thumbCacheAll();
-        if (keys.every(k => all[k] && all[k].u === url)) return false;   // nada mudou → não suja o cache nem agenda gravação
-        const rec = { u: url, t: Date.now() };
-        keys.forEach(k => { all[k] = rec; });
-        thumbTpl = null;   // amostra nova → o padrão é re-aprendido no próximo lookup
-        if (!thumbCacheBound) {   // sair da página antes do debounce não pode jogar fora o que já foi colhido
+        if (!changed) return false;
+        if (!thumbCacheBound) {
             thumbCacheBound = true;
             window.addEventListener('pagehide', () => { if (thumbCacheT) { clearTimeout(thumbCacheT); thumbCacheFlush(); } });
         }
-        if (!thumbCacheT) thumbCacheT = setTimeout(thumbCacheFlush, 1500);   // grava em lote (uma listagem inteira = 1 escrita)
+        if (!thumbCacheT) thumbCacheT = setTimeout(thumbCacheFlush, 1500);
         return true;
     }
+
     function thumbCacheFlush() {
         thumbCacheT = 0;
-        const all = thumbCacheAll();
+        const all = readThumbCache();
+        Object.entries(thumbCachePending).forEach(([key, rec]) => {
+            const current = all[key];
+            const priority = THUMBC_PRIORITY[rec.source] || 0;
+            const currentPriority = THUMBC_PRIORITY[current?.source] || 0;
+            if (priority > currentPriority || (priority === currentPriority && rec.t >= (current?.t || 0))) all[key] = rec;
+            delete thumbCachePending[key];
+        });
         const keys = Object.keys(all);
-        if (keys.length > THUMBC_MAX) {   // LRU simples: mantém os KEEP mais recentes
+        if (keys.length > THUMBC_MAX) {
             keys.sort((a, b) => (all[b].t || 0) - (all[a].t || 0)).slice(THUMBC_KEEP).forEach(k => { delete all[k]; });
         }
+        thumbCache = all;
         gmSet(THUMBC_KEY, JSON.stringify(all));
+        repaintThreadThumbs();
     }
 
-    function indexFollowedThumbs(items) {
-        if (!Array.isArray(items)) return;
-        let fresh = 0;
-        items.forEach(it => {
-            if (!it || !it.thumbnail_url) return;
-            const thumb = it.thumbnail_url;
-            const path = it.path || '';
-            const title = it.thread_name || '';
-            const id = threadIdOf(path);
-            const slug = threadSlugOf(path);
-            const titleK = threadTitleKey(title);
-            const canon = (path) ? canonicalThreadPath(path) : path;
-
-            if (id) followedThumbsMap.set(id, thumb);
-            if (slug) followedThumbsMap.set(slug, thumb);
-            if (canon) followedThumbsMap.set(canon, thumb);
-            if (titleK) followedThumbsMap.set(titleK, thumb);
-            if (thumbCachePut(path, thumb, title)) fresh++;
-        });
-        if (fresh) {
-            const dock = document.getElementById('smg-alpop');
-            if (dock) repaintAlertThumbs(dock);
-        }
+    function repaintThreadThumbs() {
+        repaintAlertThumbs(document.getElementById('smg-alpop'));
+        if (location.pathname.includes('/account/alerts')) repaintAlertThumbs(document.querySelector('.p-body'));
+        const hero = document.querySelector('.smg-thead-hero');
+        if (hero) paintThreadHeaderThumb(hero);
     }
-    // pass do processAll: colhe as thumbs das listagens que aparecerem (guard por elemento → idle é NodeList vazia)
+
     function harvestThreadThumbs(roots) {
-        let fresh = 0;
+        let fresh = false;
         eachIn(roots, '.structItem--thread:not([data-smg-tc])', it => {
-            it.setAttribute('data-smg-tc', '1');   // marca ANTES dos guards (REGRA DE OURO)
-            const a = it.querySelector('.structItem-title a[href*="/threads/"]');
-            if (!a) return;
-            const u = threadThumbUrl(it);
-            if (u && thumbCachePut(a.getAttribute('href'), u, a.textContent)) fresh++;
+            it.dataset.smgTc = '1';
+            const href = it.querySelector('.structItem-title a[href*="/threads/"]')?.getAttribute('href');
+            const latest = latestThreadPostLink(it);
+            if (thumbCachePut(href, threadThumbUrl(it), 'listing', latest?.getAttribute('href'))) fresh = true;
         });
-        // colheu foto nova → os alertas JÁ na tela que esperavam por ela pintam agora (sem refresh).
-        // Escopado no painel: é onde alerta mora, e evita varrer o documento a cada pass.
-        if (!fresh) return;
-        const dock = document.getElementById('smg-alpop');
-        if (dock) repaintAlertThumbs(dock);
+        if (fresh) repaintThreadThumbs();
     }
 
     // IntersectionObserver "once": ao entrar na viewport (rootMargin/threshold em opts), des-observa o
@@ -10485,6 +11013,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'smg-multiselect-btn';
+        btn.setAttribute('aria-expanded', 'false');
         btn.innerHTML =
             `<span class="smg-multiselect-btn-icon">${ICONS.filter || ICONS.sliders}</span>` +
             `<span>${opts.buttonLabel || i18n('Tags')}</span>` +
@@ -10541,8 +11070,15 @@
                 const b = currentBadges.find(x => (x.name || '').toLowerCase() === tagKey) || { name: tagKey, type: 'prefix' };
                 const pill = document.createElement('span');
                 pill.className = 'smg-multiselect-pill';
-                pill.innerHTML = `<span>${(b.type === 'tag' ? '#' : '') + b.name}</span><button type="button" class="smg-multiselect-pill-del" data-tag="${tagKey}">✕</button>`;
-                pill.querySelector('.smg-multiselect-pill-del').addEventListener('click', (e) => {
+                const name = document.createElement('span');
+                name.textContent = (b.type === 'tag' ? '#' : '') + b.name;
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'smg-multiselect-pill-del';
+                remove.setAttribute('aria-label', i18n('Remove') + ' ' + b.name);
+                remove.textContent = '✕';
+                pill.append(name, remove);
+                remove.addEventListener('click', (e) => {
                     e.stopPropagation();
                     activeSet.delete(tagKey);
                     updateBadgeCount();
@@ -10629,7 +11165,9 @@
             const willOpen = open != null ? open : pop.hidden;
             pop.hidden = !willOpen;
             btn.classList.toggle('is-open', willOpen);
+            btn.setAttribute('aria-expanded', String(willOpen));
             if (willOpen) {
+                if (opts.getBadges) currentBadges = opts.getBadges();
                 renderList();
                 updateBadgeCount();
                 setTimeout(() => searchInput.focus(), 50);
@@ -10641,8 +11179,12 @@
             toggleOpen();
         });
 
-        pop.addEventListener('click', (e) => {
+        pop.addEventListener('click', e => e.stopPropagation());
+        pop.addEventListener('keydown', e => {
+            if (e.key !== 'Escape') return;
             e.stopPropagation();
+            toggleOpen(false);
+            btn.focus();
         });
 
         searchInput.addEventListener('input', () => {
@@ -10670,6 +11212,7 @@
         smgPopover({   // antes: um listener por instância, nunca removido (as instâncias são recriadas)
             inside: [container],
             isOpen: () => !pop.hidden,
+            escape: false,
             close: () => toggleOpen(false),
             alive: () => { if (container.isConnected) msMounted = true; return container.isConnected || !msMounted; },
         });
@@ -11143,7 +11686,11 @@
             switch (e.key) {
                 case 'j': click('smg-post-nav-down'); break;   // próximo post
                 case 'k': click('smg-post-nav-up'); break;     // post anterior
-                case 'g': click('smg-post-goto'); break;       // ir pra página
+                case 'g': {
+                    const bottomPhone = window.innerWidth <= 600 && document.documentElement.dataset.smgDockPosition === 'bottom';
+                    click(bottomPhone ? 'smg-mobile-page-btn' : 'smg-post-goto');
+                    break;
+                }
                 case 'f': openMedia('feed'); break;   // overlay de mídia na vista Feed (navegação própria, página 1)
                 case 'v': click('smg-view-toggle'); break;     // alterna lista/grade
                 case 'n': toggleAlertsPopover(); break;   // abre/fecha alertas
@@ -11401,7 +11948,11 @@
                 const post = en.target;
                 if (!post.isConnected) { farMediaIO.unobserve(post); return; }
                 if (en.isIntersecting) { if (post.dataset.smgFar === '1') back.push(post); }
-                else if (post.dataset.smgFar !== '1') { post.dataset.smgFar = '1'; farMeasure(post, plan); }
+                else if (post.dataset.smgFar !== '1') {
+                    post.dataset.smgFar = '1';
+                    post.querySelectorAll('img[data-smg-gif-inline]').forEach(img => img._smgGifPause?.());
+                    farMeasure(post, plan);
+                }
             });
             plan.forEach(farRelease);
             back.forEach(post => { delete post.dataset.smgFar; farRestore(post); });
@@ -11572,10 +12123,9 @@
         const seen = new Set();
         if (keyOf) container.querySelectorAll(itemSelector).forEach(el => { const k = keyOf(el); if (k) seen.add(k); });
 
-        // o master switch e os toggles por contexto valem pro SCROLL da página; desligar no settings para na hora
+        // Context settings can stop an already mounted pager without a reload.
         const enabled = () => {
             if (gen !== infScrollGen || !container.isConnected) return false;
-            if (!FEATURES.infiniteScroll) return false;
 
             const isFeed = document.documentElement.classList.contains('smg-watched-feed')
                 || (new URLSearchParams(location.search).get('view') === 'feed');
@@ -11856,7 +12406,6 @@
         const maxVideoHeight = videoItems && videoItems.some(Boolean) ? masonryMediaHeight() : 0;
         const res = masonryPlace(ratios, st.width, { gap: st.gap, spans, videoItems, maxVideoHeight });
         if (container.dataset.smgCols !== String(res.cols)) container.dataset.smgCols = res.cols;
-        container.dataset.smgRelayoutDone = '1';
         if (!st.width) return res;
         items.forEach((it, i) => {
             const b = res.boxes[i];
@@ -11874,6 +12423,7 @@
         });
         const hv = res.height + 'px';
         if (container.style.height !== hv) container.style.setProperty('height', hv, 'important');
+        if (container.dataset.smgRelayoutDone !== '1') container.dataset.smgRelayoutDone = '1';
         return res;
     }
     // a container coming back from display:none is laid out NOW from its current width (the observer
@@ -13603,6 +14153,7 @@
     // dele e tira os nossos do rgLiveVideos, senão o Set (e o elemento de mídia) seguram o body antigo vivo.
     function releaseMediaIn(root) {
         if (!root || !root.querySelectorAll) return;
+        root.querySelectorAll('img[data-smg-gif-inline]').forEach(img => img._smgGifCleanup?.());
         root.querySelectorAll('video, audio').forEach(m => {
             if (rgLiveVideos.has(m)) rgDispose(m);
             try { m.pause(); } catch (e) {}
@@ -13624,19 +14175,14 @@
             const ph = buildDeadBox('https://www.redgifs.com/watch/' + video.dataset.rgid, { media: true, noProbe: true });
             ph.classList.add('smg-rg-fail');   // outros passes usam a classe como marcador de "este embed já resolveu"
             if (wrap.parentNode) wrap.parentNode.insertBefore(ph, wrap);
-            wrap.remove(); return;
+            wrap.remove();
+            wrap._rgFeedAudioSync?.();
+            return;
         }
+        if (wrap._rgFeedFallback) { wrap._rgFeedFallback(); return; }
         if (wrap._rgFallback) { const fb = wrap._rgFallback; wrap.remove(); fb(); return; }   // turbo/saint → monta o iframe nativo
         if (wrap._rgIframe) { if (wrap.parentNode) wrap.parentNode.insertBefore(wrap._rgIframe, wrap); wrap._rgIframe.style.display = ''; wrap.remove(); return; }   // tínhamos REMOVIDO o iframe (parar o áudio) → recoloca no lugar
         const id = video.dataset.rgid;
-        if (wrap._rgFeedHost && id) {   // feed/overlay → volta o iframe nativo do feed (com autoplay)
-            const f = document.createElement('iframe');
-            f.src = feedEmbedUrl('https://www.redgifs.com/ifr/' + id, true);
-            f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
-            f.allowFullscreen = true;
-            wrap._rgFeedHost.appendChild(f);
-            wrap.remove(); return;
-        }
         const host = wrap._rgLoader;   // veio de um loader (sem iframe) → monta o iframe nativo do redgifs no lugar
         if (host && id) {
             const ifr = document.createElement('iframe');
@@ -13652,7 +14198,7 @@
         const wrap = document.createElement('div'); wrap.className = 'smg-rg smg-rg-loading';   // skeleton já no build (escondido até o frame chegar)
         const video = document.createElement('video');
         video.className = 'smg-rg-v';
-        video.loop = true; video.muted = true; video.playsInline = true; video.preload = 'none';   // SEM controls nativo
+        video.loop = true; video.defaultMuted = true; video.muted = true; video.playsInline = true; video.preload = 'none';   // SEM controls nativo
         video.referrerPolicy = 'no-referrer';   // o POSTER do redgifs (media.redgifs.com/{Id}-poster.jpg) é referer-locked: 403 com o referer do fórum, 200 sem → precisa estar setado ANTES de setar o poster (rgPrepare/rgLoad)
         video.dataset.rgid = rgid;
         video._rgSource = 'RedGifs';   // marca dágua da fonte (watermark no hover)
@@ -13829,28 +14375,32 @@
         const syncVol = () => {
             const v = video.muted ? 0 : video.volume;
             mute.innerHTML = !v ? ICONS.volumeMute : (v < 0.5 ? ICONS.volumeLow : ICONS.volume);
-            mute.title = i18n(video.muted ? 'Unmute' : 'Mute'); mute.setAttribute('aria-label', mute.title);
+            mute.title = i18n(v ? 'Mute' : 'Unmute'); mute.setAttribute('aria-label', mute.title);
             volfill.style.width = (v * 100) + '%';
             volbar.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+        };
+        const saveAudio = () => {
+            if (video._rgFeedAudioChanged) {
+                rgPrefsSave({ v: video.volume });
+                video._rgFeedAudioChanged();
+            } else rgPrefsSave({ m: video.muted, v: video.volume });
+            syncVol();
         };
         const setMuted = m => {
             video.muted = m;
             if (!m) { if (!video.volume) video.volume = 1; rgSolo(video); }
-            rgPrefsSave({ m: video.muted, v: video.volume });
-            syncVol();
+            saveAudio();
         };
-        // keepMuted: ↓ com o mudo ligado só baixa o nível (não solta som); o resto (barra, ↑) tira o mudo
+        // Lowering volume can leave an already muted video silent.
         const setVol = (v, keepMuted) => {
-            v = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
-            video.volume = v;
-            if (!keepMuted) video.muted = v === 0;
+            video.volume = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+            if (!keepMuted) video.muted = video.volume === 0;
             if (!video.muted) rgSolo(video);
-            rgPrefsSave({ v, m: video.muted });
-            syncVol();
+            saveAudio();
         };
         const mute = mkAct(ICONS.volumeMute, 'Mute', () => {
             if (!canHover() && !volgrp.classList.contains('is-open')) { volgrp.classList.add('is-open'); keepBar(); return; }
-            setMuted(!video.muted);
+            setMuted(!video.muted && video.volume > 0);
         }, 'smg-rgc-mute');
         const setVolFromX = (cx, r) => { if (r.width) setVol((cx - r.left) / r.width); };
         on(volbar, 'pointerdown', e => {
@@ -14055,6 +14605,7 @@
         // TECLADO (bindRgKeys entrega a tecla a este player quando ele tem foco ou está sob o ponteiro).
         // No overlay, espaço/↑/↓/m são do próprio overlay (navegar slides, mudo do Feed).
         wrap._rgc = {
+            setMuted,
             key: e => {
                 const k = e.key, ov = !!wrap.closest('#smg-media');
                 if (k === ' ' && ov) return false;
@@ -14095,7 +14646,7 @@
     function buildNativeVideo(mp4Url, blobReferer, fallback, source) {
         const wrap = document.createElement('div'); wrap.className = 'smg-rg smg-rg-ready';   // pronto p/ exibir capa + play central desde o 1º frame
         const video = document.createElement('video'); video.className = 'smg-rg-v';
-        video.loop = true; video.muted = true; video.playsInline = true; video.preload = 'none';
+        video.loop = true; video.defaultMuted = true; video.muted = true; video.playsInline = true; video.preload = 'none';
         video._rgRef = blobReferer || '';                 // Referer p/ o blob (host hotlink-protected)
         if (source) video._rgSource = source;             // marca dágua da fonte (watermark no hover)
         rgLiveVideos.add(video);
@@ -14972,7 +15523,10 @@
     // Coleta do DOM atual (prefixos remotos são colhidos lazily ao abrir busca/filtros)
     harvestPrefixesFromDoc(document);
 
+    let syncThreadDockActions = () => {};
+
     function setupPostNavigation() {
+        let closeDockSearch = () => {};
         // já montado: sai cedo (não re-escaneia posts a cada mutação)
         if (document.getElementById('smg-post-nav-wrapper')) {
             markNavbarReady();
@@ -15034,8 +15588,7 @@
         })();
 
         // ---- botões ----
-        let btnWatchM, btnSortM, btnListFilterM, btnListSortM, btnViewToggleM;
-        let dockPagerGroup = null;   // cápsula do paginador no desktop (montada com os grupos, mais abaixo)
+        let btnWatchM, btnListFilterM, btnListSortM, btnViewToggleM;
         const btnMediaM = makeDockButton({ id: 'smg-thread-media-m', icon: ICONS.gallery, label: 'Media' });
         btnMediaM.addEventListener('click', e => { e.stopPropagation(); openMedia('gallery'); });
         const btnSearch = makeDockButton({ id: 'smg-thread-search', icon: ICONS.search, label: 'Search' });
@@ -15044,14 +15597,13 @@
             icon: ICONS.watch,
             label: IS_PT ? 'Seguir este tópico (receber notificações)' : 'Watch thread (receive updates)',
         });
-        const sortTip = sortIsDate
-            ? (IS_PT ? 'Ordenação atual: por data. Clique para ordenar por reações' : 'Current sort: by date. Click to sort by reactions')
-            : (IS_PT ? 'Ordenação atual: por reações. Clique para ordenar por data' : 'Current sort: by reactions. Click to sort by date');
-        const btnSort = makeDockButton({ id: 'smg-post-sort-toggle', icon: ICONS.sort, label: sortTip });   // ícone FIXO de ordenação; o critério vem no texto (ver ICONS.sort)
-        btnSort.classList.add('smg-nav-labeled', 'smg-sort-pill');   // pílula com o critério escrito (Data/Reações) — deixa claro pelo quê ordena
-        const sortTxt = Object.assign(document.createElement('span'), { className: 'smg-nav-btn-text', textContent: i18n(sortIsDate ? 'Date' : 'Reactions') });
-        btnSort.appendChild(sortTxt);
-        makeSortSegments(btnSort);   // desktop: segmentado Data | Reações (o sortTxt sai; o celular segue com o btnSortM)
+        const btnPostSortPop = makeDockButton({ id: 'smg-post-sort-pop-trigger', icon: ICONS.sort, label: 'Sort by' });
+        const btnPostSortPopM = makeDockButton({ id: 'smg-post-sort-pop-trigger-m', icon: ICONS.sort, label: 'Sort by' });
+        const sortTriggers = [btnPostSortPop, btnPostSortPopM];
+        sortTriggers.forEach(trigger => {
+            trigger.setAttribute('aria-controls', 'smg-post-sort-pop');
+            trigger.setAttribute('aria-expanded', 'false');
+        });
 
         let currentSortOrder = (new URLSearchParams(location.search).get('order')) || 'last_post_date';
         const getListSortLabel = k => {
@@ -15065,110 +15617,130 @@
             ? `Ordenação atual: por ${getListSortLabel(currentSortOrder)}. Clique para alternar`
             : `Current sort: by ${getListSortLabel(currentSortOrder)}. Click to change`;
         let listSortTxt = null, listSortTxtM = null;
-        const btnPageFirst = makeDockButton({ id: 'smg-post-page-first', icon: ICONS.pageFirst, label: IS_PT ? 'Ir para a primeira página' : 'First page' });
-        const btnPagePrev = makeDockButton({ id: 'smg-post-page-prev', icon: ICONS.pagePrev, label: IS_PT ? 'Página anterior' : 'Previous page' });
-        const btnPageNext = makeDockButton({ id: 'smg-post-page-next', icon: ICONS.pageNext, label: IS_PT ? 'Próxima página' : 'Next page' });
-        const btnPageLast = makeDockButton({ id: 'smg-post-page-last', icon: ICONS.pageLast, label: IS_PT ? 'Ir para a última página' : 'Last page' });
-        const btnGoto = makeDockButton({
-            id: 'smg-post-goto',
-            icon: pageJump ? `${pageJump.current} / ${pageJump.max}` : ICONS.goto,
-            label: IS_PT ? 'Pular para página específica' : 'Jump to specific page',
+        const btnGoto = makeDockButton({ id: 'smg-post-goto', icon: ICONS.layers, label: 'Page navigation' });
+        const btnMobilePageBtn = makeDockButton({ id: 'smg-mobile-page-btn', icon: ICONS.layers, label: 'Page navigation' });
+        const pageTriggers = [btnGoto, btnMobilePageBtn];
+        pageTriggers.forEach(trigger => {
+            trigger.classList.add('smg-dock-page-trigger');
+            const count = document.createElement('span');
+            count.className = 'smg-dock-page-count';
+            count.setAttribute('aria-hidden', 'true');
+            trigger.querySelector('.smg-nav-ico').setAttribute('aria-hidden', 'true');
+            trigger.appendChild(count);
+            trigger.setAttribute('aria-controls', 'smg-mobile-page-pop');
+            trigger.setAttribute('aria-expanded', 'false');
         });
-        const btnMobilePageBtn = makeDockButton({
-            id: 'smg-mobile-page-btn',
-            icon: ICONS.layers,
-            label: 'Page navigation',
-        });
-        btnMobilePageBtn.classList.add('smg-nav-labeled');
-        const mobilePageTxt = document.createElement('span');
-        mobilePageTxt.className = 'smg-nav-btn-text';
-        mobilePageTxt.textContent = pageJump ? `${pageJump.current} / ${pageJump.max}` : '';
-        btnMobilePageBtn.appendChild(mobilePageTxt);
-        btnMobilePageBtn.classList.toggle('is-off', !pageJump);
 
-        // Popover flutuante de paginação mobile. Os hrefs são reescritos a cada página
-        // (paintMobilePager): o HTML do mount não pode continuar apontando pra thread anterior.
         const mobilePagePop = document.createElement('div');
         mobilePagePop.id = 'smg-mobile-page-pop';
-        mobilePagePop.className = 'smg-mobile-page-pop';
-        mobilePagePop.innerHTML =
-            `<a class="smg-mp-btn smg-mp-first" href="#" title="${i18n('First page')}">${ICONS.pageFirst}</a>` +
-            `<a class="smg-mp-btn smg-mp-prev" href="#" title="${i18n('Prev page')}">${ICONS.pagePrev}</a>` +
-            `<div class="smg-mp-goto">` +
-                `<input type="number" class="smg-mobile-page-input" min="1" value="1" aria-label="${i18n('Go to page')}">` +
-                `<span class="smg-mp-sep">/</span>` +
-                `<span class="smg-mp-max">1</span>` +
-                `<button type="button" class="smg-mp-go">${i18n('Go')}</button>` +
-            `</div>` +
-            `<a class="smg-mp-btn smg-mp-next" href="#" title="${i18n('Next page')}">${ICONS.pageNext}</a>` +
-            `<a class="smg-mp-btn smg-mp-last" href="#" title="${i18n('Last page')}">${ICONS.pageLast}</a>` +
-            `<button type="button" class="smg-mp-close" aria-label="${i18n('Close')}">${ICONS.close}</button>`;
+        mobilePagePop.className = 'smg-dock-control-pop';
+        mobilePagePop.hidden = true;
+        mobilePagePop.setAttribute('role', 'group');
+        mobilePagePop.setAttribute('aria-labelledby', 'smg-mp-title');
+        mobilePagePop.innerHTML = `
+            <div class="smg-mp-head">
+                <h2 id="smg-mp-title">${i18n('Page navigation')}</h2>
+                <button type="button" class="smg-mp-close" aria-label="${i18n('Close')}">${ICONS.close}</button>
+            </div>
+            <form class="smg-mp-goto" novalidate>
+                <input type="number" class="smg-mobile-page-input" min="1" step="1" inputmode="numeric" required
+                    aria-label="${i18n('Go to page')}" aria-describedby="smg-mp-total">
+                <span id="smg-mp-total" class="smg-mp-max"></span>
+                <button type="submit" class="smg-mp-go">${i18n('Go')}</button>
+                <span id="smg-mp-error" class="smg-mp-error" role="alert" hidden></span>
+            </form>
+            <div class="smg-mp-links"></div>`;
+        const pageCommands = [
+            { id: 'first', label: 'First page', icon: ICONS.pageFirst, page: state => state.current > 1 ? 1 : 0 },
+            { id: 'prev', label: 'Prev page', icon: ICONS.pagePrev, page: state => state.current > 1 ? state.current - 1 : 0 },
+            { id: 'next', label: 'Next page', icon: ICONS.pageNext, page: state => state.current < state.max ? state.current + 1 : 0 },
+            { id: 'last', label: 'Last page', icon: ICONS.pageLast, page: state => state.current < state.max ? state.max : 0 },
+        ];
+        const pageLinkHost = mobilePagePop.querySelector('.smg-mp-links');
+        pageCommands.forEach(command => {
+            const link = document.createElement('a');
+            link.id = 'smg-post-page-' + command.id;
+            link.className = 'smg-mp-btn smg-mp-' + command.id;
+            link.title = i18n(command.label);
+            link.setAttribute('aria-label', link.title);
+            link.innerHTML = command.icon;
+            link.addEventListener('click', event => {
+                if (!link.hasAttribute('href') || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                closeDockControl();
+                dockGo(link.href);
+            });
+            command.link = link;
+            pageLinkHost.appendChild(link);
+        });
+
+        const mpInput = mobilePagePop.querySelector('.smg-mobile-page-input');
+        const mpTotal = mobilePagePop.querySelector('.smg-mp-max');
+        const mpError = mobilePagePop.querySelector('.smg-mp-error');
 
         function jumpUrl(n) {
-            if (!pageJump || !pageJump.tpl || !n) return '';
-            let url = n <= 1 ? pageJump.tpl.replace(/\/page-%page%/, '/') : pageJump.tpl.replace('%page%', String(n));
+            if (!pageJump?.tpl || !n) return '';
+            let url = n <= 1 ? pageJump.tpl.replace(/\/page-%page%/, '/') : pageJump.tpl;
             url = url.replace('%page%', String(n));
             if (location.search && url.indexOf('?') < 0 && /[?&]order=/.test(location.search)) url += location.search;
             return url;
         }
-        function paintMobilePager() {
-            const pj = pageJump;
-            btnMobilePageBtn.classList.toggle('is-off', !pj);
-            mobilePageTxt.textContent = pj ? `${pj.current} / ${pj.max}` : '';
-            const setA = (sel, n, off) => {
-                const a = mobilePagePop.querySelector(sel);
-                if (!a) return;
-                a.setAttribute('href', (pj && !off) ? (jumpUrl(n) || '#') : '#');
-                a.toggleAttribute('disabled', !pj || off);
-            };
-            setA('.smg-mp-first', 1, !pj || pj.current <= 1);
-            setA('.smg-mp-prev', pj ? Math.max(1, pj.current - 1) : 1, !pj || pj.current <= 1);
-            setA('.smg-mp-next', pj ? pj.current + 1 : 1, !pj || pj.current >= pj.max);
-            setA('.smg-mp-last', pj ? pj.max : 1, !pj || pj.current >= pj.max);
-            const mx = mobilePagePop.querySelector('.smg-mp-max');
-            if (mx) mx.textContent = pj ? String(pj.max || 1) : '1';
-            const inp = mobilePagePop.querySelector('.smg-mobile-page-input');
-            if (inp) {
-                inp.max = pj ? String(pj.max || '') : '';
-                if (pj) inp.value = pj.current;
-            }
-            if (!pj) {
-                mobilePagePop.classList.remove('open');
-                btnMobilePageBtn.classList.remove('smg-active');
+
+        function paintDockPager() {
+            pageTriggers.forEach(trigger => {
+                trigger.hidden = !pageJump;
+                trigger.disabled = !pageJump;
+                trigger.querySelector('.smg-dock-page-count').textContent = pageJump ? `${pageJump.current}/${pageJump.max}` : '';
+                trigger.setAttribute('aria-label', pageJump
+                    ? i18n('Page {current} of {total}').replace('{current}', pageJump.current).replace('{total}', pageJump.max)
+                    : i18n('Page navigation'));
+            });
+            pageCommands.forEach(({ link, page }) => {
+                const url = pageJump && jumpUrl(page(pageJump));
+                if (url) link.setAttribute('href', url);
+                else link.removeAttribute('href');
+                link.toggleAttribute('disabled', !url);
+                link.setAttribute('aria-disabled', String(!url));
+                link.tabIndex = url ? 0 : -1;
+            });
+            if (pageJump) {
+                mpInput.max = pageJump.max;
+                mpTotal.textContent = i18n('of {total}').replace('{total}', pageJump.max);
             }
         }
-        paintMobilePager();
+        paintDockPager();
 
-        const mpInput = mobilePagePop.querySelector('.smg-mobile-page-input');
-        const mpGo = mobilePagePop.querySelector('.smg-mp-go');
-        const mpClose = mobilePagePop.querySelector('.smg-mp-close');
-        const doMpNav = () => {
-            const n = clampPage(parseInt(mpInput.value, 10));
-            if (!n || !pageJump || !pageJump.tpl) return;
-            if (typeof window.setNavigatingOut === 'function') window.setNavigatingOut();
-            document.documentElement.classList.add('smg-page-pending');
-            document.documentElement.classList.remove('smg-page-ready');
-            ensurePageSkeleton();
-            mobilePagePop.classList.remove('open');
-            btnMobilePageBtn.classList.remove('smg-active');
-            dockGo(jumpUrl(n));
-        };
-        if (mpGo) mpGo.addEventListener('click', doMpNav);
-        if (mpInput) mpInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doMpNav(); } });
-        if (mpClose) mpClose.addEventListener('click', () => {
-            mobilePagePop.classList.remove('open');
-            btnMobilePageBtn.classList.remove('smg-active');
-        });
-        btnMobilePageBtn.addEventListener('click', e => {
-            e.stopPropagation();
+        function clearPageError() {
+            mpInput.removeAttribute('aria-invalid');
+            mpInput.setAttribute('aria-describedby', 'smg-mp-total');
+            mpError.hidden = true;
+        }
+        mpInput.addEventListener('input', clearPageError);
+        mobilePagePop.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault();
             if (!pageJump) return;
-            const isOpen = mobilePagePop.classList.toggle('open');
-            btnMobilePageBtn.classList.toggle('smg-active', isOpen);
-            if (isOpen) {
-                mpInput.value = pageJump.current;
-                setTimeout(() => { mpInput.focus(); mpInput.select(); }, 50);
+            const n = mpInput.valueAsNumber;
+            if (!Number.isInteger(n) || n < 1 || n > pageJump.max) {
+                mpError.textContent = i18n('Enter a whole page number from 1 to {total}.').replace('{total}', pageJump.max);
+                mpError.hidden = false;
+                mpInput.setAttribute('aria-invalid', 'true');
+                mpInput.setAttribute('aria-describedby', 'smg-mp-total smg-mp-error');
+                mpInput.focus({ preventScroll: true });
+                return;
             }
+            const url = jumpUrl(n);
+            if (!url) return;
+            closeDockControl(true);
+            dockGo(url);
         });
+        mobilePagePop.querySelector('.smg-mp-close').addEventListener('click', () => closeDockControl(true));
+        pageTriggers.forEach(trigger => trigger.addEventListener('click', () => {
+            if (!pageJump) return;
+            mpInput.value = pageJump.current;
+            clearPageError();
+            toggleDockControl(trigger, mobilePagePop, mpInput);
+            if (!mobilePagePop.hidden) mpInput.select();
+        }));
 
         // troca de página (navegação interna) e scroll infinito: relê o paginador
         // DESTA página. O objeto da página anterior não pode continuar na dock.
@@ -15190,9 +15762,7 @@
         function refreshDockPage() {
             posts = queryDockPosts();
             syncDockListMode();
-            if (typeof closePopovers === 'function') closePopovers();
-            mobilePagePop.classList.remove('open');
-            btnMobilePageBtn.classList.remove('smg-active');
+            closePopovers();
             sortIsDate = !/reaction/i.test(location.search || '');
             if (typeof updateSortIcon === 'function') updateSortIcon();
             currentSortOrder = (new URLSearchParams(location.search).get('order')) || 'last_post_date';
@@ -15201,24 +15771,8 @@
             if (typeof updateWatchIcon === 'function') updateWatchIcon();
             if (typeof markActiveNav === 'function') markActiveNav();
             const pj = readPageJump();
-            if (dockPagerGroup) dockPagerGroup.hidden = !pj;
-            if (!pj) {
-                pageJump = null;
-                setBtnIcon(btnGoto, ICONS.goto);
-                btnGoto.disabled = true;
-                btnPageFirst.disabled = true;
-                btnPagePrev.disabled = true;
-                btnPageNext.disabled = true;
-                btnPageLast.disabled = true;
-                paintMobilePager();
-                return;
-            }
-            if (!pageJump) pageJump = { tpl: pj.tpl, current: pj.cur, max: pj.max };
-            else { pageJump.tpl = pj.tpl; pageJump.current = pj.cur; pageJump.max = pj.max; }
-            btnGoto.disabled = false;
-            if (typeof smgUpdateDockPage === 'function') smgUpdateDockPage(pj.cur);
-            else setBtnIcon(btnGoto, `${pj.cur} / ${pj.max}`);
-            paintMobilePager();
+            pageJump = pj ? { tpl: pj.tpl, current: pj.cur, max: pj.max } : null;
+            paintDockPager();
         }
         document.addEventListener('smg:page', () => {
             const root = document.documentElement;
@@ -15237,6 +15791,8 @@
                 arrangeDesktopDock();
                 syncDockRouteControls();
             }
+            closeThreadActions(false);
+            syncThreadDockActions();
             refreshDockPage();
         });
 
@@ -15244,41 +15800,12 @@
         smgUpdateDockPage = n => {
             if (!pageJump) return;
             pageJump.current = n;
-            setBtnIcon(btnGoto, `${n} / ${pageJump.max}`);
-            if (btnMobilePageBtn) {
-                const txt = btnMobilePageBtn.querySelector('.smg-nav-btn-text');
-                if (txt) txt.textContent = `${n} / ${pageJump.max}`;
-            }
-            const mpInput = mobilePagePop.querySelector('.smg-mobile-page-input');
-            if (mpInput) mpInput.value = n;
-            const mpFirst = mobilePagePop.querySelector('.smg-mp-first');
-            const mpPrev = mobilePagePop.querySelector('.smg-mp-prev');
-            const mpNext = mobilePagePop.querySelector('.smg-mp-next');
-            const mpLast = mobilePagePop.querySelector('.smg-mp-last');
-            if (mpFirst) mpFirst.toggleAttribute('disabled', n <= 1);
-            if (mpPrev) mpPrev.toggleAttribute('disabled', n <= 1);
-            if (mpNext) mpNext.toggleAttribute('disabled', n >= pageJump.max);
-            if (mpLast) mpLast.toggleAttribute('disabled', n >= pageJump.max);
-
-            btnPageFirst.disabled = n <= 1;
-            btnPagePrev.disabled = n <= 1;
-            btnPageNext.disabled = n >= pageJump.max;
-            btnPageLast.disabled = n >= pageJump.max;
-            paintMobilePager();
+            paintDockPager();
         };
 
         // modo mídia: UM botão abre o overlay (Galeria; o seletor da dock dele leva ao Feed)
         const btnMedia = makeDockButton({ id: 'smg-thread-media', icon: ICONS.gallery, label: 'Media' });
         btnMedia.addEventListener('click', e => { e.stopPropagation(); openMedia('gallery'); });
-
-        if (mobilePagePop) smgPopover({
-            inside: [mobilePagePop, btnMobilePageBtn],
-            isOpen: () => mobilePagePop.classList.contains('open'),
-            close: () => {
-                mobilePagePop.classList.remove('open');
-                if (btnMobilePageBtn) btnMobilePageBtn.classList.remove('smg-active');
-            },
-        });
 
         const btnUp = makeDockButton({ id: 'smg-scroll-top', icon: ICONS.scrollTop, label: IS_PT ? 'Rolar para o topo da página' : 'Scroll to top' });        // (era "Prev post") → rola pro topo
         const btnDown = makeDockButton({ id: 'smg-scroll-bottom', icon: ICONS.scrollBottom, label: IS_PT ? 'Rolar para o final da página' : 'Scroll to bottom' }); // (era "Next post") → rola pro fim
@@ -15326,11 +15853,7 @@
         let dockPageKind = isThread ? 'thread' : isList ? 'list' : 'general';
 
         // ---- navegação global (links) — base do fórum via quick-search (vale em qualquer página) ----
-        const boardBase = (() => {
-            const qs = document.querySelector('form[data-xf-init="quick-search"]');
-            const act = qs?.getAttribute('action') || '/search/search';
-            return act.replace(/search\/search\/?$/, '') || '/'; // '/' ou '/community/'
-        })();
+        const boardBase = forumSearchAction().replace(/search\/search\/?$/, '') || '/';
         // VISITANTE: alertas/seguindo/timeline/conta só existem com login → a navbar mobile troca esse
         // bloco por um único botão "Entrar" (antes levava o deslogado pro muro de login em 4 caminhos).
         const dockLoggedIn = isLoggedIn();
@@ -15363,6 +15886,7 @@
             if (ico) { ico.innerHTML = ''; ico.appendChild(navAvatar.cloneNode(true)); ico.classList.add('smg-nav-ico--avatar'); }
         }
         if (btnUser) {
+            btnUser.setAttribute('aria-haspopup', 'dialog');
             btnUser.setAttribute('data-smg-inplace', '');   // abre o sheet de conta, nunca navega
             btnUser.addEventListener('click', e => {
                 e.preventDefault();
@@ -15403,6 +15927,9 @@
 
         // botão que abre o bottom sheet de opções (só aparece no mobile)
         const btnSheet = makeDockButton({ id: 'smg-dock-sheet-btn', icon: ICONS.sliders, label: 'Options' });
+        btnSheet.setAttribute('aria-controls', 'smg-sheet');
+        btnSheet.setAttribute('aria-haspopup', 'dialog');
+        centralGroup.appendChild(btnSheet);
 
         btnListFilterM = makeDockButton({ id: 'smg-list-filter-m', icon: ICONS.filter, label: IS_PT ? 'Filtrar tópicos (tags, autor, status)' : 'Filter threads' });
         btnListFilterM.addEventListener('click', e => {
@@ -15433,34 +15960,50 @@
             label: IS_PT ? 'Seguir este tópico (receber notificações)' : 'Watch thread (receive updates)',
         });
         btnWatchM.addEventListener('click', () => btnWatch.click());
-        btnSortM = makeDockButton({ id: 'smg-post-sort-toggle-m', icon: ICONS.sort, label: sortTip });
-        btnSortM.classList.add('smg-nav-labeled', 'smg-sort-pill');
-        btnSortM.appendChild(Object.assign(document.createElement('span'), { className: 'smg-nav-btn-text', textContent: i18n(sortIsDate ? 'Date' : 'Reactions') }));
-        makeSortSegments(btnSortM);   // celular: o mesmo segmentado, só com os ícones (CSS)
-        btnSortM.addEventListener('click', e => { if (!sortSegClickIsNoop(e, sortIsDate)) btnSort.click(); });
         const btnUpM = makeDockButton({ id: 'smg-scroll-top-m', icon: ICONS.scrollTop, label: IS_PT ? 'Rolar para o topo da página' : 'Scroll to top' });
         btnUpM.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
         const btnDownM = makeDockButton({ id: 'smg-scroll-bottom-m', icon: ICONS.scrollBottom, label: IS_PT ? 'Rolar para o final da página' : 'Scroll to bottom' });
         btnDownM.addEventListener('click', () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }));
+        const threadMoreLabel = 'More thread actions';
+        const btnThreadMore = makeDockButton({ id: 'smg-thread-more', icon: ICONS.rgMore, label: threadMoreLabel });
+        const btnThreadMoreM = makeDockButton({ id: 'smg-thread-more-m', icon: ICONS.rgMore, label: threadMoreLabel });
+        [btnThreadMore, btnThreadMoreM].forEach(button => {
+            button.hidden = true;
+            button.setAttribute('aria-haspopup', 'menu');
+            button.setAttribute('aria-expanded', 'false');
+            button.setAttribute('aria-controls', 'smg-thread-actions');
+        });
         const contextBar = document.createElement('div');
         contextBar.className = 'smg-dock-thread-bar';
-        contextBar.append(btnUpM, btnDownM, btnMobilePageBtn, btnSortM, btnListSortM, btnListFilterM, btnViewToggleM, btnMediaM, btnWatchM);
+        contextBar.append(btnUpM, btnDownM, btnMobilePageBtn, btnPostSortPopM, btnListSortM, btnListFilterM, btnViewToggleM, btnMediaM, btnWatchM, btnThreadMoreM);
 
-        // Grupos do desktop (o tipo de página do nascimento decide o arranjo; o CSS esconde o que não vale).
-        // O paginador é UMA cápsula (primeira · anterior · n / N · próxima · última), escondida sem paginação.
-        dockPagerGroup = makeGroup(btnPageFirst, btnPagePrev, btnGoto, btnPageNext, btnPageLast);
-        dockPagerGroup.classList.add('smg-nav-pager');
-        dockPagerGroup.hidden = !pageJump;
+        const dockCaptions = [
+            [btnSheet, 'Options'], [btnHome, 'Home'], [btnTimeline, 'Feed'],
+            [btnSearch, 'Search'], [btnBell, 'Alerts'], [btnUser, 'Account'], [btnLogin, 'Log in'],
+            [btnWatch, 'Follow'], [btnWatchM, 'Follow'], [btnMedia, 'Media'], [btnMediaM, 'Media'],
+            [btnPostSortPop, 'Sort'], [btnPostSortPopM, 'Sort'], [btnListFilter, 'Filter'], [btnListFilterM, 'Filter'],
+            [btnListSort, 'Sort'], [btnListSortM, 'Sort'], [btnViewToggle, 'View'], [btnViewToggleM, 'View'],
+            [btnThreadMore, 'More'], [btnThreadMoreM, 'More'],
+        ];
+        dockCaptions.forEach(([button, label]) => {
+            if (!button) return;
+            const caption = document.createElement('span');
+            caption.className = 'smg-dock-caption';
+            caption.setAttribute('aria-hidden', 'true');
+            caption.textContent = i18n(label);
+            button.appendChild(caption);
+        });
+
         // O arranjo do desktop segue o tipo da página ATUAL, não o do nascimento: a dock sobrevive à navegação
         // interna (home → tópico), e montar só uma vez deixava o tópico com o arranjo da lista (sort fora de
         // ordem, sem subir/descer). Remonta o painel com os mesmos nós sempre que o tipo muda.
         function arrangeDesktopDock() {
             if (isThread) {
                 // seguir + mídia (galeria/feed) — a mídia saiu do cabeçalho fixo do tópico e mora aqui
-                const actionsGroup = makeGroup(btnWatch, btnMedia);
-                actionsGroup.className = 'smg-nav-group smg-side--desktop-only';
-                const pagenavGroup = makeGroup(btnSort, btnListSort, btnListFilter, btnViewToggle, dockPagerGroup);
-                pagenavGroup.className = 'smg-nav-group smg-side--desktop-only';
+                const actionsGroup = makeGroup(btnWatch, btnMedia, btnThreadMore);
+                actionsGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-thread-actions';
+                const pagenavGroup = makeGroup(btnPostSortPop, btnGoto);
+                pagenavGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-page-controls';
                 const scrollGroup = makeGroup(btnUp, btnDown);
                 scrollGroup.className = 'smg-nav-group smg-side--desktop-only';
 
@@ -15470,14 +16013,13 @@
                     actionsGroup, makeDivider(),
                     centralGroup, makeDivider(),
                     pagenavGroup, makeDivider(),
-                    scrollGroup,
-                    btnSheet
+                    scrollGroup
                 );
             } else {
-                const listBtns = [btnSort, btnWatch, btnMedia, dockPagerGroup, btnListFilter, btnListSort, btnViewToggle];
+                const listBtns = [btnGoto, btnListFilter, btnListSort, btnViewToggle];
                 const listGroup = makeGroup(...listBtns.filter(Boolean));
-                listGroup.className = 'smg-nav-group smg-side--desktop-only';
-                panel.replaceChildren(btnSettings, makeDivider(), contextBar, centralGroup, makeDivider(), listGroup, btnSheet);
+                listGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-page-controls';
+                panel.replaceChildren(btnSettings, makeDivider(), contextBar, centralGroup, makeDivider(), listGroup);
             }
         }
         arrangeDesktopDock();
@@ -15496,18 +16038,20 @@
         handle.dataset.label = i18n('Show dock');
         handle.innerHTML = ICONS.show;
 
-        // popover do goto (fora do panel pra não ser cortado pelo overflow no mobile)
-        const gotoPop = document.createElement('div');
-        gotoPop.id = 'smg-goto-pop';
-        gotoPop.innerHTML =
-            '<span class="smg-goto-title">Go to page</span>' +
-            '<div class="smg-goto-stepper">' +
-                '<button type="button" class="smg-goto-step" data-dir="-1" aria-label="Decrease">−</button>' +
-                '<input type="number" class="smg-goto-input" min="1" value="1">' +
-                '<button type="button" class="smg-goto-step" data-dir="1" aria-label="Increase">+</button>' +
-            '</div>' +
-            '<span class="smg-goto-max"></span>' +
-            '<button type="button" class="smg-goto-btn">Go</button>';
+        const postSortPop = document.createElement('div');
+        postSortPop.id = 'smg-post-sort-pop';
+        postSortPop.className = 'smg-dock-control-pop';
+        postSortPop.hidden = true;
+        postSortPop.setAttribute('role', 'group');
+        postSortPop.setAttribute('aria-label', i18n('Sort by'));
+        for (const [value, label, icon] of [['date', 'Date', ICONS.sortDate], ['reactions', 'Reactions', ICONS.flame]]) {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.dataset.sort = value;
+            option.innerHTML = icon;
+            option.append(i18n(label));
+            postSortPop.appendChild(option);
+        }
 
         // busca: dialog modal (montado no body, dentro de um overlay com backdrop escuro)
         const searchPop = document.createElement('div');
@@ -15539,7 +16083,7 @@
                 '<span class="smg-search-empty-ic">' + ICONS.search + '</span>' +
                 '<span class="smg-search-empty-t">Search the forum</span>' +
                 '<span class="smg-search-empty-s">Type at least 3 characters to see results</span>' +
-                '<span class="smg-search-empty-hint"><span class="smg-search-tabkey">⇥ Tab</span><code>!t</code><code>!i</code><code>!a</code><code>!sn</code></span>' +
+                '<span class="smg-search-empty-hint"><span class="smg-search-tabkey">Alt+↓</span><code>!t</code><code>!i</code><code>!a</code><code>!sn</code></span>' +
             '</div>' +
             '<div class="smg-search-foot">' +
                 '<span class="smg-search-hint">Enter to search</span>' +
@@ -15552,69 +16096,6 @@
         searchOverlay.appendChild(searchPop);
         document.body.appendChild(searchOverlay);
         i18nDom(searchOverlay);
-
-        // popover de configurações (engrenagem) — toggles persistidos via GM_setValue
-        const settingsPop = document.createElement('div');
-        settingsPop.id = 'smg-settings-pop';
-        // ícone por categoria (rail à esquerda) + sliders dos tunables do feed (gmGet/gmSet)
-        const SET_ICONS = { 'Appearance': ICONS.sliders, 'Images': ICONS.typeImage, 'Videos': ICONS.typeVideo, 'Links & files': ICONS.link, 'Infinite scroll': ICONS.scrollBottom, 'Thread & reading': ICONS.list, 'Feed': ICONS.feed };
-        const SET_TUNABLES = [
-            { key: 'smg-feed-retention-days', label: i18n('Keep posts for (days)'), min: 7, max: 90, def: 30 },
-        ];
-        const qAttr = s => (s || '').toLowerCase().replace(/["<>]/g, '');
-        const setToggleRow = it =>
-            '<label class="smg-set-row" data-q="' + qAttr(it.label + ' ' + ((it.desc && (IS_PT ? it.desc.pt : it.desc.en)) || '')) + '">' +
-                '<span class="smg-set-text">' +
-                    '<span class="smg-set-label">' + it.label + '</span>' +
-                    (it.desc ? '<span class="smg-set-desc">' + (IS_PT ? it.desc.pt : it.desc.en) + '</span>' : '') +
-                '</span>' +
-                '<input type="checkbox" data-feat="' + it.key + '"' + (FEATURES[it.key] ? ' checked' : '') + '>' +
-                '<span class="smg-switch"></span>' +
-            '</label>';
-        const setSliderRow = it => {
-            const v = parseInt(gmGet(it.key, ''), 10) || it.def;
-            return '<div class="smg-set-slider" data-q="' + qAttr(it.label) + '">' +
-                '<div class="smg-set-slidertop"><span class="smg-set-label">' + it.label + '</span><span class="smg-set-val">' + v + '</span></div>' +
-                '<input type="range" data-tune="' + it.key + '" min="' + it.min + '" max="' + it.max + '" step="' + (it.step || 1) + '" value="' + v + '">' +
-            '</div>';
-        };
-        const dbActionsHtml = `
-            <div class="smg-set-sectitle">${IS_PT ? 'Banco de Dados & Cache Local' : 'Database & Local Cache'}</div>
-            <div class="smg-set-action-card" data-q="limpar feed timeline reset posts clear database">
-                <div class="smg-set-text">
-                    <span class="smg-set-label">${IS_PT ? 'Limpar feed' : 'Clear feed'}</span>
-                    <span class="smg-set-desc">${IS_PT ? 'Remove todos os posts salvos localmente no feed e redefine as páginas salvas das threads.' : 'Removes all locally saved feed posts and resets thread saved pages.'}</span>
-                </div>
-                <button type="button" class="smg-set-btn-danger smg-btn-clear-timeline">${IS_PT ? 'Limpar feed' : 'Clear feed'}</button>
-            </div>
-            <div class="smg-set-action-card" data-q="limpar seguidos reset cache watched threads clear database">
-                <div class="smg-set-text">
-                    <span class="smg-set-label">${IS_PT ? 'Limpar Cache de Seguidos' : 'Clear Followed Cache'}</span>
-                    <span class="smg-set-desc">${IS_PT ? 'Limpa a tabela local de tópicos seguidos (apenas dados locais, não deixa de seguir nada no fórum).' : 'Clears local table of followed threads (local data only, does not unfollow anything on forum).'}</span>
-                </div>
-                <button type="button" class="smg-set-btn-danger smg-btn-clear-followed">${IS_PT ? 'Limpar Seguidos' : 'Clear Followed'}</button>
-            </div>`;
-        const SET_SECTIONS = SETTINGS_META.concat([{ section: 'Feed', sliders: SET_TUNABLES, customHtml: dbActionsHtml }]);
-        const setRail = SET_SECTIONS.map((s, i) => '<button type="button" class="smg-set-tab' + (i === 0 ? ' active' : '') + '" data-i="' + i + '" title="' + s.section + '" aria-label="' + s.section + '">' + (SET_ICONS[s.section] || ICONS.settings) + '</button>').join('');
-        const setContent = SET_SECTIONS.map((s, i) =>
-            '<div class="smg-set-sec" data-i="' + i + '"' + (i === 0 ? '' : ' hidden') + '>' +
-                '<div class="smg-set-sectitle">' + s.section + '</div>' +
-                (s.items ? s.items.map(setToggleRow).join('') : '') +
-                (s.sliders ? s.sliders.map(setSliderRow).join('') : '') +
-                (s.customHtml || '') +
-            '</div>').join('');
-        settingsPop.innerHTML =
-            '<div class="smg-set-head"><span class="smg-set-logo">' + ICONS.settings + '</span><b class="smg-set-title">' + i18n('Settings') + '</b><button type="button" class="smg-set-x" aria-label="' + i18n('Close') + '">' + ICONS.close + '</button></div>' +
-            '<div class="smg-set-search"><span class="smg-set-searchic">' + ICONS.search + '</span><input type="text" class="smg-set-q" placeholder="' + i18n('Search setting…') + '" spellcheck="false" autocomplete="off"></div>' +
-            '<div class="smg-set-body">' +
-                '<div class="smg-set-rail">' + setRail + '</div>' +
-                '<div class="smg-set-content">' + setContent + '<div class="smg-set-empty" hidden>' + i18n('No settings found') + '</div></div>' +
-            '</div>' +
-            '<div class="smg-set-foot">' +
-                '<button type="button" class="smg-set-reset">' + i18n('Restore defaults') + '</button>' +
-                '<button type="button" class="smg-set-reload">' + i18n('Reload') + '</button>' +
-                '<span class="smg-set-ver"></span>' +
-            '</div>';
 
         // popovers de filtro e ordenação da listagem (fórum) — conteúdo carregado sob demanda
         const listFilterPop = btnListFilter ? document.createElement('div') : null;
@@ -15629,17 +16110,29 @@
             sortPop.innerHTML = '<span class="smg-pop-title">' + (IS_PT ? 'Ordenar' : 'Sort') + '</span><div class="smg-sort-body"></div>';
         }
 
-        // backdrop dos popovers do dock (settings/filtro/ordenar) — vira o scrim do bottom sheet no mobile.
+        // backdrop dos popovers do dock (filtro/ordenar) — vira o scrim do bottom sheet no mobile.
         // clicar nele fecha via o handler de clique-fora (não está dentro de nenhum pop/botão).
         const dockBackdrop = document.createElement('div');
         dockBackdrop.className = 'smg-dock-backdrop';
-        navWrapper.append(panel, handle, gotoPop, settingsPop, dockBackdrop);
+        navWrapper.append(panel, handle, postSortPop, mobilePagePop, dockBackdrop);
         if (listFilterPop) navWrapper.append(listFilterPop);
         if (sortPop) navWrapper.append(sortPop);
-        if (mobilePagePop) navWrapper.append(mobilePagePop);
         document.body.appendChild(navWrapper);
         i18nDom(navWrapper);
         // o arranjo dos botões é por CSS (classes da página); aqui só o FAB, que existe ou não conforme a dock tem ações
+        function mountAccountOptions() {
+            const account = document.querySelector('#smg-user-sheet .smg-csheet-body');
+            if (!account || account.contains(btnSheet)) return;
+            btnSheet.classList.add('smg-tb-poprow', 'smg-user-options');
+            const label = document.createElement('span');
+            label.className = 'smg-tb-poptitle';
+            label.textContent = i18n('Options');
+            btnSheet.appendChild(label);
+            account.prepend(btnSheet);
+        }
+        document.addEventListener('smg:account-menu-ready', mountAccountOptions);
+        mountAccountOptions();
+
         function syncDockRouteControls() {
             if (typeof syncSettingsFab === 'function') syncSettingsFab();
         }
@@ -15656,12 +16149,13 @@
         // navLastY começa em 0: a dock monta no boot (scrollY é 0), logo depois das escritas de scrollMarginTop
         // em cada post; ler scrollY aqui forçava o layout da página inteira. O 1º scroll acerta a base.
         let navLastY = 0, navAway = false, navTick = false;
-        const isMobileNav = () => window.matchMedia('(max-width: 600px)').matches;
+        const isMobileNav = () => window.matchMedia('(max-width: 600px)').matches
+            && document.documentElement.dataset.smgDockPosition === 'bottom';
         function syncNavAway() {
             navTick = false;
             const y = Math.max(0, window.scrollY || 0);
             const dy = y - navLastY;
-            if (!isMobileNav()) { navLastY = y; if (navAway) { navAway = false; navWrapper.classList.remove('smg-nav-away'); } return; }
+            if (!isMobileNav() || !threadActions.hidden) { navLastY = y; if (navAway) { navAway = false; navWrapper.classList.remove('smg-nav-away'); } return; }
             if (Math.abs(dy) < 6) return;                 // ruído: não conta como intenção
             navLastY = y;
             const away = dy > 0 && y > 140;               // desceu E já saiu da região do topo
@@ -15675,18 +16169,20 @@
             requestAnimationFrame(syncNavAway);
         }, { passive: true });
 
-        const DOCK_HIDDEN_KEY = 'smg-dock-hidden';
         let manualHidden = localStorage.getItem(DOCK_HIDDEN_KEY) === '1';
 
         function applyManualHidden() {
             navWrapper.classList.toggle('manual-hidden', manualHidden);
+            panel.inert = manualHidden;
         }
 
         // ocultar agora vem de dentro das Settings
         function hideDock() {
+            closePopovers();
             manualHidden = true;
             localStorage.setItem(DOCK_HIDDEN_KEY, '1');
             applyManualHidden();
+            handle.focus({ preventScroll: true });
         }
 
         handle.addEventListener('click', () => {
@@ -15754,9 +16250,12 @@
                     sheetBody.append(h, grid);
                 };
 
-                // General no TOPO
+                const showSettings = sheetItem(ICONS.settings, i18n('Settings'), () => {
+                    openSettings(btnSheet.closest('#smg-user-sheet') ? btnUser : btnSheet, sheet);
+                });
+                showSettings.setAttribute('aria-haspopup', 'dialog');
                 addSection('General', [
-                    fromBtn(btnSettings),
+                    showSettings,
                     sheetItem(ICONS.hide, 'Hide dock', () => { closeSheet(); hideDock(); }),
                 ]);
                 // Discover/Following saíram da navbar (5 itens) → continuam alcançáveis por aqui
@@ -15770,11 +16269,9 @@
                     addSection('View', [
                         sheetItem(ICONS.gallery, i18n('Media'), () => { closeSheet(); openMedia('gallery'); }),
                     ]);
-                    // Sort by date entra DEPOIS de Next page
-                    addSection('Navigation', [btnUp, btnDown, btnPageFirst, btnPagePrev, btnGoto, btnPageNext, btnPageLast, btnSort].map(b => b && fromBtn(b)));
+                    addSection('Navigation', [fromBtn(btnUp), fromBtn(btnDown)]);
                 } else if (isList) {
                     const listItems = [];
-                    if (pageJump) listItems.push(btnPageFirst, btnPagePrev, btnGoto, btnPageNext, btnPageLast);
                     if (btnListFilter) listItems.push(btnListFilter);
                     if (btnListSort) listItems.push(btnListSort);
                     if (btnViewToggle) listItems.push(btnViewToggle);
@@ -15783,86 +16280,211 @@
                 i18nDom(sheetBody);
             }
 
-            btnSheet.addEventListener('click', () => { rebuildSheet(); smgSheetOpen(sheet); });
+            btnSheet.addEventListener('click', () => {
+                rebuildSheet();
+                smgSheetOpen(sheet, btnSheet.closest('#smg-user-sheet'));
+                sheet.querySelector('button')?.focus({ preventScroll: true });
+            });
             // scrim + arrasto + Esc: mesmo comportamento dos sheets da topbar (antes este tinha um
             // drag próprio, que engatava em QUALQUER ponto do painel e brigava com o scroll da lista)
             wireSheetClose(sheet, sheetPanel);
         };
         setupOptionsSheet();
 
-        // ---- goto: popover pra pular pra uma página ----
-        const gotoInput = gotoPop.querySelector('.smg-goto-input');
-        const gotoMax = gotoPop.querySelector('.smg-goto-max');
-        const gotoGoBtn = gotoPop.querySelector('.smg-goto-btn');
+        const threadActions = document.createElement('div');
+        threadActions.id = 'smg-thread-actions';
+        threadActions.className = 'smg-bar-pop';
+        threadActions.setAttribute('role', 'menu');
+        threadActions.tabIndex = -1;
+        threadActions.setAttribute('aria-label', i18n(threadMoreLabel));
+        threadActions.hidden = true;
+        document.body.appendChild(threadActions);
+        let threadActionsTrigger = null;
 
-        function clampPage(n) {
-            if (!n || n < 1) n = 1;
-            if (pageJump && pageJump.max && n > pageJump.max) n = pageJump.max;
-            return n;
+        function getDockThreadActions() {
+            const sortLinks = new Set([getSortHref(true), getSortHref(false)].filter(Boolean).map(absUrl));
+            const watch = getWatchButton();
+            const watchHref = watch?.getAttribute('href');
+            const scopes = document.querySelectorAll('.p-body .block-outer, .p-body-header .p-title-pageAction, .p-body .smg-discussion-toggle, .p-body .smgTranslator-globalBtn');
+            return smgNativeThreadActions(scopes, el => {
+                const href = el.getAttribute('href');
+                return (watch && el.matches('[data-sk-watch][data-sk-unwatch]')) || (watchHref && href === watchHref)
+                    || el.matches('[data-xf-click="scroll-to"]:is([href="#top"], [href="#bottom"])')
+                    || (href && sortLinks.has(absUrl(href)));
+            });
         }
 
-        // fromPop: o "voltar" já consumiu o estado do modal · keepModal: vai abrir outro sheet em seguida
+        syncThreadDockActions = () => {
+            const available = document.documentElement.classList.contains('smg-thread') && getDockThreadActions().length > 0;
+            btnThreadMore.hidden = btnThreadMoreM.hidden = !available;
+            if (!available) closeThreadActions();
+        };
+        function closeThreadActions(restore = threadActions.contains(document.activeElement)) {
+            if (!threadActionsTrigger) return;
+            threadActions.hidden = true;
+            threadActionsTrigger.setAttribute('aria-expanded', 'false');
+            if (restore) threadActionsTrigger.focus({ preventScroll: true });
+            threadActionsTrigger = null;
+        }
+        function placeThreadActions() {
+            if (!threadActionsTrigger) return;
+            const trigger = threadActionsTrigger.getBoundingClientRect();
+            const position = document.documentElement.dataset.smgDockPosition;
+            threadActions.style.maxWidth = position === 'left' ? Math.max(1, innerWidth - trigger.right - 16) + 'px'
+                : position === 'right' ? Math.max(1, trigger.left - 16) + 'px' : '';
+            const width = threadActions.offsetWidth;
+            const height = threadActions.offsetHeight;
+            const x = position === 'left' ? trigger.right + 8 : position === 'right' ? trigger.left - width - 8
+                : (trigger.left + trigger.right - width) / 2;
+            const y = position === 'bottom' ? trigger.top - height - 8 : (trigger.top + trigger.bottom - height) / 2;
+            threadActions.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + 'px';
+            threadActions.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
+        }
+        const threadMenuItems = () => Array.from(threadActions.querySelectorAll('button:not(:disabled)'));
+        function openThreadActions(trigger, last = false) {
+            if (threadActionsTrigger === trigger) { closeThreadActions(true); return; }
+            closePopovers();
+            const items = getDockThreadActions();
+            if (!items.length) { syncThreadDockActions(); return; }
+            threadActions.replaceChildren(...items.map(({ el, label }) => {
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'smg-bar-poprow';
+                row.setAttribute('role', 'menuitem');
+                row.tabIndex = -1;
+                row.textContent = label;
+                row.disabled = el.matches(':disabled, [aria-disabled="true"], .is-disabled');
+                const current = el.getAttribute('aria-current') || (el.matches('.is-active, [aria-selected="true"]') ? 'true' : '');
+                if (current) row.setAttribute('aria-current', current);
+                row.addEventListener('click', () => {
+                    closeThreadActions(true);
+                    if (el.isConnected && !el.matches(':disabled, [aria-disabled="true"], .is-disabled')) el.click();
+                });
+                return row;
+            }));
+            threadActionsTrigger = trigger;
+            threadActions.hidden = false;
+            trigger.setAttribute('aria-expanded', 'true');
+            placeThreadActions();
+            const enabled = threadMenuItems();
+            ((last ? enabled.at(-1) : enabled[0]) || threadActions).focus({ preventScroll: true });
+        }
+        [btnThreadMore, btnThreadMoreM].forEach(trigger => {
+            trigger.addEventListener('click', () => openThreadActions(trigger));
+            trigger.addEventListener('keydown', event => {
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                event.preventDefault();
+                openThreadActions(trigger, event.key === 'ArrowUp');
+            });
+        });
+        threadActions.addEventListener('keydown', event => {
+            if (event.key === 'Tab') { closeThreadActions(true); return; }
+            const items = threadMenuItems();
+            const index = items.indexOf(document.activeElement);
+            const next = event.key === 'Home' ? items[0] : event.key === 'End' ? items.at(-1)
+                : event.key === 'ArrowDown' ? items[(index + 1) % items.length]
+                : event.key === 'ArrowUp' ? items[(index - 1 + items.length) % items.length] : null;
+            if (!next) return;
+            event.preventDefault();
+            next.focus({ preventScroll: true });
+        });
+        window.addEventListener('resize', () => {
+            if (threadActionsTrigger?.getClientRects().length) placeThreadActions();
+            else closeThreadActions(false);
+        });
+        syncThreadDockActions();
+
+        let dockControlTrigger = null;
+        let dockControlPopover = null;
+        let dockControlObserver = null;
+
+        function closeDockControl(restoreFocus = false) {
+            if (!dockControlPopover) return;
+            const trigger = dockControlTrigger;
+            dockControlPopover.hidden = true;
+            dockControlPopover.classList.remove('open');
+            dockControlTrigger = dockControlPopover = null;
+            dockControlObserver?.disconnect();
+            trigger.classList.remove('smg-active');
+            trigger.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) trigger.focus({ preventScroll: true });
+        }
+
+        function placeDockControl() {
+            if (!dockControlPopover) return;
+            const trigger = dockControlTrigger;
+            const pop = dockControlPopover;
+            if (!panel.getClientRects().length) return;
+            if (!trigger.getClientRects().length) { closeDockControl(); return; }
+            const position = document.documentElement.dataset.smgDockPosition;
+            const dock = panel.getBoundingClientRect();
+            const wrapper = navWrapper.getBoundingClientRect();
+            const button = trigger.getBoundingClientRect();
+            const viewport = window.visualViewport;
+            const gap = 8;
+            const minX = (viewport?.offsetLeft || 0) + gap;
+            const minY = (viewport?.offsetTop || 0) + gap;
+            const maxX = minX + (viewport?.width ?? window.innerWidth) - 2 * gap;
+            const maxY = minY + (viewport?.height ?? window.innerHeight) - 2 * gap;
+            const leftRail = position === 'left';
+            const rightRail = position === 'right';
+            const bottom = leftRail || rightRail ? maxY : Math.min(dock.top - gap, maxY);
+            const availableWidth = leftRail ? maxX - dock.right - gap
+                : rightRail ? dock.left - minX - gap : maxX - minX;
+            pop.style.maxWidth = Math.max(0, availableWidth) + 'px';
+            pop.style.maxHeight = Math.max(0, bottom - minY) + 'px';
+            const { width, height } = pop.getBoundingClientRect();
+            const centeredX = button.left + (button.width - width) / 2;
+            const left = leftRail ? dock.right + gap : rightRail ? dock.left - width - gap
+                : Math.max(minX, Math.min(centeredX, maxX - width));
+            const centeredY = button.top + (button.height - height) / 2;
+            const top = leftRail || rightRail ? Math.max(minY, Math.min(centeredY, bottom - height)) : bottom - height;
+            pop.style.left = (left - wrapper.left) + 'px';
+            pop.style.top = (top - wrapper.top) + 'px';
+        }
+
+        function toggleDockControl(trigger, popover, focus) {
+            if (dockControlTrigger === trigger) { closeDockControl(true); return; }
+            closePopovers();
+            dockControlTrigger = trigger;
+            dockControlPopover = popover;
+            trigger.classList.add('smg-active');
+            trigger.setAttribute('aria-expanded', 'true');
+            popover.hidden = false;
+            popover.classList.add('open');
+            placeDockControl();
+            if (!dockControlPopover) return;
+            if (typeof ResizeObserver === 'function') {
+                dockControlObserver ||= new ResizeObserver(placeDockControl);
+                dockControlObserver.observe(panel);
+                dockControlObserver.observe(popover);
+            }
+            focus?.focus({ preventScroll: true });
+        }
+        window.addEventListener('resize', placeDockControl);
+        window.visualViewport?.addEventListener('resize', placeDockControl);
+        window.visualViewport?.addEventListener('scroll', placeDockControl);
+        panel.addEventListener('scroll', placeDockControl, { passive: true });
+
         function closePopovers(fromPop, keepModal) {
             if (!keepModal) smgModalClose(navWrapper, fromPop === true);
-            navWrapper.classList.remove('goto-open', 'settings-open', 'listfilter-open', 'listsort-open', 'smg-dock-show');
-            searchOverlay.classList.remove('open');
-            if (mobilePagePop) mobilePagePop.classList.remove('open');
-            if (btnMobilePageBtn) btnMobilePageBtn.classList.remove('smg-active');
+            navWrapper.classList.remove('listfilter-open', 'listsort-open');
+            closeDockControl(dockControlPopover?.contains(document.activeElement));
+            if (searchOverlay.classList.contains('open')) closeDockSearch();
+            closeThreadActions();
         }
-        // arrastar pra baixo fecha os sheets/modais mobile (settings · filtro · ordenação têm grip = bottom sheet; goto é popover pequeno → fora)
         const isMobileSheet = () => window.innerWidth <= 600;
-        // abre um popover da dock; no celular settings/filtro/ordenação são bottom sheets → modal único
+        // abre um popover da dock; no celular filtro e ordenação são bottom sheets → modal único
         // (trava do fundo + "voltar" fecha). Trocar de um sheet pro outro reaproveita o mesmo estado.
         function openDockPop(cls) {
             const wasModal = smgModalIsOpen(navWrapper);
             closePopovers(false, true);
             navWrapper.classList.add(cls);
-            const sheet = isMobileSheet() && cls !== 'goto-open';
-            if (sheet && !wasModal) smgModalOpen(navWrapper, () => closePopovers(true));
-            else if (!sheet && wasModal) smgModalClose(navWrapper);
+            if (isMobileSheet() && !wasModal) smgModalOpen(navWrapper, () => closePopovers(true));
+            else if (!isMobileSheet() && wasModal) smgModalClose(navWrapper);
         }
-        addSwipeClose(settingsPop, closePopovers, () => isMobileSheet() && navWrapper.classList.contains('settings-open'));
         if (listFilterPop) addSwipeClose(listFilterPop, closePopovers, () => isMobileSheet() && navWrapper.classList.contains('listfilter-open'));
         if (sortPop) addSwipeClose(sortPop, closePopovers, () => isMobileSheet() && navWrapper.classList.contains('listsort-open'));
-
-        function openGoto() {
-            if (!pageJump) return;
-            closePopovers();
-            gotoInput.max = pageJump.max || '';
-            gotoInput.value = pageJump.current;
-            gotoMax.textContent = pageJump.max ? 'of ' + pageJump.max + ' pages' : '';
-            navWrapper.classList.add('goto-open');
-            setTimeout(() => { gotoInput.focus(); gotoInput.select(); }, 0);
-        }
-
-        function doGoto() {
-            if (!pageJump) return;
-            dockGo(pageJump.tpl.replace('%page%', clampPage(parseInt(gotoInput.value, 10))));
-        }
-
-        btnGoto.addEventListener('click', e => {
-            e.stopPropagation();
-            if (navWrapper.classList.contains('goto-open')) closePopovers();
-            else openGoto();
-        });
-
-        // botões − / + (sempre visíveis)
-        gotoPop.querySelectorAll('.smg-goto-step').forEach(b => {
-            b.addEventListener('click', () => {
-                gotoInput.value = clampPage((parseInt(gotoInput.value, 10) || 1) + parseInt(b.dataset.dir, 10));
-            });
-        });
-
-        gotoInput.addEventListener('change', () => {
-            gotoInput.value = clampPage(parseInt(gotoInput.value, 10));
-        });
-
-        gotoGoBtn.addEventListener('click', doGoto);
-
-        gotoInput.addEventListener('keydown', e => {
-            if (e.key === 'Enter') { e.preventDefault(); doGoto(); }
-            else if (e.key === 'Escape') closePopovers();
-        });
 
     // navigation/12b-dock-search.js
     // Owns: the search popover/dialog and its result pager, inside setupPostNavigation (continued from 12a).
@@ -15871,16 +16493,24 @@
         // ---- search: popover de busca (XenForo /search/search) ----
         const setupSearch = () => {
             harvestPrefixesFromDoc(document);
-            const threadId = (location.pathname.match(/threads\/[^/]+\.(\d+)/) || [])[1] || '';
-            // node id do fórum pai: último link /forums/slug.ID/ do breadcrumb
-            const forumId = (() => {
-                let id = '';
-                document.querySelectorAll('.p-breadcrumbs a[href*="/forums/"], .breadcrumbs a[href*="/forums/"]').forEach(a => {
-                    const m = (a.getAttribute('href') || '').match(/\/forums\/[^/]+\.(\d+)/);
-                    if (m) id = m[1];
-                });
-                return id;
-            })();
+            let threadId = '', forumId = '', ctxLabel = '';
+            let currentScope = 'everywhere';
+
+            function refreshSearchContext() {
+                const previousThread = threadId, previousForum = forumId;
+                const contentKey = document.documentElement.dataset.contentKey || '';
+                threadId = location.pathname.match(/\/threads\/(?:[^/]+\.)?(\d+)(?:\/|$)/)?.[1] ||
+                    (location.pathname.includes('/threads/') ? contentKey.match(/^thread-(\d+)$/)?.[1] : '') || '';
+                const crumbs = [...document.querySelectorAll('.p-breadcrumbs a[href*="/forums/"], .breadcrumbs a[href*="/forums/"]')];
+                const forumPath = /\/forums\/(?:[^/]+\.)?(\d+)(?:\/|$)/;
+                const parent = crumbs.reverse().find(link => forumPath.test(link.getAttribute('href') || ''));
+                forumId = location.pathname.match(forumPath)?.[1] || parent?.getAttribute('href').match(forumPath)?.[1] || '';
+                ctxLabel = parent?.textContent.trim() || i18n('This forum');
+                if ((currentScope === 'thread' && previousThread !== threadId) ||
+                    (currentScope === 'forum' && previousForum !== forumId)) currentScope = 'everywhere';
+                applyScopeUI();
+                return previousThread !== threadId || previousForum !== forumId;
+            }
 
             const searchInput = searchPop.querySelector('.smg-search-input');
             // input ATIVO: desktop usa o input REAL da topbar (dropdown); mobile usa o input do próprio modal.
@@ -15894,33 +16524,19 @@
             const searchEmptyEl = searchPop.querySelector('.smg-search-empty');
 
             // action + token do quick-search da própria página (robusto a subdiretório)
-            const qsForm = document.querySelector('form[data-xf-init="quick-search"]');
-            const searchAction = qsForm?.getAttribute('action') || '/search/search';
+            const quickSearchForm = () => document.querySelector('form[data-xf-init="quick-search"]');
+            const searchAction = forumSearchAction();
             if (searchAdv) searchAdv.href = searchAction.replace(/search\/?$/, ''); // /search/search -> /search/
 
             let applyingEntry = false;   // true durante fillFromEntry → segura o re-search por filtro
 
-            // ===== ESCOPO estilo Reddit: começa no CONTEXTO (tópico/fórum atual); chip com × na barra → "em tudo" =====
-            // título da página SEM o que injetamos/o XF cola dentro do h1 (botão de notices, prefixos/labels)
-            const pageTitle = (() => {
-                const el = document.querySelector('h1.p-title-value, .p-title-value'); if (!el) return '';
-                const c = el.cloneNode(true);
-                c.querySelectorAll('.smg-notices, .smg-notices-collapse, .label, .labelLink, [class*="label--"], .prefix, [class*="prefix"]').forEach(x => x.remove());
-                return (c.textContent || '').replace(/\s+/g, ' ').trim();
-            })();
-            const ctxLabel = threadId
-                ? pageTitle
-                : forumId
-                    ? (() => { let n = ''; document.querySelectorAll('.p-breadcrumbs a[href*="/forums/"], .breadcrumbs a[href*="/forums/"]').forEach(a => { const t = a.textContent.trim(); if (t) n = t; }); return n || pageTitle; })()
-                    : '';
-            let currentScope = threadId ? 'thread' : 'everywhere';
-            let titlesOn = true, orderDate = false;   // (re)setados pelos comandos a cada busca
             const activeSearchBadges = new Set();
             let toggleTitleOnly = null;
             let sortSelect = null;
             let authorInput = null;
             let scopeSelect = null;
             let badgeMultiselect = null;
+            let syncSearchToolbar = () => {};
 
             function applyScopeUI() {
                 const isThread = currentScope === 'thread';
@@ -15939,7 +16555,14 @@
                 if (searchInput) searchInput.placeholder = ph;
                 const tb = document.querySelector('.smg-tb-search-input'); if (tb) tb.placeholder = ph;
                 const scSel = searchPop.querySelector('.smg-search-scope-select');
-                if (scSel && scSel.value !== currentScope) scSel.value = currentScope;
+                if (scSel) {
+                    for (const [scope, id] of [['thread', threadId], ['forum', forumId]]) {
+                        const option = scSel.querySelector('option[value="' + scope + '"]');
+                        option.hidden = option.disabled = !id;
+                    }
+                    scSel.value = currentScope;
+                }
+                syncSearchToolbar();
             }
             function unscope() { currentScope = 'everywhere'; applyScopeUI(); researchOnFilter(); try { getSearchInput().focus(); } catch (e) {} }
             // × do chip (delegado → cobre o chip da topbar E o do modal)
@@ -15955,7 +16578,7 @@
                     unscope();
                 }
             });
-            applyScopeUI();
+            refreshSearchContext();
 
             // defaults configuráveis (engrenagem da barra) — DECLARADOS AQUI (antes do bloco que os usa no setup); comando explícito sempre vence
             const CFG_TITLES = 'smg-search-def-titles', CFG_ORDER = 'smg-search-def-order', CFG_LIKE = 'smg-search-like';
@@ -15967,45 +16590,46 @@
             // já com o escopo/filtros atuais; a página de resultados tem o painel pra refinar. Sem query → o form de busca avançada.
             const advUrl = searchAction.replace(/search\/?$/, '');   // /search/search → /search/
             Array.prototype.forEach.call(document.querySelectorAll('.smg-search-adv'), a => { a.href = advUrl; a.title = i18n('Advanced'); });   // href base (ctrl/middle-click)
-            function openAdvanced() {
-                let keywords = getSearchInput().value.trim();
-                const by = authorInput ? authorInput.value.trim() : '';
-                const activeBadges = Array.from(activeSearchBadges);
-                const titles = toggleTitleOnly ? toggleTitleOnly.checked : (currentScope !== 'thread' && cfgTitles);
-                const order = sortSelect ? (sortSelect.value === 'date') : cfgOrder;
-                if (!keywords && !by && !activeBadges.length && currentScope !== 'watched') { window.open(advUrl, '_blank', 'noopener'); return; }   // sem query → form avançado
-                const token = qsForm?.querySelector('input[name="_xfToken"]')?.value || document.querySelector('input[name="_xfToken"]')?.value || '';
+            function currentSearch() {
+                return {
+                    q: getSearchInput().value.trim(), by: authorInput?.value.trim() || '',
+                    scope: currentScope, titles: currentScope !== 'thread' && (toggleTitleOnly?.checked ?? cfgTitles),
+                    order: (sortSelect ? sortSelect.value === 'date' : cfgOrder) ? 'date' : '',
+                    badges: [...activeSearchBadges].sort(),
+                    context: currentScope === 'thread' ? location.hostname + '/thread/' + threadId
+                        : currentScope === 'forum' ? location.hostname + '/forum/' + forumId : '',
+                };
+            }
+            function searchFields(search) {
+                const token = quickSearchForm()?.querySelector('input[name="_xfToken"]')?.value ||
+                    document.querySelector('input[name="_xfToken"]')?.value || document.documentElement.dataset.csrf || '';
                 const fields = [['_xfToken', token]];
-                let hasPid = false;
-                const fallbackBadges = [];
-                if (activeBadges.length) {
-                    activeBadges.forEach(b => {
-                        const k = b.toLowerCase().trim();
-                        const pid = globalPrefixMap.get(k) || (typeof serverPrefixMap !== 'undefined' && serverPrefixMap.get(k));
-                        if (pid) {
-                            fields.push(['c[prefixes][]', pid]);
-                            hasPid = true;
-                        } else {
-                            fallbackBadges.push(b);
-                        }
-                    });
-                }
-                if (fallbackBadges.length) {
-                    keywords = (keywords ? (keywords + ' ') : '') + fallbackBadges.join(' ');
-                }
-                if (keywords) {
-                    fields.push(['keywords', buildFlexibleKeywords(keywords, titles)]);
-                } else if (hasPid) {
-                    fields.push(['search_type', 'thread']);
-                }
-                if (currentScope === 'thread' && threadId) fields.push(['c[thread]', threadId], ['search_type', 'post']);   // search_type=post é OBRIGATÓRIO p/ restringir À thread (senão o XF busca threads no global e ignora c[thread])
-                else if (currentScope === 'forum' && forumId) fields.push(['c[nodes][0]', forumId], ['c[child_nodes]', '1']);
-                else if (currentScope === 'threads' && !fields.some(f => f[0] === 'search_type')) fields.push(['search_type', 'thread']);
-                else if (currentScope === 'watched') fields.push(['c[watched]', '1']);
-                if (titles && currentScope !== 'thread') fields.push(['c[title_only]', '1']);
-                if (by) fields.push(['c[users]', by]);
-                if (order) fields.push(['order', 'date']);
-                const f = document.createElement('form'); f.method = 'post'; f.action = searchAction; f.target = '_blank'; f.style.display = 'none';
+                const ids = search.badges.map(badge => {
+                    const key = searchBadgeKey(badge);
+                    return globalPrefixMap.get(key);
+                });
+                const nativePrefixes = search.scope !== 'thread' && ids.length > 0 && ids.every(Boolean);
+                if (nativePrefixes) ids.forEach(id => fields.push(['c[prefixes][]', id]));
+                const keywords = search.q || (!nativePrefixes ? search.badges.join(' ') : '');
+                const normalized = flexibleSearchKeywords(keywords, cfgLike);
+                if (normalized) fields.push(['keywords', normalized]);
+                if (search.scope === 'thread' && threadId) fields.push(['c[thread]', threadId], ['search_type', 'post']);
+                else if (search.scope === 'threads' || (!normalized && nativePrefixes)) fields.push(['search_type', 'thread']);
+                if (search.scope === 'forum' && forumId) fields.push(['c[nodes][0]', forumId], ['c[child_nodes]', '1']);
+                if (search.scope === 'watched') fields.push(['c[watched]', '1']);
+                if (search.titles) fields.push(['c[title_only]', '1']);
+                if (search.order) fields.push(['order', 'date']);
+                if (search.by) fields.push(['c[users]', search.by]);
+                return fields;
+            }
+            function hasSearchCriteria(search) {
+                return search.q || search.by || search.badges.length || search.scope === 'watched';
+            }
+            function openAdvanced() {
+                const search = currentSearch();
+                if (!hasSearchCriteria(search)) { window.open(advUrl, '_blank', 'noopener'); return; }
+                const fields = searchFields(search);
+                const f = document.createElement('form'); f.method = 'post'; f.action = searchAction; f.target = '_blank'; f.rel = 'noopener'; f.style.display = 'none';
                 fields.forEach(kv => { const i = document.createElement('input'); i.type = 'hidden'; i.name = kv[0]; i.value = kv[1]; f.appendChild(i); });
                 document.body.appendChild(f); f.submit(); setTimeout(() => f.remove(), 0);
             }
@@ -16015,14 +16639,21 @@
             const cfgPortal = document.createElement('div'); cfgPortal.className = 'smg-search-cfg-portal';
             const cfgRow = (key, label, on) => '<label class="smg-search-cfg-row"><input type="checkbox" data-cfg="' + key + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>';
             cfgPortal.innerHTML = '<div class="smg-search-cfg-head">' + i18n('Search defaults') + '</div>' +
-                cfgRow(CFG_TITLES, i18n('Titles only by default'), cfgTitles) +
+                cfgRow(CFG_TITLES, i18n('Search titles only by default'), cfgTitles) +
                 cfgRow(CFG_ORDER, i18n('Newest first by default'), cfgOrder) +
                 cfgRow(CFG_LIKE, i18n('Match partial words'), cfgLike);
             document.body.appendChild(cfgPortal);
             cfgPortal.addEventListener('change', e => {
                 const k = e.target.getAttribute && e.target.getAttribute('data-cfg'); if (!k) return;
                 const on = !!e.target.checked; localStorage.setItem(k, on ? '1' : '0');
-                if (k === CFG_TITLES) cfgTitles = on; else if (k === CFG_ORDER) cfgOrder = on; else if (k === CFG_LIKE) cfgLike = on;
+                if (k === CFG_TITLES) {
+                    cfgTitles = on;
+                    if (toggleTitleOnly) toggleTitleOnly.checked = on;
+                } else if (k === CFG_ORDER) {
+                    cfgOrder = on;
+                    if (sortSelect) sortSelect.value = on ? 'date' : 'relevance';
+                } else if (k === CFG_LIKE) cfgLike = on;
+                syncSearchToolbar();
                 researchOnFilter();   // re-busca com o novo default (se já tem query)
             });
             function closeCfg() { cfgPortal.classList.remove('open'); document.querySelectorAll('.smg-search-cfg').forEach(b => b.classList.remove('open')); }
@@ -16061,9 +16692,9 @@
                 }
             });
 
-            // MENU DE COMANDOS (Tab): paleta pra escolher !a/!tag/!w/!sn/!st/!t/!i com teclado ou clique — descobrível sem decorar
+            // MENU DE COMANDOS (Alt+Down): paleta pra escolher !a/!tag/!w/!sn/!st/!t/!i com teclado ou clique — descobrível sem decorar
             const CMD_ITEMS = [
-                { code: '!t', ins: '!t ', label: i18n('titles only') },
+                { code: '!t', ins: '!t ', label: i18n('Search titles only') },
                 { code: '!i', ins: '!i ', label: i18n('search post text') },
                 { code: '!a', ins: '!a ', label: i18n('author') },
                 { code: '!tag', ins: '!tag ', label: i18n('tags / prefix') },
@@ -16123,7 +16754,8 @@
             document.addEventListener('keydown', e => {
                 if (!e.target.matches || !e.target.matches('.smg-tb-search-input, .smg-search-input')) return;
                 const open = cmdMenu.classList.contains('open');
-                if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); if (!open) cmdOpen(e.target); else cmdSetSel(cmdSel + (e.shiftKey ? -1 : 1)); return; }
+                if (e.key === 'Tab' && open) { cmdClose(); return; }
+                if (e.key === 'ArrowDown' && e.altKey && !open) { e.preventDefault(); cmdOpen(e.target); return; }
                 if (!open) return;
                 if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); cmdSetSel(cmdSel + 1); }
                 else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); cmdSetSel(cmdSel - 1); }
@@ -16134,34 +16766,11 @@
             // fora = fecha. O PRÓPRIO ⇥ fica de fora: senão o mousedown fechava e o click reabria (o toggle nunca desligava).
             document.addEventListener('mousedown', e => { if (cmdMenu.classList.contains('open') && !(e.target.closest && (e.target.closest('.smg-search-cmd') || e.target.closest('.smg-search-cmdbtn') || e.target.closest('.smg-tb-search-input, .smg-search-input')))) cmdClose(); });
             window.addEventListener('resize', () => { if (cmdMenu.classList.contains('open')) cmdClose(); });   // âncora se move → fecha (em vez de flutuar solto)
-            // botão ⇥ (indica que o Tab existe + abre a paleta no clique → também serve no mobile, que não tem Tab)
             document.addEventListener('click', e => {
                 const b = e.target.closest && e.target.closest('.smg-search-cmdbtn'); if (!b) return;
                 e.preventDefault(); e.stopPropagation();
                 if (cmdMenu.classList.contains('open')) cmdClose(); else { cmdOpen(b); try { getSearchInput().focus(); } catch (x) {} }
             });
-
-            // Wildcard de prefixo (termo*) para busca parcial; o motor de busca decide como interpretar o operador.
-            // A normalização abaixo remove pontuação e operadores fornecidos na consulta antes de enviá-la.
-            function likeify(q) {
-                if (!cfgLike || !q) return q;
-                return q.split(/\s+/).map(w => (w.length >= 3 && /^[\wÀ-ſ]+$/.test(w)) ? w + '*' : w).join(' ');
-            }
-
-            // EXTRAÇÃO DE IDENTIFICADORES SOCIAIS:
-            // Converte URLs de perfis (Instagram, Twitter/X, TikTok, OnlyFans, Fansly, Patreon, Telegram, Reddit, YouTube)
-            // ou formatos @handle diretamente no handle limpo, facilitando buscas copiadas/coladas da web.
-            function extractSocialHandle(str) {
-                if (!str) return '';
-                let s = str.trim();
-                const m = s.match(/(?:https?:\/\/)?(?:www\.)?(?:instagram\.com|threads\.net|twitter\.com|x\.com|tiktok\.com|onlyfans\.com|fansly\.com|patreon\.com|t\.me|telegram\.me|youtube\.com\/(?:@)?|reddit\.com\/(?:user|u))\/(?:@)?([a-zA-Z0-9_.-]+)/i);
-                if (m && m[1]) {
-                    s = m[1];
-                } else if (/^@([a-zA-Z0-9_.-]+)$/.test(s)) {
-                    s = s.slice(1);
-                }
-                return s.replace(/[/?#].*$/, '').replace(/[/]$/, '').trim();
-            }
 
             // NORMALIZAÇÃO DE DIACRÍTICOS / ACENTOS (Unicode Unaccent):
             function removeAccents(str) {
@@ -16169,22 +16778,11 @@
                 return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
             }
 
-            // Normaliza handles para os tokens que o índice XenForo produz a partir de pontuação.
-            // Envia alternativas OR ao servidor; o filtro local exige a frase completa nos títulos.
-            function buildFlexibleKeywords(q, isTitlesOnly) {
-                if (!q) return '';
-                const raw = extractSocialHandle(q).replace(/([a-z])([A-Z])/g, '$1 $2');
-                const tokens = removeAccents(raw).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-                const unique = Array.from(new Set(tokens));
-                return unique.map(token => likeify(token)).join(' OR ');
-            }
-            if (typeof window !== 'undefined') window.buildFlexibleKeywords = buildFlexibleKeywords;
-
             // ---- histórico (últimos 1000, COMPARTILHADO entre os fóruns via GM storage) ----
             const SEARCH_HISTORY_KEY = 'smg-search-history';
             const HIST_CHUNK = 20;   // linhas por lote: render incremental no scroll (nunca monta as 1000 de uma vez)
             const HIST_MAX = 1000;
-            const SCOPE_LABEL = { everywhere: 'Everywhere', threads: 'Threads', forum: 'This forum', thread: 'This thread' };
+            const SCOPE_LABEL = { everywhere: 'Everywhere', threads: 'Threads', forum: 'This forum', thread: 'This thread', watched: 'Watched' };
             let histShown = 0;       // linhas já renderizadas na lista (índice do próximo lote)
 
             // gmGet/gmSet usam GM_*Value (mesmo storage do script em todos os domínios), com fallback localStorage
@@ -16195,10 +16793,12 @@
             const loadHistory = () => { if (histCache) return histCache; try { histCache = JSON.parse(gmGet(SEARCH_HISTORY_KEY, '[]')) || []; } catch { histCache = []; } return histCache; };
             const saveHistory = arr => { histCache = arr; gmSet(SEARCH_HISTORY_KEY, JSON.stringify(arr)); };
 
-            const histKey = e => (e.q || '') + '|' + (e.by || '') + '|' + (e.scope || '') + '|' + (e.titles ? 1 : 0) + '|' + (e.order || '');
+            const histKey = e => JSON.stringify([
+                e.q || '', e.by || '', e.scope || '', !!e.titles, e.order || '', e.badges || [], e.context || '',
+            ]);
 
             function addHistory(entry) {
-                if (!entry.q && !entry.by) return;
+                if (!hasSearchCriteria(entry)) return;
                 const k = histKey(entry);
                 const arr = loadHistory().filter(e => histKey(e) !== k); // dedupe: move pro topo
                 arr.unshift(entry);
@@ -16226,7 +16826,13 @@
                 if (sortSelect) {
                     sortSelect.value = (e.order === 'date') ? 'date' : 'relevance';
                 }
-                currentScope = ((e.scope === 'thread' && threadId) || (e.scope === 'forum' && forumId)) ? e.scope : 'everywhere';   // só reusa o escopo se existe NESTA página
+                activeSearchBadges.clear();
+                if (Array.isArray(e.badges)) e.badges.filter(badge => typeof badge === 'string').forEach(badge => activeSearchBadges.add(badge));
+                badgeMultiselect?.updateBadges(getAllSearchBadges());
+                currentScope = Object.hasOwn(SCOPE_LABEL, e.scope) ? e.scope : 'everywhere';
+                const restored = currentSearch();
+                if ((currentScope === 'thread' && !threadId) || (currentScope === 'forum' && !forumId) ||
+                    (e.context && e.context !== restored.context)) currentScope = 'everywhere';
                 applyScopeUI();
                 updateSearchClearButtons();
                 applyingEntry = false;
@@ -16234,41 +16840,44 @@
             function applyHistoryEntry(e) { fillFromEntry(e); doSearch(true); }            // clique na linha: busca direto (grava)
             function sendToBar(e) { fillFromEntry(e); getSearchInput().focus(); }       // ↖ manda pra barra SEM buscar (ajusta filtros e busca depois)
             function openOnOther(e) {                                                   // ↗ abre a MESMA busca no OUTRO fórum (simpcity ↔ smg)
-                const other = /socialmediagirls/i.test(location.hostname) ? 'https://simpcity.cr/' : 'https://forums.socialmediagirls.com/';
                 const payload = { q: e.q || '', by: e.by || '', titles: !!e.titles, threads: e.scope === 'threads', order: e.order || '' };
-                window.open(other + '#smg-xsearch=' + encodeURIComponent(JSON.stringify(payload)), '_blank', 'noopener');
+                window.open(crossSiteSearchUrl(payload), '_blank', 'noopener');
             }
 
             function buildHistRow(e) {
-                const row = document.createElement('button');
-                row.type = 'button';
+                const row = document.createElement('div');
                 row.className = 'smg-search-hist-item';
                 const tags = [];
                 if (e.scope && e.scope !== 'everywhere') tags.push(i18n(SCOPE_LABEL[e.scope] || e.scope));
                 if (e.q && e.by) tags.push(i18n('author') + ': ' + e.by);
                 if (e.order === 'date') tags.push(i18n('by date'));
-                const titleTag = e.titles ? i18n('titles only') : '';
+                if (Array.isArray(e.badges)) tags.push(...e.badges);
+                const titleTag = e.titles ? i18n('Search titles only') : '';
                 const detailTags = tags;
-                const otherLabel = /socialmediagirls/i.test(location.hostname) ? 'SimpCity' : 'SocialMediaGirls';
+                const otherLabel = CROSS_SITE_SEARCH_TARGET.name;
                 row.innerHTML =
-                    '<span class="smg-search-hist-q"></span>' +
-                    (detailTags.length ? '<span class="smg-search-hist-meta"></span>' : '') +
-                    (titleTag ? '<span class="smg-search-hist-titles"></span>' : '') +
-                    '<span class="smg-search-hist-acts">' +
-                        '<span class="smg-search-hist-act smg-search-hist-edit" role="button" aria-label="' + i18n('Edit in search bar') + '" title="' + i18n('Edit in search bar') + '">' + svgIcon('<line x1="17" y1="17" x2="7" y2="7"/><polyline points="7 17 7 7 17 7"/>') + '</span>' +
-                        '<span class="smg-search-hist-act smg-search-hist-cross" role="button" aria-label="' + i18n('Search on') + ' ' + otherLabel + '" title="' + i18n('Search on') + ' ' + otherLabel + '">' + svgIcon('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>') + '</span>' +
-                        '<span class="smg-search-hist-act smg-search-hist-remove" role="button" aria-label="' + i18n('Remove') + '">' + ICONS.close + '</span>' +
-                    '</span>';
-                row.querySelector('.smg-search-hist-q').textContent = e.q || (i18n('author') + ': ' + e.by);
+                    '<button type="button" class="smg-search-hist-query">' +
+                        '<span class="smg-search-hist-q"></span>' +
+                        (detailTags.length ? '<span class="smg-search-hist-meta"></span>' : '') +
+                        (titleTag ? '<span class="smg-search-hist-titles"></span>' : '') +
+                    '</button><div class="smg-search-hist-acts">' +
+                        '<button type="button" class="smg-search-hist-act smg-search-hist-edit" aria-label="' + i18n('Edit in search bar') + '" title="' + i18n('Edit in search bar') + '">' + svgIcon('<line x1="17" y1="17" x2="7" y2="7"/><polyline points="7 17 7 7 17 7"/>') + '</button>' +
+                        '<button type="button" class="smg-search-hist-act smg-search-hist-cross" aria-label="' + i18n('Search on') + ' ' + otherLabel + '" title="' + i18n('Search on') + ' ' + otherLabel + '">' + svgIcon('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>') + '</button>' +
+                        '<button type="button" class="smg-search-hist-act smg-search-hist-remove" aria-label="' + i18n('Remove') + '">' + ICONS.close + '</button>' +
+                    '</div>';
+                row.querySelector('.smg-search-hist-q').textContent = e.q || (e.by ? i18n('author') + ': ' + e.by : tags[0] || i18n('Search'));
                 if (detailTags.length) row.querySelector('.smg-search-hist-meta').textContent = detailTags.join(' · ');
                 if (titleTag) row.querySelector('.smg-search-hist-titles').textContent = titleTag;
-                row.addEventListener('click', () => applyHistoryEntry(e));
+                row.querySelector('.smg-search-hist-query').addEventListener('click', () => applyHistoryEntry(e));
                 row.querySelector('.smg-search-hist-edit').addEventListener('click', ev => { ev.stopPropagation(); sendToBar(e); });
                 row.querySelector('.smg-search-hist-cross').addEventListener('click', ev => { ev.stopPropagation(); openOnOther(e); });
                 row.querySelector('.smg-search-hist-remove').addEventListener('click', ev => {
                     ev.stopPropagation();
+                    const returnFocus = ev.currentTarget === document.activeElement
+                        ? ((row.nextElementSibling || row.previousElementSibling)?.querySelector('.smg-search-hist-query') || getSearchInput()) : null;
                     removeHistory(e);                       // persiste
                     row.remove();                           // tira SÓ a linha (sem re-render → o scroll fica onde está)
+                    returnFocus?.focus({ preventScroll: true });
                     histShown = Math.max(0, histShown - 1);
                     const all = loadHistory();
                     searchHistBadge.textContent = all.length;
@@ -16383,11 +16992,10 @@
             }
             let searchLocked = false;   // o modal trava o fundo; o dropdown do desktop não (pareado no closeSearch)
             function openSearch() {
-                refreshPrefixHarvest(() => {
-                    if (badgeMultiselect && typeof badgeMultiselect.updateBadges === 'function') {
-                        badgeMultiselect.updateBadges(getAllSearchBadges());
-                    }
-                });
+                if (searchOverlay.classList.contains('open')) return;
+                refreshSearchContext();
+                badgeMultiselect?.updateBadges(getAllSearchBadges());
+                refreshPrefixHarvest(() => badgeMultiselect?.updateBadges(getAllSearchBadges()));
                 closePopovers();
                 clearResults();   // some com os resultados da busca anterior + re-renderiza o histórico
                 searchHistList.scrollTop = 0;   // sempre abre no topo da lista
@@ -16412,7 +17020,8 @@
             function closeSearch(fromPop) {   // fromPop === true: o "voltar" já consumiu o estado do modal
                 closeCfg();
                 unbindDropPositioning();
-                removeSearchSentinel();
+                clearTimeout(searchDebounce);
+                invalidateSearch();
                 searchOverlay.classList.remove('open');
                 if (searchLocked) { searchLocked = false; smgModalClose(searchPop, fromPop === true); }
                 document.documentElement.classList.remove('smg-search-open');
@@ -16423,119 +17032,128 @@
             }
 
             function doSearch(addToHistory) {
-                let keywords = getSearchInput().value.trim();
-                const titleQuery = keywords;
-                const titlesOn = toggleTitleOnly?.checked ?? cfgTitles;
-                const orderDate = (sortSelect?.value === 'date') || cfgOrder;
-                const by = authorInput?.value.trim();
-                const activeBadges = Array.from(activeSearchBadges);
-
-                if (!keywords && !by && !activeBadges.length && currentScope !== 'watched') return;
-
-                if (addToHistory) addHistory({ q: keywords || activeBadges.join(' '), by, scope: currentScope, titles: titlesOn, order: orderDate ? 'date' : '', t: Date.now() });
-
-                const token = qsForm?.querySelector('input[name="_xfToken"]')?.value
-                    || document.querySelector('input[name="_xfToken"]')?.value || '';
-
-                const fields = [['_xfToken', token]];
-                let hasPid = false;
-                const fallbackBadges = [];
-                if (activeBadges.length) {
-                    activeBadges.forEach(b => {
-                        const k = b.toLowerCase().trim();
-                        const pid = globalPrefixMap.get(k) || (typeof serverPrefixMap !== 'undefined' && serverPrefixMap.get(k));
-                        if (pid) {
-                            fields.push(['c[prefixes][]', pid]);
-                            hasPid = true;
-                        } else {
-                            fallbackBadges.push(b);
-                        }
-                    });
+                refreshSearchContext();
+                const search = currentSearch();
+                if (!hasSearchCriteria(search)) return;
+                if (addToHistory) addHistory({ ...search, t: Date.now() });
+                const fields = searchFields(search);
+                const key = JSON.stringify(fields.filter(([name]) => name !== '_xfToken' && name !== 'c[title_only]'));
+                const query = searchWords(searchSocialHandle(search.q));
+                const requestKey = JSON.stringify([key, search.titles, cfgLike]);
+                const options = { titles: search.titles, date: search.order === 'date', prefix: cfgLike };
+                if (resultsSearch?.key === key && resultsSearch.options.prefix === options.prefix &&
+                    resultsSearch.options.titles !== search.titles && !resultsSearch.nativeTitles &&
+                    (!search.titles || searchPager.cursor || searchHasMatches([...resultRows.values()], { ...search, query, options }))) {
+                    resultsSearch.options = options;
+                    showResultRows();
+                    return;
                 }
-                if (fallbackBadges.length) {
-                    keywords = (keywords ? (keywords + ' ') : '') + fallbackBadges.join(' ');
-                }
-                if (keywords) {
-                    fields.push(['keywords', buildFlexibleKeywords(keywords, titlesOn)]);
-                } else if (hasPid) {
-                    fields.push(['search_type', 'thread']);
-                }
-                if (currentScope === 'watched') {
-                    fields.push(['c[watched]', '1']);
-                }
-                // ESCOPO: dentro do tópico busca POSTS (c[thread]); no fórum, posts dos nós (com filhos). title_only só faz sentido fora do tópico.
-                if (currentScope === 'thread' && threadId) fields.push(['c[thread]', threadId], ['search_type', 'post']);   // search_type=post é OBRIGATÓRIO p/ restringir À thread (senão o XF busca threads no global e ignora c[thread])
-                else if (currentScope === 'forum' && forumId) fields.push(['c[nodes][0]', forumId], ['c[child_nodes]', '1']);
-                else if (currentScope === 'threads' && !fields.some(f => f[0] === 'search_type')) fields.push(['search_type', 'thread']);
-                if (titlesOn && currentScope !== 'thread') fields.push(['c[title_only]', '1']);
-                if (orderDate) fields.push(['order', 'date']);   // omitido = relevance (default do XF)
-                if (by) fields.push(['c[users]', by]);
-
-                runSearchInline(fields, titleQuery);
+                if (requestKey === pendingSearch) return;
+                const keywords = fields.find(([name]) => name === 'keywords')?.[1] || '';
+                const plain = keywords.split(' OR ').map(term => term.replace(/\*$/, '')).join(' ');
+                const plainFields = fields.map(([name, value]) => [name, name === 'keywords' ? plain : value]);
+                const attempts = keywords === plain ? [] : [plainFields];
+                if (search.titles && plain) attempts.push(plainFields.filter(([name]) => name !== 'c[title_only]'));
+                runSearchInline(fields, { ...search, key, query, options, attempts }, requestKey);
             }
-            // === busca INLINE: faz o fetch dos resultados e mostra NO PRÓPRIO dropdown (em vez de navegar) ===
-            let searchSeq = 0, searchAbort = null;
-            let titleQueryForResults = '';
+
+            let searchSeq = 0, searchAbort = null, pendingSearch = '';
+            let resultsSearch = null, resultTerms = [], resultRows = new Map();
+            let searchSentinelEl = null, resultList;
+            const searchLoadingMarkup = '<div class="smg-search-rloading" role="status" aria-label="' + i18n('Loading…') + '">' +
+                '<span class="smg-search-skeleton"></span>'.repeat(3) + '</div>';
+            const visitedSearchPages = new Set();
+
             function invalidateSearch() {
                 searchSeq++;
+                pendingSearch = '';
                 searchPager.reset(null);
+                resultRows.clear();
+                resultsSearch = null;
+                removeSearchSentinel();
                 if (searchAbort) { searchAbort.abort(); searchAbort = null; }
             }
-            function normalizeTitleSearchText(text) {
-                return removeAccents(String(text || '')).toLowerCase()
-                    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
-            }
-            function filterTitleResults(results, query) {
-                if (!(toggleTitleOnly?.checked ?? cfgTitles) || currentScope === 'thread' || !query) return results;
-                const phrase = normalizeTitleSearchText(query);
-                if (!phrase) return results;
-                return results.filter(row => normalizeTitleSearchText(row.title).includes(phrase));
-            }
-            let searchSentinelEl = null;
+
             function removeSearchSentinel() {
-                if (searchSentinelEl && searchSentinelEl.parentNode) searchSentinelEl.remove();
+                if (!searchSentinelEl) return;
+                if (searchSentinelEl.contains(document.activeElement)) {
+                    (resultList?.querySelector('a:last-child') || getSearchInput()).focus();
+                }
+                searchSentinelEl.remove();
                 searchSentinelEl = null;
             }
-            // "carregar mais" no motor comum (createPager, 07): a lista de resultados rola (no celular, o popover),
-            // a próxima página entra antes da sentinela, falha encerra (sem retry a cada scroll). Cada lista nova
-            // (paintResults/clearResults/nova busca) faz reset: a página de uma busca anterior que chega depois é
-            // descartada e a request dela abortada. Rolar a busca não é rolar a página: o master switch não vale aqui.
+
+            function nextSearchPage(doc, base) {
+                const href = doc.querySelector('.pageNav-jump--next, .pageNavSimple-el--next, a[rel="next"]')?.getAttribute('href');
+                if (!href) return null;
+                try {
+                    const url = new URL(href, base);
+                    url.hash = '';
+                    return url.origin === location.origin ? url.href : null;
+                } catch { return null; }
+            }
+
+            function nextLiteralTitlePage(page) {
+                if (!page.next || page.next === page.url) return null;
+                const resultPath = new URL(page.url).pathname;
+                return /\/search\/\d+\/?$/.test(resultPath) && new URL(page.next).pathname === resultPath ? page.next : null;
+            }
+
+            async function requestSearchPage(url, fields, signal) {
+                const response = fields ? await fetch(searchAction, {
+                    method: 'POST', body: new URLSearchParams(fields).toString(), credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal,
+                }) : await fetch(url, { credentials: 'same-origin', signal });
+                const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const resolved = response.url || url || location.href;
+                return { rows: parseSearchResults(doc, resolved), next: nextSearchPage(doc, resolved), url: resolved, ok: response.ok };
+            }
+
+            function eligibleSearchRows(rows, search) {
+                if (!search.badges.length) return rows;
+                const selected = search.badges.map(searchBadgeKey);
+                return rows.filter(row => selected.some(key => row.badges.has(key)));
+            }
+
+            function searchHasMatches(rows, search) {
+                return orderSearchResults(eligibleSearchRows(rows, search), search.query, search.options).length > 0;
+            }
+
             const searchPager = createPager({
                 root: [searchResultsEl, searchPop],
                 near: 350,
-                load: (url, signal) => fetchDoc(url, { credentials: 'same-origin', signal }),
-                apply: (doc, urlFetched) => {
-                    const moreResults = parseSearchResults(doc);
-                    let moreFiltered = filterTitleResults(moreResults, titleQueryForResults);
-                    if (activeSearchBadges && activeSearchBadges.size > 0) {
-                        const activeLower = Array.from(activeSearchBadges).map(b => b.toLowerCase().trim());
-                        moreFiltered = moreFiltered.filter(r => {
-                            const labelTexts = (r.labels || []).map(l => (l.textContent || '').toLowerCase().replace(/^[#\s\[\]]+|[#\s\[\]]+$/g, '').trim());
-                            const hasLabel = activeLower.some(ab => labelTexts.some(lt => lt === ab || lt.includes(ab) || ab.includes(lt)));
-                            if (hasLabel) return true;
-                            const tLower = (r.title || '').toLowerCase();
-                            return activeLower.some(ab => tLower.includes(ab));
-                        });
-                    }
-                    const curTerms = hlTerms();
-                    const targetList = searchResultsEl.querySelector('.smg-search-results-list') || searchResultsEl;
-                    moreFiltered.forEach(r => {
-                        const card = renderSearchCard(r, curTerms);
-                        if (searchSentinelEl && searchSentinelEl.parentNode === targetList) targetList.insertBefore(card, searchSentinelEl);
-                        else targetList.appendChild(card);
-                    });
-                    const nextEl = doc.querySelector('.pageNav-jump--next, .pageNavSimple-el--next, a[rel="next"]');
-                    let nextUrl = nextEl ? nextEl.getAttribute('href') : null;
-                    if (nextUrl) {
-                        try { nextUrl = new URL(nextUrl, urlFetched).href; } catch (e) {}
-                    }
-                    return { next: nextUrl, added: moreFiltered.length };
+                load: async (cursor, signal) => {
+                    const page = typeof cursor === 'string' ? await requestSearchPage(cursor, null, signal)
+                        : await requestSearchPage(null, cursor, signal);
+                    return page.ok || page.rows.length ? page : null;
                 },
-                enabled: () => !!searchSentinelEl && searchSentinelEl.isConnected,
-                onFail: () => 'stop',
+                apply: (page, cursor) => {
+                    if (Array.isArray(cursor)) {
+                        // A fallback only follows a completed stream with no matching title.
+                        resultRows.clear();
+                        visitedSearchPages.clear();
+                        resultsSearch.nativeTitles = cursor.some(([name]) => name === 'c[title_only]');
+                    }
+                    visitedSearchPages.add(page.url);
+                    const added = addResultRows(page.rows);
+                    showResultRows();
+                    const next = (page.next && !visitedSearchPages.has(page.next) && page.next) ||
+                        (!searchHasMatches([...resultRows.values()], resultsSearch) ? resultsSearch.attempts.shift() : null);
+                    return { next, added };
+                },
+                enabled: () => !!searchSentinelEl?.isConnected,
+                onFail: () => 'retry',
                 onState: kind => {
-                    if (searchSentinelEl) searchSentinelEl.classList.toggle('is-loading', kind === 'loading');
-                    if (kind === 'end') removeSearchSentinel();
+                    if (!searchSentinelEl) return;
+                    if (kind === 'end') { removeSearchSentinel(); showResultRows(); return; }
+                    const button = searchSentinelEl.querySelector('button');
+                    const status = searchSentinelEl.querySelector('[role="status"]');
+                    button.hidden = kind !== 'error';
+                    button.textContent = i18n('Retry');
+                    status.textContent = kind === 'loading' ? i18n('Loading…') : '';
+                    if (kind === 'idle' && !searchHasMatches([...resultRows.values()], resultsSearch)) {
+                        setTimeout(() => searchPager.check(), 0);
+                    }
                 },
             });
 
@@ -16561,103 +17179,145 @@
                 return a;
             }
 
-            function runSearchInline(fields, titleQuery) {
-                refreshPrefixHarvest();
-                const seq = ++searchSeq;
-                titleQueryForResults = titleQuery || '';
-                searchPager.reset(null);   // a página que ainda carregava é da busca anterior: descarta e aborta
-                if (searchAbort) searchAbort.abort();   // mata o POST anterior (full-text é caro no servidor; o seq só descartava a RESPOSTA — a request continuava rodando)
-                const ctrl = searchAbort = (typeof AbortController === 'function') ? new AbortController() : null;
-                searchHistEl.hidden = true;   // esconde o histórico enquanto mostra resultados
+            async function runSearchInline(fields, search, requestKey) {
+                invalidateSearch();
+                pendingSearch = requestKey;
+                const seq = searchSeq;
+                const ctrl = searchAbort = typeof AbortController === 'function' ? new AbortController() : null;
+                searchHistEl.hidden = true;
                 searchEmptyEl.hidden = true;
                 searchResultsEl.hidden = false;
-                searchResultsEl.innerHTML = '<div class="smg-search-rloading"><span class="smg-loading"></span></div>';
-                const body = fields.map(f => encodeURIComponent(f[0]) + '=' + encodeURIComponent(f[1])).join('&');
-                fetch(searchAction, { method: 'POST', body: body, credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctrl ? ctrl.signal : undefined })
-                    .then(r => r.text().then(html => ({ html: html, url: r.url })))
-                    .then(o => {
-                        if (seq === searchSeq) {
-                            const doc = new DOMParser().parseFromString(o.html, 'text/html');
-                            const results = parseSearchResults(doc);
-                            const nextEl = doc.querySelector('.pageNav-jump--next, .pageNavSimple-el--next, a[rel="next"]');
-                            let nextUrl = nextEl ? nextEl.getAttribute('href') : null;
-                            if (nextUrl) {
-                                try { nextUrl = new URL(nextUrl, o.url || location.href).href; } catch (e) {}
+                searchResultsEl.innerHTML = searchLoadingMarkup;
+                visitedSearchPages.clear();
+
+                try {
+                    let entries = fields;
+                    const requestId = entries => new URLSearchParams(entries).toString();
+                    const attempted = new Set([requestId(entries)]);
+                    let page = await requestSearchPage(null, entries, ctrl?.signal);
+                    while (seq === searchSeq && (!page.next || page.next === page.url) &&
+                        !searchHasMatches(page.rows, search) && search.attempts.length) {
+                        const candidate = search.attempts.shift();
+                        attempted.add(requestId(candidate));
+                        try {
+                            const fallback = await requestSearchPage(null, candidate, ctrl?.signal);
+                            if (fallback.ok || fallback.rows.length) {
+                                page = fallback;
+                                entries = candidate;
                             }
-                            // Fallback resiliente: se a busca com OR retornar 0 resultados, tenta imediatamente
-                            // a variante sem espaços para casos de instâncias MySQL que bloqueiem união booleana
-                            if (!results.length && fields.some(f => f[0] === 'keywords' && f[1].includes(' OR '))) {
-                                const kwField = fields.find(f => f[0] === 'keywords');
-                                const parts = kwField[1].split(' OR ');
-                                if (parts.length > 1) {
-                                    const fallbackFields = fields.map(f => f[0] === 'keywords' ? [f[0], parts[1]] : f);
-                                    const fallbackBody = fallbackFields.map(f => encodeURIComponent(f[0]) + '=' + encodeURIComponent(f[1])).join('&');
-                                    fetch(searchAction, { method: 'POST', body: fallbackBody, credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctrl ? ctrl.signal : undefined })
-                                        .then(r2 => r2.text().then(h2 => ({ html: h2, url: r2.url })))
-                                        .then(o2 => {
-                                            if (seq === searchSeq) {
-                                                const doc2 = new DOMParser().parseFromString(o2.html, 'text/html');
-                                                const r2 = parseSearchResults(doc2);
-                                                if (r2.length) {
-                                                    paintResults(r2, null);
-                                                    return;
-                                                }
-                                                paintResults(results, nextUrl);
-                                            }
-                                        })
-                                        .catch(() => {
-                                            if (seq === searchSeq) paintResults(results, nextUrl);
-                                        });
-                                    return;
-                                }
-                            }
-                            paintResults(results, nextUrl);
+                        } catch (err) {
+                            if (err.name === 'AbortError') throw err;
                         }
-                    })
-                    .catch(err => { if (seq === searchSeq && !(err && err.name === 'AbortError')) searchResultsEl.innerHTML = '<div class="smg-search-noresults">' + i18n('Search failed') + '</div>'; });
+                    }
+                    if (seq !== searchSeq) return;
+                    if (!page.ok && !page.rows.length) throw new Error('Search request failed');
+                    visitedSearchPages.add(page.url);
+                    search.nativeTitles = entries.some(([name]) => name === 'c[title_only]');
+                    const next = (page.next && !visitedSearchPages.has(page.next) ? page.next : null) ||
+                        (!searchHasMatches(page.rows, search) ? search.attempts.shift() : null);
+                    paintResults(page.rows, next, search);
+
+                    const literal = search.query[0];
+                    if (search.options.date || search.scope === 'thread' || search.query.length !== 1 ||
+                        [...literal].length !== 3) return;
+                    const isExact = row => searchWords(row.title).join(' ') === literal;
+                    if (eligibleSearchRows(page.rows, search).some(isExact)) return;
+
+                    // Keep the initial cards off-screen until the bounded exact-title lookup
+                    // completes, so its higher-ranked result does not suddenly displace them.
+                    const staged = document.createDocumentFragment();
+                    while (searchResultsEl.firstChild) staged.appendChild(searchResultsEl.firstChild);
+                    searchResultsEl.innerHTML = searchLoadingMarkup;
+                    try {
+
+                    // A short literal title query can still put the exact title on page two.
+                    // Check at most two pages and keep the primary search's own pagination.
+                    const lookup = new URLSearchParams(fields);
+                    lookup.set('keywords', literal);
+                    lookup.set('c[title_only]', '1');
+                    const lookupId = requestId(lookup);
+                    const isPrimaryQuery = requestId(entries) === lookupId;
+                    if (!isPrimaryQuery && attempted.has(lookupId)) return;
+                    search.attempts = search.attempts.filter(attempt => requestId(attempt) !== lookupId);
+                    const exactRows = rows => eligibleSearchRows(rows, search).filter(isExact);
+                    let matches;
+                    try {
+                        const literalPage = isPrimaryQuery ? page : await requestSearchPage(null, lookup, ctrl?.signal);
+                        if (seq !== searchSeq || !literalPage.ok) return;
+                        matches = exactRows(literalPage.rows);
+                        const literalNext = !matches.length && nextLiteralTitlePage(literalPage);
+                        if (literalNext) {
+                            if (literalNext === next) {
+                                if (searchPager.cursor === next) await searchPager.more();
+                                return;
+                            }
+                            if (exactRows([...resultRows.values()]).length) return;
+                            const secondPage = await requestSearchPage(literalNext, null, ctrl?.signal);
+                            if (seq !== searchSeq || !secondPage.ok) return;
+                            matches = exactRows(secondPage.rows);
+                        }
+                    } catch { return; }
+                    let foundExact = false;
+                    matches.forEach(row => {
+                        const key = searchResultKey(row);
+                        const current = [...resultRows.values()].find(item => searchResultKey(item) === key);
+                        if (current && isExact(current)) return;
+                        if (current) resultRows.delete(current.href);
+                        resultRows.set(row.href, row);
+                        foundExact = true;
+                    });
+                    if (foundExact) showResultRows();
+                    } finally {
+                        if (seq === searchSeq) {
+                            searchResultsEl.replaceChildren(staged);
+                            if (!searchHasMatches([...resultRows.values()], search)) searchPager.check();
+                        }
+                    }
+                } catch (err) {
+                    if (seq === searchSeq && err.name !== 'AbortError') {
+                        searchResultsEl.innerHTML = '<div class="smg-search-noresults">' + i18n('Search failed') + '</div>';
+                    }
+                } finally {
+                    if (seq === searchSeq) pendingSearch = '';
+                }
             }
-            function parseSearchResults(doc) {
+
+            function parseSearchResults(doc, base) {
                 const out = [];
-                doc.querySelectorAll('.block-body .contentRow').forEach(row => {
-                    const a = row.querySelector('.contentRow-title a[href], h3 a[href], .contentRow-main a[href]');
-                    if (!a) return;
-                    let href = a.getAttribute('href') || '';
-                    try { href = new URL(href, location.href).href; } catch (e) {}
-                    const snip = row.querySelector('.contentRow-snippet');
-                    const minor = row.querySelector('.contentRow-minor');
-                    // prefixos/tags: SimpCity usa .label; SMG usa .prefix (mesma divergência dos alertas) → seletor cobre os dois, senão a tag vaza no título ("YoutubersGals Of Gurk")
-                    const LABEL_SEL = '.label, .label-append, [class*="label--"], .prefix, [class*="prefix"]';
-                    const titleEl = a.closest('.contentRow-title') || a.parentElement;
-                    const labels = titleEl ? Array.from(titleEl.querySelectorAll(LABEL_SEL)) : [];
-                    const aClone = a.cloneNode(true);   // tags vêm DENTRO do <a> → tira do texto do título (senão duplica/cola)
-                    aClone.querySelectorAll(LABEL_SEL).forEach(l => l.remove());
-                    // FOTO = thumbnail do tópico (.structItem-cell--icon > .dcThumbnail; a URL real está no background-image do <img>). Reusa o dcThumbUrl.
+                doc.querySelectorAll('.block-body .contentRow, .block-body .structItem--thread').forEach(row => {
+                    const link = searchTitleLink(row);
+                    if (!link) return;
+                    let href;
+                    try { href = new URL(link.getAttribute('href'), base); } catch { return; }
+                    if (href.origin !== location.origin) return;
+                    const titleEl = link.closest(SEARCH_RESULT_TITLE) || link.parentElement;
+                    const labels = [...titleEl.querySelectorAll(SEARCH_RESULT_BADGE)]
+                        .filter(el => !el.parentElement.closest(SEARCH_RESULT_BADGE));
+                    const badges = new Map(extractRowBadges(row).map(badge => [searchBadgeKey(badge.name), badge]));
                     const thumbEl = row.querySelector('.dcThumbnail');
-                    let photo = thumbEl ? dcThumbUrl(thumbEl) : '';
-                    if (/no_image|defaultThumbnail/i.test(photo)) photo = '';   // placeholder "sem imagem" → ignora
+                    const photo = thumbEl ? dcThumbUrl(thumbEl) : '';
                     out.push({
-                        href: href,
-                        title: aClone.textContent.replace(/\s+/g, ' ').trim(),
-                        snippet: snip ? snip.textContent.replace(/\s+/g, ' ').trim() : '',
-                        meta: minor ? minor.textContent.replace(/\s+/g, ' ').trim() : '',
-                        photo: photo,   // URL do thumbnail (string) — img limpa no paint (sem clonar <a> aninhado)
-                        labels: labels.map(l => document.importNode(l, true)),  // tags/prefixos originais
+                        href: href.href, title: searchTitleText(link), badges,
+                        snippet: row.querySelector('.contentRow-snippet')?.textContent.replace(/\s+/g, ' ').trim() || '',
+                        meta: row.querySelector('.contentRow-minor')?.textContent.replace(/\s+/g, ' ').trim() || '',
+                        photo: /no_image|defaultThumbnail/i.test(photo) ? '' : photo,
+                        labels: labels.map(label => {
+                            const span = document.createElement('span');
+                            span.className = label.className;
+                            span.textContent = label.textContent;
+                            return span;
+                        }),
                     });
                 });
                 return out;
             }
-            // clicar num resultado (ou "Ver todos") TAMBÉM grava a busca no histórico — antes só Enter/Buscar gravava, então type→clica-link se perdia
+
             function commitCurrentSearch() {
-                const keywords = getSearchInput().value.trim();
-                const titlesOn = toggleTitleOnly?.checked ?? cfgTitles;
-                const orderDate = (sortSelect?.value === 'date') || cfgOrder;
-                const by = authorInput?.value.trim() || '';
-                const activeBadges = Array.from(activeSearchBadges);
-                addHistory({ q: keywords || activeBadges.join(' '), by, scope: currentScope, titles: (titlesOn === true), order: orderDate ? 'date' : '', t: Date.now() });
+                addHistory({ ...currentSearch(), t: Date.now() });
             }
             // termos p/ highlight = keywords digitadas (sem aspas/wildcard), ≥2 chars
             function hlTerms() {
-                const kw = extractSocialHandle(getSearchInput().value.trim());
+                const kw = searchSocialHandle(getSearchInput().value.trim());
                 const terms = kw.split(/\s+/).map(s => s.replace(/["*]/g, '').trim()).filter(s => s.length >= 2);
                 const unspaced = kw.replace(/[\s\-_.]+/g, '').trim();
                 if (unspaced.length >= 3 && !terms.includes(unspaced)) {
@@ -16692,123 +17352,73 @@
                 }
                 if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
             }
-            let currentTagFilter = '';
-            function paintResults(results, nextUrl) {
-                searchResultsEl.innerHTML = '';
-                searchPager.reset(nextUrl || null);
-                currentTagFilter = '';
-                removeSearchSentinel();
+            function searchResultKey(row) {
+                try {
+                    const url = new URL(row.href, location.origin);
+                    const thread = url.pathname.match(/\/threads\/(?:[^/]+\.)?(\d+)(?:\/|$)/);
+                    return thread ? 'thread:' + thread[1] : url.href;
+                } catch { return row.href; }
+            }
 
-                const terms = hlTerms();
-
-                let filtered = results;
-                if (activeSearchBadges && activeSearchBadges.size > 0) {
-                    const activeLower = Array.from(activeSearchBadges).map(b => b.toLowerCase().trim());
-                    filtered = results.filter(r => {
-                        const labelTexts = (r.labels || []).map(l => (l.textContent || '').toLowerCase().replace(/^[#\s\[\]]+|[#\s\[\]]+$/g, '').trim());
-                        const hasLabel = activeLower.some(ab => labelTexts.some(lt => lt === ab || lt.includes(ab) || ab.includes(lt)));
-                        if (hasLabel) return true;
-                        // Fallback: se o título do tópico contém a badge
-                        const tLower = (r.title || '').toLowerCase();
-                        return activeLower.some(ab => tLower.includes(ab));
-                    });
-                }
-                filtered = filterTitleResults(filtered, titleQueryForResults);
-
-                // Coletar chips dinâmicos de prefixo/tags presentes nestes resultados
-                const tagCountMap = new Map();
-                filtered.forEach(r => {
-                    const seen = new Set();
-                    (r.labels || []).forEach(l => {
-                        const txt = (l.textContent || '').replace(/^[#\s\[\]]+|[#\s\[\]]+$/g, '').trim();
-                        if (txt && !seen.has(txt.toLowerCase())) {
-                            const low = txt.toLowerCase();
-                            seen.add(low);
-                            const cur = tagCountMap.get(low) || { name: txt, count: 0 };
-                            cur.count++;
-                            tagCountMap.set(low, cur);
-                        }
-                    });
+            function addResultRows(rows) {
+                const before = resultRows.size;
+                const keys = new Set([...resultRows.values()].map(searchResultKey));
+                rows.forEach(row => {
+                    const key = searchResultKey(row);
+                    if (!keys.has(key)) { keys.add(key); resultRows.set(row.href, row); }
                 });
+                return resultRows.size - before;
+            }
 
-                const listContainer = document.createElement('div');
-                listContainer.className = 'smg-search-results-list';
-
-                const renderCardsForList = (items) => {
-                    listContainer.innerHTML = '';
-                    if (!items.length) {
-                        const e = document.createElement('div');
-                        e.className = 'smg-search-noresults';
-                        e.textContent = (activeSearchBadges && activeSearchBadges.size > 0 || currentTagFilter)
-                            ? (IS_PT ? 'Nenhum resultado com os filtros selecionados' : 'No results found with selected filters')
-                            : i18n('No results');
-                        listContainer.appendChild(e);
-                    } else {
-                        items.forEach(r => {
-                            listContainer.appendChild(renderSearchCard(r, terms));
-                        });
+            function showResultRows() {
+                const focused = document.activeElement;
+                const resultsScroll = searchResultsEl.scrollTop;
+                const popScroll = searchPop.scrollTop;
+                const eligible = eligibleSearchRows([...resultRows.values()], resultsSearch);
+                const ordered = orderSearchResults(eligible, resultsSearch.query, resultsSearch.options);
+                resultList.replaceChildren(...ordered.map(row => {
+                    if (!row.card) row.card = renderSearchCard(row, resultTerms);
+                    return row.card;
+                }));
+                if (!ordered.length) {
+                    if (!searchPager.ended) resultList.innerHTML = searchLoadingMarkup;
+                    else {
+                        const empty = document.createElement('div');
+                        empty.className = 'smg-search-noresults';
+                        empty.setAttribute('role', 'status');
+                        empty.textContent = i18n(resultsSearch.badges.length ? 'No results with selected filters' : 'No results');
+                        resultList.appendChild(empty);
                     }
-                };
-
-                // Se houver 2 ou mais tags distintas nos resultados, cria a linha de chips dinâmicos
-                if (tagCountMap.size >= 2) {
-                    const chipsRow = document.createElement('div');
-                    chipsRow.className = 'smg-search-chips-row';
-
-                    const allChip = document.createElement('button');
-                    allChip.type = 'button';
-                    allChip.className = 'smg-search-result-chip is-active';
-                    allChip.dataset.tag = '';
-                    allChip.innerHTML = i18n('All') + ' <span class="smg-chip-count">' + filtered.length + '</span>';
-                    chipsRow.appendChild(allChip);
-
-                    const sortedTags = Array.from(tagCountMap.values()).sort((a, b) => b.count - a.count);
-                    sortedTags.forEach(t => {
-                        const chip = document.createElement('button');
-                        chip.type = 'button';
-                        chip.className = 'smg-search-result-chip';
-                        chip.dataset.tag = t.name.toLowerCase();
-                        chip.innerHTML = t.name + ' <span class="smg-chip-count">' + t.count + '</span>';
-                        chipsRow.appendChild(chip);
-                    });
-
-                    chipsRow.addEventListener('click', e => {
-                        const chipBtn = e.target.closest && e.target.closest('.smg-search-result-chip');
-                        if (!chipBtn) return;
-                        e.preventDefault();
-                        chipsRow.querySelectorAll('.smg-search-result-chip').forEach(c => c.classList.remove('is-active'));
-                        chipBtn.classList.add('is-active');
-                        const tagKey = chipBtn.dataset.tag;
-                        currentTagFilter = tagKey;
-                        if (!tagKey) {
-                            renderCardsForList(filtered);
-                            if (searchSentinelEl) searchSentinelEl.hidden = false;
-                        } else {
-                            const subFiltered = filtered.filter(r => {
-                                const lTexts = (r.labels || []).map(l => (l.textContent || '').toLowerCase().replace(/^[#\s\[\]]+|[#\s\[\]]+$/g, '').trim());
-                                return lTexts.some(lt => lt === tagKey || lt.includes(tagKey) || tagKey.includes(lt));
-                            });
-                            renderCardsForList(subFiltered);
-                            if (searchSentinelEl) searchSentinelEl.hidden = true;
-                        }
-                    });
-
-                    searchResultsEl.appendChild(chipsRow);
                 }
+                if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+                searchResultsEl.scrollTop = resultsScroll;
+                searchPop.scrollTop = popScroll;
+            }
 
-                searchResultsEl.appendChild(listContainer);
-                renderCardsForList(filtered);
-
+            function paintResults(results, nextUrl, search) {
+                resultsSearch = search;
+                resultTerms = hlTerms();
+                searchPager.reset(nextUrl);
+                resultList = document.createElement('div');
+                resultList.className = 'smg-search-results-list';
+                searchResultsEl.replaceChildren(resultList);
+                addResultRows(results);
+                showResultRows();
                 if (!searchPager.ended) {
                     searchSentinelEl = document.createElement('div');
                     searchSentinelEl.className = 'smg-search-sentinel';
-                    searchSentinelEl.innerHTML = '<span class="smg-loading"></span>';
+                    const more = document.createElement('button');
+                    more.type = 'button';
+                    more.hidden = true;
+                    more.textContent = i18n('Retry');
+                    more.addEventListener('click', () => searchPager.more());
+                    const status = document.createElement('span');
+                    status.setAttribute('role', 'status');
+                    searchSentinelEl.appendChild(status);
+                    searchSentinelEl.appendChild(more);
                     searchResultsEl.appendChild(searchSentinelEl);
-                    // a lista curta já mostra a sentinela: puxa a 2ª página depois do layout, sem esperar um scroll
-                    requestAnimationFrame(() => searchPager.check());
+                    if (!searchHasMatches([...resultRows.values()], search)) setTimeout(() => searchPager.check(), 0);
                 }
-
-                searchResultsEl.hidden = false;
             }
             function updateSearchClearButtons() {
                 const curVal = getSearchInput().value.trim();
@@ -16851,8 +17461,8 @@
                 const by = authorInput ? authorInput.value.trim() : '';
                 const hasBadges = activeSearchBadges && activeSearchBadges.size > 0;
                 const titleOnly = currentScope !== 'thread' && (toggleTitleOnly?.checked ?? cfgTitles);
-                if (kw.length < 3 && !(titleOnly && kw) && !by && !hasBadges && currentScope !== 'watched') return;
                 clearTimeout(searchDebounce);
+                if (kw.length < 3 && !(titleOnly && kw) && !by && !hasBadges && currentScope !== 'watched') { clearResults(); return; }
                 doSearch(false);
             }
 
@@ -16862,70 +17472,45 @@
             });
             searchPop.querySelector('.smg-search-go').addEventListener('click', () => { clearTimeout(searchDebounce); doSearch(true); });
 
+            function getAllSearchBadges() {
+                const badges = new Map();
+                document.querySelectorAll('.structItem--thread, .smg-thead-hero, .p-body-main .contentRow').forEach(row => {
+                    extractRowBadges(row).forEach(badge => {
+                        const key = searchBadgeKey(badge.name);
+                        if (key) badges.set(key, { ...badge, name: key });
+                    });
+                });
+                resultRows.forEach(row => row.badges.forEach((badge, key) => {
+                    if (key && !badges.has(key)) badges.set(key, { ...badge, name: key });
+                }));
+                [...globalPrefixMap.keys(), ...activeSearchBadges].forEach(name => {
+                    const key = searchBadgeKey(name);
+                    if (key && !badges.has(key)) badges.set(key, {
+                        name: key, type: 'prefix', className: KNOWN_XF_PREFIXES[key] || 'label label--misc',
+                    });
+                });
+                return [...badges.values()];
+            }
+
+            document.addEventListener('smg:page', () => {
+                harvestPrefixesFromDoc(document);
+                if (!refreshSearchContext()) return;
+                clearTimeout(searchDebounce);
+                clearResults();
+            });
+
             // Toolbar de Filtros Completa no Search Global (Organizada em 2 Rows)
             const searchToolbarEl = searchPop.querySelector('.smg-search-global-toolbar');
             if (searchToolbarEl) {
                 searchToolbarEl.innerHTML = '';
-
-                // Obter badges conhecidas (DOM + PREFIX_CATEGORY_MAP + serverPrefixMap)
-                const getAllSearchBadges = () => {
-                    const badgeMap = new Map();
-                    if (typeof getPageBadges === 'function') {
-                        try {
-                            getPageBadges().forEach(b => {
-                                const k = (b.name || '').toLowerCase().trim();
-                                if (k) badgeMap.set(k, b);
-                            });
-                        } catch (e) {}
-                    }
-                    if (typeof PREFIX_CATEGORY_MAP !== 'undefined') {
-                        Object.keys(PREFIX_CATEGORY_MAP).forEach(k => {
-                            const lower = k.toLowerCase().trim();
-                            if (!badgeMap.has(lower)) {
-                                const displayName = lower.charAt(0).toUpperCase() + lower.slice(1);
-                                let cls = KNOWN_XF_PREFIXES[lower]
-                                    ? KNOWN_XF_PREFIXES[lower]
-                                    : 'label label--misc';
-                                if (!cls.includes('label')) cls = 'label ' + cls;
-                                badgeMap.set(lower, { name: displayName, type: 'prefix', className: cls, count: 0 });
-                            }
-                        });
-                    }
-                    if (typeof globalPrefixMap !== 'undefined' && globalPrefixMap && globalPrefixMap.size > 0) {
-                        globalPrefixMap.forEach((prefixId, nameKey) => {
-                            const lower = nameKey.toLowerCase().trim();
-                            if (!badgeMap.has(lower)) {
-                                const displayName = lower.charAt(0).toUpperCase() + lower.slice(1);
-                                let cls = KNOWN_XF_PREFIXES[lower]
-                                    ? KNOWN_XF_PREFIXES[lower]
-                                    : 'label label--misc';
-                                if (!cls.includes('label')) cls = 'label ' + cls;
-                                badgeMap.set(lower, { name: displayName, type: 'prefix', className: cls, count: 0 });
-                            }
-                        });
-                    }
-                    if (typeof serverPrefixMap !== 'undefined' && serverPrefixMap && serverPrefixMap.size > 0) {
-                        serverPrefixMap.forEach((prefixId, nameKey) => {
-                            const lower = nameKey.toLowerCase().trim();
-                            if (!badgeMap.has(lower)) {
-                                const displayName = lower.charAt(0).toUpperCase() + lower.slice(1);
-                                let cls = KNOWN_XF_PREFIXES[lower]
-                                    ? KNOWN_XF_PREFIXES[lower]
-                                    : 'label label--misc';
-                                if (!cls.includes('label')) cls = 'label ' + cls;
-                                badgeMap.set(lower, { name: displayName, type: 'prefix', className: cls, count: 0 });
-                            }
-                        });
-                    }
-                    return Array.from(badgeMap.values());
-                };
 
                 // ===== ÍCONES MONOCROMÁTICOS DOS SELECTS =====
                 const SCOPE_ICONS = {
                     everywhere: ICONS.globe,
                     watched: ICONS.star || ICONS.watched,
                     threads: ICONS.chat,
-                    thread: ICONS.comment || ICONS.chat
+                    thread: ICONS.comment || ICONS.chat,
+                    forum: ICONS.chat
                 };
                 const SORT_ICONS = {
                     relevance: ICONS.barChart,
@@ -16941,7 +17526,8 @@
                                 <option value="everywhere">${IS_PT ? 'Todo o fórum' : 'Everywhere'}</option>
                                 <option value="watched">${IS_PT ? 'Tópicos seguidos' : 'Watched'}</option>
                                 <option value="threads">${IS_PT ? 'Tópicos' : 'Threads'}</option>
-                                ${threadId ? `<option value="thread">${IS_PT ? 'Neste tópico' : 'This thread'}</option>` : ''}
+                                <option value="thread">${i18n('This thread')}</option>
+                                <option value="forum">${i18n('This forum')}</option>
                             </select>
                         </div>
                         <div class="smg-search-select-wrap">
@@ -16951,10 +17537,10 @@
                                 <option value="date">${IS_PT ? 'Mais recentes' : 'Newest'}</option>
                             </select>
                         </div>
-                        <label class="smg-ios-toggle" title="${IS_PT ? 'Buscar apenas nos títulos' : 'Search titles only'}">
-                            <input type="checkbox" class="smg-toggle-title-only"${titlesOn ? ' checked' : ''}>
+                        <label class="smg-ios-toggle" title="${i18n('Match every search term in the title')}">
+                            <input type="checkbox" class="smg-toggle-title-only"${cfgTitles ? ' checked' : ''}>
                             <span class="smg-ios-switch"></span>
-                            <span class="smg-ios-label">${IS_PT ? 'Só títulos' : 'Titles only'}</span>
+                            <span class="smg-ios-label">${i18n('Search titles only')}</span>
                         </label>
                         <button type="button" class="smg-search-author-trigger" title="${IS_PT ? 'Filtrar por autor' : 'Filter by author'}" aria-label="${IS_PT ? 'Filtrar por autor' : 'Filter by author'}">
                             ${ICONS.user}
@@ -16990,26 +17576,31 @@
                     if (ic && map[sel.value]) ic.innerHTML = map[sel.value];
                 };
 
-                scopeSelect.value = currentScope;
-                updateSelectIcon(scopeSelect, SCOPE_ICONS);
+                sortSelect.value = cfgOrder ? 'date' : 'relevance';
+                syncSearchToolbar = () => {
+                    updateSelectIcon(scopeSelect, SCOPE_ICONS);
+                    updateSelectIcon(sortSelect, SORT_ICONS);
+                    toggleTitleOnly.disabled = currentScope === 'thread';
+                };
+                applyScopeUI();
+
+                badgeMultiselect = createBadgeMultiselect({
+                    getBadges: getAllSearchBadges, activeBadges: activeSearchBadges, onChange: researchOnFilter,
+                });
+                searchToolbarEl.querySelector('.smg-search-tb-row').insertBefore(badgeMultiselect, authorTrigger);
                 scopeSelect.addEventListener('change', () => {
                     currentScope = scopeSelect.value;
                     updateSelectIcon(scopeSelect, SCOPE_ICONS);
                     applyScopeUI();
                     researchOnFilter();
-                    try { getSearchInput().focus(); } catch (e) {}
                 });
 
-                sortSelect.value = orderDate ? 'date' : 'relevance';
-                updateSelectIcon(sortSelect, SORT_ICONS);
                 sortSelect.addEventListener('change', () => {
-                    orderDate = (sortSelect.value === 'date');
                     updateSelectIcon(sortSelect, SORT_ICONS);
                     researchOnFilter();
                 });
 
                 toggleTitleOnly.addEventListener('change', () => {
-                    titlesOn = toggleTitleOnly.checked;
                     researchOnFilter();
                 });
 
@@ -17095,7 +17686,7 @@
                 if (!inp || !inp.matches || !inp.matches('.smg-tb-search-input, .smg-search-input')) return;
                 const pasted = (e.clipboardData || window.clipboardData)?.getData('text');
                 if (pasted) {
-                    const handle = extractSocialHandle(pasted);
+                    const handle = searchSocialHandle(pasted);
                     if (handle && handle !== pasted.trim()) {
                         e.preventDefault();
                         inp.value = handle;
@@ -17149,6 +17740,7 @@
             window.addEventListener('resize', () => { if (searchOverlay.classList.contains('open') && searchPop.classList.contains('smg-search-pop--drop')) positionDrop(); });
             // arrastar pra baixo fecha o modal de busca (mobile; não no dropdown do desktop)
             addSwipeClose(searchPop, closeSearch, () => searchOverlay.classList.contains('open') && !searchPop.classList.contains('smg-search-pop--drop'));
+            closeDockSearch = closeSearch;
         };
         setupSearch();
 
@@ -17157,46 +17749,194 @@
     // closes setupPostNavigation opened in 12a.
     // Exposes: nothing top-level (local to setupPostNavigation).
     // Depends on: core/02-config (SETTINGS_META, FEATURES), feed/06b-feed-db, feed/22-feed-sync, navigation/12a-dock locals.
-        // ---- settings (engrenagem) ----
+        // Settings are a native modal opened by the dock, options sheet or floating button.
+        const settingsModal = document.createElement('dialog');
+        settingsModal.id = 'smg-settings-modal';
+        settingsModal.setAttribute('aria-labelledby', 'smg-settings-title');
+        const SET_ICONS = {
+            Threads: ICONS.list, Feed: ICONS.feed, Topics: ICONS.gallery, Homepage: ICONS.home,
+            Navigation: ICONS.sliders, Shortcuts: ICONS.keyboard, About: ICONS.info,
+        };
+        const SET_TUNABLES = [
+            { key: 'smg-feed-retention-days', label: i18n('Keep posts for (days)'), desc: i18n('Sets how long followed posts stay in the local feed.'), min: 7, max: 90, def: 30 },
+        ];
+        const qAttr = s => (s || '').toLowerCase().replace(/["<>]/g, '');
+        const setToggleRow = it =>
+            '<label class="smg-set-row" data-q="' + qAttr(i18n(it.label) + ' ' + ((it.desc && (IS_PT ? it.desc.pt : it.desc.en)) || '')) + '">' +
+                '<span class="smg-set-text">' +
+                    '<span class="smg-set-label">' + i18n(it.label) + '</span>' +
+                    (it.desc ? '<span class="smg-set-desc" id="smg-set-desc-' + it.key + '">' + (IS_PT ? it.desc.pt : it.desc.en) + '</span>' : '') +
+                '</span>' +
+                '<input type="checkbox" role="switch" aria-label="' + i18n(it.label) + '" aria-describedby="smg-set-desc-' + it.key + '" data-feat="' + it.key + '"' + (FEATURES[it.key] ? ' checked' : '') + '>' +
+                '<span class="smg-switch" aria-hidden="true"></span>' +
+            '</label>';
+        const setSliderRow = it => {
+            const v = parseInt(gmGet(it.key, ''), 10) || it.def;
+            return '<label class="smg-set-slider" data-q="' + qAttr(it.label + ' ' + it.desc) + '">' +
+                '<span class="smg-set-slidertop"><span class="smg-set-label">' + it.label + '</span><span class="smg-set-val" aria-hidden="true">' + v + '</span></span>' +
+                '<span class="smg-set-desc">' + it.desc + '</span>' +
+                '<input type="range" aria-label="' + it.label + '" data-tune="' + it.key + '" min="' + it.min + '" max="' + it.max + '" step="' + (it.step || 1) + '" value="' + v + '">' +
+            '</label>';
+        };
+        const dbActionsHtml = `
+            <div class="smg-set-action-card" data-q="limpar feed timeline reset posts clear database">
+                <div class="smg-set-text">
+                    <span class="smg-set-label">${IS_PT ? 'Limpar feed' : 'Clear feed'}</span>
+                    <span class="smg-set-desc">${IS_PT ? 'Remove todos os posts salvos localmente no feed e redefine as páginas salvas das threads.' : 'Removes all locally saved feed posts and resets thread saved pages.'}</span>
+                </div>
+                <button type="button" class="smg-set-btn-danger smg-btn-clear-timeline">${IS_PT ? 'Limpar feed' : 'Clear feed'}</button>
+            </div>
+            <div class="smg-set-action-card" data-q="limpar seguidos reset cache watched threads clear database">
+                <div class="smg-set-text">
+                    <span class="smg-set-label">${IS_PT ? 'Limpar Cache de Seguidos' : 'Clear Followed Cache'}</span>
+                    <span class="smg-set-desc">${IS_PT ? 'Limpa a tabela local de tópicos seguidos (apenas dados locais, não deixa de seguir nada no fórum).' : 'Clears local table of followed threads (local data only, does not unfollow anything on forum).'}</span>
+                </div>
+                <button type="button" class="smg-set-btn-danger smg-btn-clear-followed">${IS_PT ? 'Limpar Seguidos' : 'Clear Followed'}</button>
+            </div>`;
+        const versionHtml = '<dl class="smg-set-version" data-q="' + qAttr(i18n('About') + ' ' + i18n('Version')) + '">' +
+            '<dt class="smg-set-label">' + i18n('Version') + '</dt><dd class="smg-set-ver"></dd></dl>';
+        const SET_SECTIONS = SETTINGS_META.concat({ section: 'About', groups: [{ html: versionHtml }] });
+        const dockPositionHtml = '<label class="smg-set-row" data-q="' + qAttr(i18n('Dock position') + ' ' + i18n('Moves the floating dock on desktop and mobile.')) + '">' +
+            '<span class="smg-set-text"><span class="smg-set-label">' + i18n('Dock position') + '</span>' +
+            '<span class="smg-set-desc">' + i18n('Moves the floating dock on desktop and mobile.') + '</span></span>' +
+            '<select class="smg-set-position" aria-label="' + i18n('Dock position') + '">' + DOCK_POSITIONS.map(position =>
+                '<option value="' + position + '">' + i18n(position[0].toUpperCase() + position.slice(1)) + '</option>').join('') +
+            '</select></label>';
+        const dockSizeHtml = '<label class="smg-set-row" data-q="' + qAttr(i18n('Dock size') + ' ' + i18n('Changes the size of the floating dock.')) + '">' +
+            '<span class="smg-set-text"><span class="smg-set-label">' + i18n('Dock size') + '</span>' +
+            '<span class="smg-set-desc">' + i18n('Changes the size of the floating dock.') + '</span></span>' +
+            '<select class="smg-set-size" aria-label="' + i18n('Dock size') + '">' + DOCK_SIZES.map(size =>
+                '<option value="' + size + '">' + i18n(size[0].toUpperCase() + size.slice(1)) + '</option>').join('') +
+            '</select></label>';
+        const setRail = SET_SECTIONS.map((s, i) =>
+            '<button type="button" class="smg-set-tab' + (s.section === 'About' ? ' smg-set-tab--about' : '') + '" aria-pressed="' + (i === 0) + '" aria-controls="smg-settings-section-' + i + '">' +
+                '<span aria-hidden="true">' + (SET_ICONS[s.section] || ICONS.settings) + '</span>' + i18n(s.section) +
+            '</button>').join('');
+        const setGroup = g =>
+            '<div class="smg-set-sub">' +
+                (g.title ? '<h4 class="smg-set-subtitle">' + i18n(g.title) + '</h4>' : '') +
+                '<div class="smg-set-group">' +
+                (g.title === 'Dock' ? dockPositionHtml + dockSizeHtml +
+                    '<div class="smg-set-action-card" data-q="' + qAttr(i18n('Hide dock')) + '">' +
+                    '<button type="button" class="smg-set-reset smg-set-hide-dock">' + i18n('Hide dock') + '</button></div>' : '') +
+                (g.items ? g.items.map(setToggleRow).join('') : '') +
+                (g.title === 'Followed posts' ? SET_TUNABLES.map(setSliderRow).join('') : '') +
+                (g.html || '') +
+                '</div></div>';
+        const setContent = SET_SECTIONS.map((s, i) =>
+            '<section class="smg-set-sec" id="smg-settings-section-' + i + '"' + (i === 0 ? '' : ' hidden') + '>' +
+                '<h3 class="smg-set-sectitle">' + i18n(s.section) + '</h3>' +
+                s.groups.map(setGroup).join('') +
+                (s.section === 'Feed' ? setGroup({ title: 'Local data', html: dbActionsHtml }) : '') +
+            '</section>').join('');
+        settingsModal.innerHTML =
+            '<div class="smg-set-head"><h2 class="smg-set-title" id="smg-settings-title">' + i18n('Settings') + '</h2><button type="button" class="smg-set-x" autofocus aria-label="' + i18n('Close') + '">' + ICONS.close + '</button></div>' +
+            '<div class="smg-set-body">' +
+                '<div class="smg-set-rail" role="group" aria-label="' + i18n('Settings categories') + '">' + setRail + '</div>' +
+                '<div class="smg-set-main">' +
+                    '<div class="smg-set-search"><span class="smg-set-searchic" aria-hidden="true">' + ICONS.search + '</span><input type="search" class="smg-set-q" aria-label="' + i18n('Search settings') + '" placeholder="' + i18n('Search setting…') + '" spellcheck="false" autocomplete="off"></div>' +
+                    '<div class="smg-set-content">' + setContent + '<div class="smg-set-empty" role="status" hidden>' + i18n('No settings found') + '</div></div>' +
+                '</div>' +
+            '</div>' +
+            '<div class="smg-set-foot">' +
+                '<button type="button" class="smg-set-reset">' + i18n('Restore defaults') + '</button>' +
+                '<button type="button" class="smg-set-apply" title="' + i18n('Reload to apply settings') + '">' + i18n('Apply') + '</button>' +
+            '</div>';
+
+        document.body.appendChild(settingsModal);
+        const dockPositionSelect = settingsModal.querySelector('.smg-set-position');
+        dockPositionSelect.value = document.documentElement.dataset.smgDockPosition;
+        dockPositionSelect.addEventListener('change', () => {
+            const position = dockPositionSelect.value;
+            document.documentElement.dataset.smgDockPosition = position;
+            navWrapper.classList.remove('smg-nav-away');
+            gmSet(DOCK_POSITION_KEY, position);
+        });
+
+        const dockSizeSelect = settingsModal.querySelector('.smg-set-size');
+        dockSizeSelect.value = document.documentElement.dataset.smgDockSize;
+        dockSizeSelect.addEventListener('change', () => {
+            const size = dockSizeSelect.value;
+            document.documentElement.dataset.smgDockSize = size;
+            gmSet(DOCK_SIZE_KEY, size);
+        });
+
+        let settingsTrigger;
+        function hideSettings() {
+            settingsModal.close();
+            settingsTrigger?.focus({ preventScroll: true });
+            settingsTrigger = null;
+        }
+        function closeSettings() {
+            if (smgModalClose(settingsModal)) hideSettings();
+        }
+        function openSettings(trigger, sheet) {
+            if (settingsModal.open) return;
+            closePopovers();
+            settingsTrigger = trigger;
+            if (sheet) sheet.classList.remove('open');
+            settingsModal.showModal();
+            smgModalOpen(settingsModal, hideSettings, sheet);
+        }
+
         const setupSettings = () => {
-            btnSettings.addEventListener('click', e => {
-                e.stopPropagation();
-                if (navWrapper.classList.contains('settings-open')) closePopovers();
-                else openDockPop('settings-open');
+            btnSettings.setAttribute('aria-haspopup', 'dialog');
+            btnSettings.addEventListener('click', () => openSettings(btnSettings));
+            settingsModal.addEventListener('cancel', event => {
+                event.preventDefault();
+                closeSettings();
+            });
+            settingsModal.addEventListener('keydown', event => {
+                event.stopPropagation();
+                if (event.key !== 'Escape' || event.isComposing) return;
+                event.preventDefault();
+                closeSettings();
+            });
+            settingsModal.addEventListener('click', event => {
+                if (event.target !== settingsModal) return;
+                const bounds = settingsModal.getBoundingClientRect();
+                if (event.clientX < bounds.left || event.clientX > bounds.right ||
+                    event.clientY < bounds.top || event.clientY > bounds.bottom) closeSettings();
             });
             // toggles (FEATURES)
-            settingsPop.querySelectorAll('input[data-feat]').forEach(inp => {
+            settingsModal.querySelectorAll('input[data-feat]').forEach(inp => {
                 inp.addEventListener('change', () => {
                     const feat = inp.dataset.feat;
                     FEATURES[feat] = inp.checked;
                     saveFeatures();
+                    if (feat === 'dockLabels') document.documentElement.dataset.smgDockLabels = String(inp.checked);
                     if (feat === 'replaceThumbsWithFull') {
                         applyReplaceThumbsWithFull(inp.checked);
                     }
                 });
             });
             // sliders (tunables do feed → gmSet; aplicam na próxima abertura do feed)
-            settingsPop.querySelectorAll('input[data-tune]').forEach(inp => {
+            settingsModal.querySelectorAll('input[data-tune]').forEach(inp => {
                 inp.addEventListener('input', () => {
                     gmSet(inp.dataset.tune, String(inp.value));
                     const badge = inp.parentElement.querySelector('.smg-set-val'); if (badge) badge.textContent = inp.value;
                 });
             });
-            // versão (do gerenciador de userscript)
-            const verEl = settingsPop.querySelector('.smg-set-ver');
-            if (verEl) verEl.textContent = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? 'v' + GM_info.script.version : '';
-            // fechar (×) + recarregar
-            settingsPop.querySelector('.smg-set-x').addEventListener('click', e => { e.stopPropagation(); closePopovers(); });
-            settingsPop.querySelector('.smg-set-reload').addEventListener('click', () => location.reload());
+            const version = typeof GM_info !== 'undefined' ? GM_info.script?.version : null;
+            settingsModal.querySelector('.smg-set-ver').textContent = version ? 'v' + version : i18n('Unavailable');
+            // Settings persist as they change. Applying reloads features that initialize at startup.
+            settingsModal.querySelector('.smg-set-x').addEventListener('click', closeSettings);
+            settingsModal.querySelector('.smg-set-hide-dock').addEventListener('click', () => {
+                closeSettings();
+                hideDock();
+            });
+            settingsModal.querySelector('.smg-set-apply').addEventListener('click', () => location.reload());
             // restaurar padrões: zera FEATURES + tunables e recarrega
-            settingsPop.querySelector('.smg-set-reset').addEventListener('click', () => {
+            settingsModal.querySelector('.smg-set-foot .smg-set-reset').addEventListener('click', () => {
                 if (!confirm(i18n('Restore default settings?'))) return;
                 Object.assign(FEATURES, DEFAULT_FEATURES); saveFeatures();
+                gmSet(DOCK_POSITION_KEY, 'bottom');
+                gmSet(DOCK_SIZE_KEY, 'standard');
                 SET_TUNABLES.forEach(t => gmSet(t.key, ''));   // limpa → volta ao default no código
                 location.reload();
             });
             // limpeza do banco de dados (aba Feed)
-            const btnClearTimeline = settingsPop.querySelector('.smg-btn-clear-timeline');
+            const btnClearTimeline = settingsModal.querySelector('.smg-btn-clear-timeline');
             if (btnClearTimeline) {
                 btnClearTimeline.addEventListener('click', () => {
                     if (!confirm(IS_PT ? 'Limpar todos os posts salvos no feed e resetar páginas salvas?' : 'Clear all saved feed posts and reset saved pages?')) return;
@@ -17205,7 +17945,7 @@
                     });
                 });
             }
-            const btnClearFollowed = settingsPop.querySelector('.smg-btn-clear-followed');
+            const btnClearFollowed = settingsModal.querySelector('.smg-btn-clear-followed');
             if (btnClearFollowed) {
                 btnClearFollowed.addEventListener('click', () => {
                     if (!confirm(IS_PT ? 'Limpar a tabela local de tópicos seguidos? (Isso NÃO deixará de seguir nada no fórum)' : 'Clear local cache of followed threads? (This will NOT unfollow anything on the forum)')) return;
@@ -17215,37 +17955,41 @@
                 });
             }
             // rail de categorias + busca (filtra entre todas)
-            const setTabs = Array.prototype.slice.call(settingsPop.querySelectorAll('.smg-set-tab'));
-            const setSecs = Array.prototype.slice.call(settingsPop.querySelectorAll('.smg-set-sec'));
-            const setEmpty = settingsPop.querySelector('.smg-set-empty');
-            const setQ = settingsPop.querySelector('.smg-set-q');
-            const setContentEl = settingsPop.querySelector('.smg-set-content');
+            const setTabs = Array.prototype.slice.call(settingsModal.querySelectorAll('.smg-set-tab'));
+            const setSecs = Array.prototype.slice.call(settingsModal.querySelectorAll('.smg-set-sec'));
+            const setEmpty = settingsModal.querySelector('.smg-set-empty');
+            const setQ = settingsModal.querySelector('.smg-set-q');
+            const setContentEl = settingsModal.querySelector('.smg-set-content');
             let setActive = 0;
             function setShowTab(i) {
-                setActive = i; if (setQ) setQ.value = ''; settingsPop.classList.remove('searching'); if (setEmpty) setEmpty.hidden = true;
-                setSecs.forEach((s, j) => { s.hidden = j !== i; s.querySelectorAll('[data-q]').forEach(r => { r.style.display = ''; }); });
-                setTabs.forEach((t, j) => t.classList.toggle('active', j === i));
+                setActive = i;
+                setQ.value = '';
+                setEmpty.hidden = true;
+                setSecs.forEach((s, j) => { s.hidden = j !== i; s.querySelectorAll('.smg-set-sub, [data-q]').forEach(r => { r.hidden = false; }); });
+                setTabs.forEach((t, j) => t.setAttribute('aria-pressed', String(j === i)));
                 if (setContentEl) setContentEl.scrollTop = 0;
             }
             setTabs.forEach((t, i) => t.addEventListener('click', e => { e.stopPropagation(); setShowTab(i); }));
             if (setQ) {
-                setQ.addEventListener('keydown', e => e.stopPropagation());
                 setQ.addEventListener('input', () => {
                     const term = setQ.value.trim().toLowerCase();
                     if (!term) { setShowTab(setActive); return; }
-                    settingsPop.classList.add('searching'); setTabs.forEach(t => t.classList.remove('active'));
+                    setTabs.forEach(t => t.setAttribute('aria-pressed', 'false'));
+                    setContentEl.scrollTop = 0;
                     let any = false;
                     setSecs.forEach(s => {
-                        let vis = false;
-                        s.querySelectorAll('[data-q]').forEach(r => { const m = r.getAttribute('data-q').indexOf(term) !== -1; r.style.display = m ? '' : 'none'; if (m) { vis = true; any = true; } });
-                        s.hidden = !vis;
+                        s.querySelectorAll('.smg-set-sub').forEach(group => {
+                            const rows = Array.from(group.querySelectorAll('[data-q]'));
+                            rows.forEach(row => { row.hidden = !row.dataset.q.includes(term); });
+                            group.hidden = rows.every(row => row.hidden);
+                        });
+                        s.hidden = !s.querySelector('.smg-set-sub:not([hidden])');
+                        if (!s.hidden) any = true;
                     });
                     if (setEmpty) setEmpty.hidden = any;
                 });
             }
 
-            // FAB de configurações: nas páginas onde a dock fica escondida (baronly no desktop), garante
-            // acesso ao mod. Clique → revela a dock (só a engrenagem) + abre o settings. O closePopovers reseta.
             syncSettingsFab();
         };
         function syncSettingsFab() {
@@ -17261,12 +18005,8 @@
                 fab.title = i18n('Settings');
                 fab.setAttribute('aria-label', i18n('Settings'));
                 fab.innerHTML = '<span class="smg-nav-ico">' + ICONS.settings + '</span>';   // mesmo wrapper da dock (fill:none → outline, não blob)
-                fab.addEventListener('click', e => {
-                    e.stopPropagation();
-                    if (navWrapper.classList.contains('settings-open')) { closePopovers(); return; }
-                    closePopovers();
-                    navWrapper.classList.add('smg-dock-show', 'settings-open');
-                });
+                fab.setAttribute('aria-haspopup', 'dialog');
+                fab.addEventListener('click', () => openSettings(fab));
                 document.body.appendChild(fab);
             }
         }
@@ -17931,13 +18671,15 @@
         };
         setupListSortAndFilter();
 
-        // fecha os popovers da dock (goto/config/filtro de lista/ordenação) ao clicar fora — o search tem backdrop próprio
+        // The dock popovers share outside-click and Escape handling.
         smgPopover({
-            inside: t => [gotoPop, settingsPop, listFilterPop, sortPop, btnGoto, btnSettings, btnListFilter, btnListFilterM, btnListSort, btnListSortM]
+            inside: t => [mobilePagePop, postSortPop, listFilterPop, sortPop, ...pageTriggers, ...sortTriggers, btnListFilter, btnListFilterM, btnListSort, btnListSortM]
                 .some(el => el && el.contains(t))
+                || threadActions.contains(t) || btnThreadMore.contains(t) || btnThreadMoreM.contains(t)
                 || !!(t.closest && t.closest('.filterBar')),   // exceção: não fecha ao usar o loader nativo
-            isOpen: () => ['goto-open', 'settings-open', 'listfilter-open', 'listsort-open'].some(c => navWrapper.classList.contains(c)),
+            isOpen: () => !threadActions.hidden || !!dockControlPopover || ['listfilter-open', 'listsort-open'].some(c => navWrapper.classList.contains(c)),
             close: () => closePopovers(),
+            place: () => { placeThreadActions(); placeDockControl(); },
         });
 
         // ---- helpers de post ----
@@ -17948,14 +18690,6 @@
             lastScanHeight = h;
             const p = queryDockPosts();
             if (p.length > posts.length) posts = p;
-        }
-        // estado dos botões prev/next/goto: depende só de constantes capturadas no mount → seta 1× (não no scroll)
-        function updatePostButtonsState() {
-            btnPageFirst.disabled = !pageJump || pageJump.current <= 1;
-            btnPagePrev.disabled = !pageJump || pageJump.current <= 1;
-            btnPageNext.disabled = !pageJump || pageJump.current >= pageJump.max;
-            btnPageLast.disabled = !pageJump || pageJump.current >= pageJump.max;
-            btnGoto.disabled = !pageJump;
         }
         // sondagem "cheguei no fim da lista?" (scroll infinito anexou posts) — throttled 800ms.
         // O estado dos botões é constante; o scroll só verifica quando o último post
@@ -17976,7 +18710,7 @@
 
         // ---- watch thread ----
         function getWatchButton() {
-            return document.querySelector('.buttonGroup a[data-sk-watch][data-sk-unwatch]');
+            return document.querySelector('.p-body :is(.buttonGroup, .p-title-pageAction) [data-sk-watch][data-sk-unwatch]');
         }
 
         const paintWatch = on => {
@@ -18011,40 +18745,41 @@
         updateWatchIcon();
 
         // ---- paginação ----
-        btnPageFirst.addEventListener('click', () => { if (pageJump) dockGo(jumpUrl(1)); });
-        btnPagePrev.addEventListener('click', () => { if (pageJump && pageJump.current > 1) dockGo(jumpUrl(pageJump.current - 1)); });
-        btnPageNext.addEventListener('click', () => { if (pageJump && pageJump.current < pageJump.max) dockGo(jumpUrl(pageJump.current + 1)); });
-        btnPageLast.addEventListener('click', () => { if (pageJump) dockGo(jumpUrl(pageJump.max)); });
-
         // ---- sort ----
         function updateSortIcon() {
-            const sortTip = sortIsDate
-                ? (IS_PT ? 'Ordenação atual: por data. Clique para ordenar por reações' : 'Current sort: by date. Click to sort by reactions')
-                : (IS_PT ? 'Ordenação atual: por reações. Clique para ordenar por data' : 'Current sort: by reactions. Click to sort by date');
-            [btnSort, btnSortM].filter(Boolean).forEach(b => {
-                setBtnIcon(b, sortIsDate ? ICONS.sort : (ICONS.heart || ICONS.sort));
-                setBtnLabel(b, sortTip);
-                const t = b.querySelector('.smg-nav-btn-text');
-                if (t) t.textContent = i18n(sortIsDate ? 'Date' : 'Reactions');
-                b.classList.toggle('smg-active', !sortIsDate && !b.classList.contains('smg-sort-seg'));
-                setSortSegments(b, sortIsDate);
+            const label = i18n('Sort by') + ' · ' + i18n(sortIsDate ? 'Date' : 'Reactions');
+            sortTriggers.forEach(trigger => {
+                setBtnIcon(trigger, sortIsDate ? ICONS.sortDate : ICONS.flame);
+                setBtnLabel(trigger, label);
+            });
+            const selected = sortIsDate ? 'date' : 'reactions';
+            postSortPop.querySelectorAll('button').forEach(option => {
+                option.setAttribute('aria-pressed', String(option.dataset.sort === selected));
             });
         }
 
-        btnSort.addEventListener('click', e => {
-            if (sortSegClickIsNoop(e, sortIsDate)) return;   // clicou na ordenação que já está valendo
-            sortIsDate = !sortIsDate;
+        function choosePostSort(wantDate) {
+            if (wantDate === sortIsDate) return;
+            const targetUrl = getSortHref(wantDate);
+            if (!targetUrl) return;
+            sortIsDate = wantDate;
             updateSortIcon();
-            const targetUrl = getSortHref(sortIsDate);
-            if (targetUrl) {
-                dockGo(targetUrl);
-            }
+            dockGo(targetUrl);
+        }
+
+        sortTriggers.forEach(trigger => trigger.addEventListener('click', () => {
+            if (isThread) toggleDockControl(trigger, postSortPop, postSortPop.querySelector('[aria-pressed="true"]'));
+        }));
+        postSortPop.querySelectorAll('button').forEach(option => {
+            option.addEventListener('click', () => {
+                closeDockControl(true);
+                choosePostSort(option.dataset.sort === 'date');
+            });
         });
 
         updateSortIcon();
 
         // ---- estado inicial dos botões (1×) + sondagem de fim-de-lista no scroll ----
-        updatePostButtonsState();
 
         onScrollRaf(pollEndOfList);
     }
@@ -18075,18 +18810,21 @@
         const sp = new URLSearchParams(location.search);
         const q0 = sp.get('q') || '';
         const by0 = sp.get('c[users]') || '';
-        if (!q0 && !by0) return;   // busca sem params reconstruíveis (ex.: /search/member) → não monta
+        if (!q0 && !by0 && !Array.from(sp.keys()).some(key => key.startsWith('c['))) return;   // busca sem params reconstruíveis (ex.: /search/member) → não monta
         rsPanelDone = true;
 
         // estado atual lido da URL
-        let titlesOn = sp.get('c[title_only]') === '1';
+        const nativeTitles = sp.get('c[title_only]') === '1';
+        let titlesOn = nativeTitles;
         let orderDate = (sp.get('o') || '') === 'date';
         const nodeIds = [];
         sp.forEach((v, k) => { if (/^c\[nodes\]/.test(k) && v) nodeIds.push(v); });
         const inThread = sp.get('c[thread]') || '';
         const tParam = sp.get('t') || '';
-        let scope = inThread ? 'thread' : nodeIds.length ? 'forum' : tParam === 'thread' ? 'threads' : tParam ? 'type' : 'everywhere';
+        let scope = inThread ? 'thread' : nodeIds.length ? 'forum' : sp.get('c[watched]') === '1' ? 'watched'
+            : tParam === 'thread' ? 'threads' : tParam ? 'type' : 'everywhere';
         const SCOPES = [{ v: 'everywhere', label: i18n('Everywhere') }, { v: 'threads', label: i18n('Threads') }];
+        if (isLoggedIn() || scope === 'watched') SCOPES.push({ v: 'watched', label: i18n('Watched') });
         if (nodeIds.length) SCOPES.push({ v: 'forum', label: i18n('This forum') });
         if (inThread) SCOPES.push({ v: 'thread', label: i18n('This thread') });
         if (scope === 'type') SCOPES.push({ v: 'type', label: tParam });   // tipo sem UI própria (profile_post…) — preserva como veio
@@ -18111,9 +18849,9 @@
                     '<span class="smg-search-order-ic">' + svgIcon('<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>') + '</span>' +
                     '<span class="smg-search-order-cur"></span>' +
                 '</button>' +
-                '<button type="button" class="smg-search-switch" role="switch" title="Search thread titles only (ignores post text)">' +
+                '<button type="button" class="smg-search-switch" role="switch" title="Match every search term in the title">' +
                     '<span class="smg-search-switch-track"><span class="smg-search-switch-thumb"></span></span>' +
-                    '<span>Titles only</span>' +
+                    '<span>' + i18n('Search titles only') + '</span>' +
                 '</button>' +
                 '<button type="button" class="smg-search-author-btn" aria-label="Author" title="Filter by author">' + svgIcon('<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>') + '</button>' +
                 '<a class="smg-search-adv" title="Advanced" aria-label="Advanced">' + ICONS.sliders + '</a>' +
@@ -18140,27 +18878,33 @@
 
         function submit() {
             const q = qInput.value.trim(), by = byInput.value.trim();
-            const finalKeywords = (typeof buildFlexibleKeywords === 'function') ? buildFlexibleKeywords(q, titlesOn) : ((typeof window !== 'undefined' && typeof window.buildFlexibleKeywords === 'function') ? window.buildFlexibleKeywords(q, titlesOn) : q);
+            const terms = q === q0 ? q.replace(/\s+OR\s+/g, ' ') : q;
+            const finalKeywords = titlesOn && scope !== 'thread' ? searchWords(searchSocialHandle(terms)).join(' ')
+                : q === q0 ? q0 : flexibleSearchKeywords(q, (localStorage.getItem('smg-search-like') ?? '1') === '1');
             const fields = [['keywords', finalKeywords]];
             if (scope === 'threads') fields.push(['search_type', 'thread']);
             else if (scope === 'type' && tParam) fields.push(['search_type', tParam]);
-            else if (scope === 'thread' && inThread) fields.push(['c[thread]', inThread]);
+            else if (scope === 'thread' && inThread) fields.push(['c[thread]', inThread], ['search_type', 'post']);
+            else if (scope === 'watched') {
+                fields.push(['c[watched]', '1']);
+                if (tParam) fields.push(['search_type', tParam]);
+            }
             else if (scope === 'forum') {
                 nodeIds.forEach((id, i) => fields.push(['c[nodes][' + i + ']', id]));
                 const cn = sp.get('c[child_nodes]'); if (cn) fields.push(['c[child_nodes]', cn]);
             }
-            if (titlesOn) fields.push(['c[title_only]', '1']);
+            if (titlesOn && scope !== 'thread') fields.push(['c[title_only]', '1']);
             if (by) fields.push(['c[users]', by]);
             if (orderDate) fields.push(['order', 'date']);   // omitido = relevance (default do XF)
             // o resto da URL passa direto (newer_than/prefixos/…) — só ficam de fora as chaves com UI própria acima
             sp.forEach((v, k) => {
                 if (k === 'q' || k === 't' || k === 'o' || k === 'g' || k === 'page' || k === 'searchform'
-                    || k === 'c[users]' || k === 'c[title_only]' || k === 'c[thread]' || k === 'c[child_nodes]' || /^c\[nodes\]/.test(k)) return;
+                    || k === 'c[users]' || k === 'c[title_only]' || k === 'c[thread]' || k === 'c[watched]' || k === 'c[child_nodes]' || /^c\[nodes\]/.test(k)) return;
                 fields.push([k, v]);
             });
             if (sp.get('g')) fields.push(['grouped', sp.get('g')]);   // g (URL) ⇄ grouped (form)
             const qsForm = document.querySelector('form[data-xf-init="quick-search"]');
-            const action = qsForm?.getAttribute('action') || '/search/search';
+            const action = forumSearchAction();
             const token = qsForm?.querySelector('input[name="_xfToken"]')?.value
                 || document.querySelector('input[name="_xfToken"]')?.value
                 || document.documentElement.getAttribute('data-csrf') || '';
@@ -18200,17 +18944,25 @@
         function paintOrder() {
             const lbl = i18n(orderDate ? 'Date' : 'Relevance');
             orderCur.textContent = lbl;
-            const onReactions = !orderDate;
-            const tip = onReactions
-                ? (IS_PT ? 'Ordenação atual: por reações. Clique para ordenar por data' : 'Current sort: by reactions. Click to sort by date')
-                : (IS_PT ? 'Ordenação atual: por data. Clique para ordenar por reações' : 'Current sort: by date. Click to sort by reactions');
+            const tip = !orderDate
+                ? (IS_PT ? 'Ordenação atual: por relevância. Clique para ordenar por data' : 'Current sort: by relevance. Click to sort by date')
+                : (IS_PT ? 'Ordenação atual: por data. Clique para ordenar por relevância' : 'Current sort: by date. Click to sort by relevance');
             orderBtn.title = tip; orderBtn.setAttribute('aria-label', tip);
         }
         orderBtn.addEventListener('click', () => { orderDate = !orderDate; paintOrder(); submit(); });
 
         // SÓ TÍTULOS — switch; trocar aplica na hora
         function paintTitles() { titlesSw.classList.toggle('on', titlesOn); titlesSw.setAttribute('aria-checked', titlesOn ? 'true' : 'false'); }
-        titlesSw.addEventListener('click', () => { titlesOn = !titlesOn; paintTitles(); submit(); });
+        titlesSw.addEventListener('click', () => {
+            titlesOn = !titlesOn;
+            paintTitles();
+            if ((nativeTitles && !titlesOn) || qInput.value.trim() !== q0 || byInput.value.trim() !== by0) {
+                submit();
+                return;
+            }
+            saveSearchFilters();
+            applyFilters();
+        });
 
         // AUTOR — ícone 👤 revela o campo (aplica no Enter/Buscar)
         function syncAuthor() { authorBtn.classList.toggle('has-value', !!byInput.value.trim()); }
@@ -18226,53 +18978,93 @@
         [qInput, byInput].forEach(inp => inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }));
         panel.querySelector('.smg-search-go').addEventListener('click', submit);
 
+        titlesSw.disabled = scope === 'thread';
         paintScope(); paintOrder(); paintTitles(); syncAuthor();
 
-        // Dropdown Multiselect de badges para filtragem instantânea nos resultados da busca
-        const searchRows = Array.from(document.querySelectorAll('.block-container .block-row, .block-container .contentRow, .structItemContainer .structItem--thread, .block-row, .contentRow'))
-            .filter((row, idx, arr) => !row.closest('#smg-rs-panel, .smg-rs-panel') && !arr.some(other => other !== row && other.contains(row)));
+        const rowRoots = new Set();
+        const searchRows = [];
+        document.querySelectorAll('.p-body-main .block-body .contentRow, .p-body-main .structItem--thread').forEach(row => {
+            const link = searchTitleLink(row);
+            const root = row.closest('.block-row, .structItem--thread') || row;
+            if (!link || rowRoots.has(root)) return;
+            rowRoots.add(root);
+            searchRows.push({ root, title: searchTitleText(link), badges: extractRowBadges(root) });
+        });
+        const badgeMap = new Map();
+        const groups = new Map();
+        searchRows.forEach(row => {
+            row.badges.forEach(badge => badgeMap.set(searchBadgeKey(badge.name), badge));
+            const parent = row.root.parentElement;
+            if (!groups.has(parent)) groups.set(parent, []);
+            groups.get(parent).push(row);
+        });
 
-        if (searchRows.length > 0) {
-            const badgeMap = new Map();
-            searchRows.forEach(row => {
-                const bList = extractRowBadges(row);
-                bList.forEach(b => {
-                    const k = b.name.toLowerCase();
-                    if (!badgeMap.has(k)) {
-                        badgeMap.set(k, { name: b.name, type: b.type, className: b.className, style: b.style, count: 0 });
-                    }
-                    badgeMap.get(k).count++;
-                });
-            });
-
-            if (badgeMap.size > 0) {
-                const activeSearchBadges = new Set();
-                const sortedBadges = Array.from(badgeMap.values()).sort((a, b) => b.count - a.count);
-
-                const applySearchBadgeFilter = () => {
-                    const activeSelectedTags = new Set(Array.from(activeSearchBadges).map(normalizeTag));
-                    searchRows.forEach(row => {
-                        const bList = extractRowBadges(row);
-                        const threadTags = bList.map(b => normalizeTag(b.name));
-                        const match = activeSelectedTags.size === 0 || threadTags.some(t => activeSelectedTags.has(t));
-                        row.style.display = match ? '' : 'none';
-                    });
-                };
-
-                const ms = createBadgeMultiselect({
-                    badges: sortedBadges,
-                    activeBadges: activeSearchBadges,
-                    placeholder: i18n('Search tags…'),
-                    buttonLabel: i18n('Tags'),
-                    onChange: () => applySearchBadgeFilter()
-                });
-                if (ms) {
-                    const msEl = ms.container || ms;
-                    const toolbar = panel.querySelector('.smg-search-toolbar');
-                    if (toolbar && orderBtn) toolbar.insertBefore(msEl, orderBtn);
-                    else panel.appendChild(msEl);
-                }
+        const query = searchWords(q0.replace(/\s+OR\s+/g, ' '));
+        const prefix = (localStorage.getItem('smg-search-like') ?? '1') === '1';
+        const titleMatches = new Set(orderSearchResults(searchRows, query, { titles: true, date: true, prefix }));
+        const activeBadges = new Set();
+        const filterKey = 'smg-search-page-tags';
+        const filterUrl = new URL(location.href);
+        filterUrl.searchParams.delete('page');
+        filterUrl.pathname = filterUrl.pathname.replace(/\/page-\d+\/?$/, '/');
+        filterUrl.hash = '';
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(filterKey) || 'null');
+            if (saved?.url === filterUrl.href) {
+                if (Array.isArray(saved.badges)) saved.badges.filter(badge => typeof badge === 'string').forEach(badge => activeBadges.add(badge));
+                if (typeof saved.titles === 'boolean') titlesOn = saved.titles;
+                paintTitles();
             }
+        } catch {}
+        function saveSearchFilters() {
+            try { sessionStorage.setItem(filterKey, JSON.stringify({ url: filterUrl.href, badges: [...activeBadges], titles: titlesOn })); }
+            catch {}
+        }
+        const empty = document.createElement('div');
+        empty.className = 'smg-search-noresults';
+        empty.setAttribute('role', 'status');
+        empty.hidden = true;
+        empty.textContent = i18n('No results with selected filters');
+        const applyFilters = () => {
+            const strictTitle = titlesOn && scope !== 'thread' && query.length > 0;
+            const activeKeys = new Set([...activeBadges].map(searchBadgeKey));
+            searchRows.forEach(row => {
+                const matchesTags = !activeKeys.size || row.badges.some(badge => activeKeys.has(searchBadgeKey(badge.name)));
+                row.root.classList.toggle('smg-search-filtered-out', !matchesTags || (strictTitle && !titleMatches.has(row)));
+            });
+            empty.hidden = !searchRows.length || (!activeKeys.size && !strictTitle) || !searchRows.every(row => row.root.classList.contains('smg-search-filtered-out'));
+        };
+        if (!orderDate && query.length) {
+            groups.forEach(rows => {
+                const ordered = orderSearchResults(rows, query, {
+                    titles: false, date: false, prefix,
+                });
+                if (ordered.every((row, index) => row === rows[index])) return;
+                const slots = rows.map(row => {
+                    const slot = document.createComment('');
+                    row.root.before(slot);
+                    return slot;
+                });
+                slots.forEach((slot, i) => slot.replaceWith(ordered[i].root));
+            });
+        }
+        activeBadges.forEach(name => {
+            const key = searchBadgeKey(name);
+            if (!badgeMap.has(key)) badgeMap.set(key, { name, type: 'tag', className: 'tagItem' });
+        });
+        if (badgeMap.size) {
+            const ms = createBadgeMultiselect({
+                badges: [...badgeMap.values()], activeBadges,
+                onChange: () => {
+                    saveSearchFilters();
+                    applyFilters();
+                },
+            });
+            panel.querySelector('.smg-search-toolbar').insertBefore(ms, orderBtn);
+        }
+        if (searchRows.length) {
+            header.after(empty);
+            applyFilters();
         }
 
         // monta logo abaixo da linha de termos do header (ou do título, se ela não existir)
@@ -18306,6 +19098,7 @@
         // intercepta o clique nas imagens (capture, pra ganhar do lightbox nativo do XenForo)
         window.addEventListener('click', e => {
             if (!e.target.closest) return;
+            if (e.target.closest('.smg-gif-open, .smg-gif-player')) return;
             let img = e.target.closest('img.bbImage, .bbImage');
             if (!img) {
                 // imagem ÚNICA (inline) fica dentro de <a href=imagem target=_blank>; o <a> é block e mais largo que a img
@@ -18350,7 +19143,7 @@
     // FEATURE: modo mídia — a mídia da thread num overlay com DUAS vistas sobre UMA lista
     //
     // Mapa interno:
-    //   coleta ....... feedEmbedUrl · collectMediaFrom (acha imgs/vídeos/embeds num root)
+    //   coleta ....... collectMediaFrom (acha imgs/vídeos/embeds num root)
     //   lista ........ mediaState + galFetch/galRenderPage (páginas da thread → itens, em ordem de post)
     //   galeria ...... gal* (galPageUrl/Observe/Tile/RenderPage/JumpTo/…) — vista padrão, mosaico por página
     //   overlay ...... mediaRoot (root + dock + Esc) · openMedia/openMediaFeed/closeMedia · setMediaView
@@ -18358,30 +19151,51 @@
     //                  buildSlide, addItems, mute/filtro
     // =========================================================
 
-    // autoplay + mudo nos players suportados (param na URL; o iframe já tem allow="autoplay")
-    function feedEmbedUrl(url, muted) {
+    // YouTube supports starting a muted embed. For providers whose audio the parent
+    // cannot control, defer the frame itself until an explicit play action.
+    function parseViewerMediaUrl(src) {
         try {
-            const u = new URL(url);
-            const q = new URLSearchParams(u.search);
-            if (/redgifs/i.test(u.hostname)) { q.set('autoplay', '1'); q.set('muted', muted ? '1' : '0'); }
-            else if (/turbo\.cr/i.test(u.hostname)) { q.set('autoplay', '1'); }      // mute: sem param conhecido
-            else if (/imagepond\.net/i.test(u.hostname)) { q.set('autoplay', '1'); } // mute: sem param conhecido
-            else if (/youtube|youtu\.be/i.test(u.hostname)) { q.set('autoplay', '1'); q.set('mute', muted ? '1' : '0'); }
-            else return url;
-            u.search = q.toString();
-            return u.toString();
-        } catch { return url; }
+            const url = new URL(src, location.href);
+            return /^https?:$/.test(url.protocol) ? url : null;
+        } catch { return null; }
     }
 
+    function makeViewerFrame(src, autoplay, mute) {
+        const url = parseViewerMediaUrl(src);
+        if (!url) return null;
+        url.searchParams.set('autoplay', autoplay ? '1' : '0');
+        if (mute) url.searchParams.set('mute', '1');
+        const frame = document.createElement('iframe');
+        frame.src = url.href;
+        frame.title = i18n('Video player');
+        frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+        frame.allowFullscreen = true;
+        return frame;
+    }
 
+    function makeProviderPlay(src, onPlay) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'smg-provider-load';
+        button.textContent = i18n('Play video');
+        button.addEventListener('click', event => {
+            event.stopPropagation();
+            const frame = makeViewerFrame(src, true, false);
+            if (!frame) return;
+            button.replaceWith(frame);
+            onPlay?.();
+            frame.focus({ preventScroll: true });
+        });
+        return button;
+    }
 
     // extrai mídia (imagens + embeds) de um documento/elemento — vale na página viva e em páginas buscadas
     function collectMediaFrom(root) {
         const items = [];
         const local = new Set();
-        const add = (type, url) => { if (url && !local.has(url)) { local.add(url); items.push({ type, url }); } };
+        const add = (type, url, native) => { if (url && !local.has(url)) { local.add(url); items.push({ type, url, native }); } };
 
-        root.querySelectorAll('img.bbImage, video.smg-rg-v, iframe.saint-iframe, iframe[src*="turbo.cr"], iframe[src*="saint"], iframe[src*="imagepond.net"], span[data-s9e-mediaembed] iframe, span[data-s9e-mediaembed-iframe], .generic2wide-iframe-div iframe, .generic2wide-iframe-div[onclick*="redgifs"], .bbCodeBlock--unfurl[data-url], a[href*="turbo.cr/"]:not(.smg-turbo-fallback), a[href*="saint.cr/"]:not(.smg-turbo-fallback), a[href*="saint2.cr/"]:not(.smg-turbo-fallback), a[href*="saint.su/"]:not(.smg-turbo-fallback), a[href*="saint2.su/"]:not(.smg-turbo-fallback)').forEach(el => {
+        root.querySelectorAll('img.bbImage, video.smg-rg-v, iframe.saint-iframe, iframe[src*="turbo.cr"], iframe[src*="saint"], iframe[src*="imagepond.net"], span[data-s9e-mediaembed] iframe, span[data-s9e-mediaembed-iframe], iframe[src*="cyberdrop."], .generic2wide-iframe-div iframe, .generic2wide-iframe-div[onclick*="redgifs"], .bbCodeBlock--unfurl[data-url], a[href*="turbo.cr/"]:not(.smg-turbo-fallback), a[href*="saint.cr/"]:not(.smg-turbo-fallback), a[href*="saint2.cr/"]:not(.smg-turbo-fallback), a[href*="saint.su/"]:not(.smg-turbo-fallback), a[href*="saint2.su/"]:not(.smg-turbo-fallback)').forEach(el => {
             if (el.closest('[hidden]')) return;
             // FORMA CRUA (a galeria re-busca a página do servidor, SEM nosso processamento):
             if (el.matches('span[data-s9e-mediaembed-iframe]')) {   // redgifs = <span data-s9e-mediaembed-iframe='[...,"src","https:\/\/…/ifr/ID"]'> (sem <iframe> nem .generic2wide)
@@ -18411,7 +19225,13 @@
                 add('image', url);
             } else if (el.tagName === 'VIDEO') {   // nosso player já montado: redgifs pelo id; turbo (Simp nativo) pelo _rgFeed
                 if (el.dataset.rgid) add('embed', 'https://www.redgifs.com/ifr/' + el.dataset.rgid);
-                else if (el._rgFeed) add('embed', el._rgFeed);
+                else if (el._rgFeed) {
+                    const native = el._rgUrl ? {
+                        src: el._rgUrl, referer: el._rgRef, referrerPolicy: el._rgKeepRef,
+                        source: el._rgSource, poster: el.getAttribute('poster'), external: el._rgExt,
+                    } : null;
+                    add('embed', el._rgFeed, native);
+                }
             } else if (el.tagName === 'IFRAME') {
                 let src = absUrl(el.getAttribute('src') || '');
                 if (src) {
@@ -18538,15 +19358,6 @@
                 if (tile.dataset.loaded) return;
                 tile.dataset.loaded = '1';
                 const ph = tile.querySelector('.smg-gallery-play'); if (ph) ph.remove();
-                const toIframe = () => {
-                    if (!tile.isConnected || tile.querySelector('.smg-rg, iframe')) return;
-                    const iframe = document.createElement('iframe');
-                    iframe.src = it.url;
-                    iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;';
-                    iframe.allowFullscreen = true;
-                    iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen');
-                    tile.insertBefore(iframe, maxBtn);
-                };
                 // tile ganha o aspect REAL do vídeo (vertical = tile alto, não esmagado em 16:9)
                 // (acima da tela a grade devolve a diferença no scroll: mediaResizeKeep, 08-images-masonry)
                 const setRelh = (w, h) => {
@@ -18565,8 +19376,8 @@
                     tile.insertBefore(wrap, maxBtn);
                     fitTile(video);
                     rgStart(video, true);
-                } else {   // imagepond/youtube/etc → iframe (não temos player nativo)
-                    toIframe();
+                } else {   // A click starts provider playback in the gallery tile.
+                    tile.insertBefore(makeProviderPlay(it.url), maxBtn);
                     // turbo: o iframe nasce 16:9; a thumb do og:image da /embed/ tem a proporção do vídeo (a MESMA
                     // busca do turbo no post, turboThumbSize, com cache por id) → tile vertical sem tarjas
                     const tid = GMX && (it.url.match(/turbo\.cr\/embed\/([a-zA-Z0-9_-]+)/) || [])[1];
@@ -18600,6 +19411,7 @@
     function galClearScroller(sc) {
         sc.querySelectorAll('.smg-gallery-cols').forEach(masonryUnmount);
         sc.innerHTML = '';
+        sc.parentElement.querySelector('.smg-feed-strip')?.replaceChildren();
     }
     function galMakeSection(n, skel) {
         const sec = document.createElement('div');
@@ -18640,6 +19452,8 @@
         // layout SÍNCRONO dentro do mutate: o galKeepStable mede a altura nova logo depois
         galKeepStable(keep, () => { cols.innerHTML = ''; cols.appendChild(frag); sec.classList.remove('is-skel'); masonryLayout(cols); });
         mediaState.items = where === 'prepend' ? fresh.concat(mediaState.items) : mediaState.items.concat(fresh);
+        galAddPreviews(fresh, where);
+
         // a vista Feed (se montada) recebe o que entrou no FIM da lista; um prepend ela pega ao ser remontada
         const fd = where === 'append' && document.getElementById('smg-feed');
         if (fd && fd._ctrl) fd._ctrl.addItems(fresh);
@@ -18673,8 +19487,16 @@
         const sec = galMakeSection(n, true);
         const cols = sec.querySelector('.smg-gallery-cols');
         for (let i = 0; i < 9; i++) cols.appendChild(galSkelTile(i));
-        if (where === 'prepend') { galKeepStable(sc.firstElementChild, () => sc.insertBefore(sec, sc.firstChild)); mediaState.lo = n; }
-        else { sc.appendChild(sec); mediaState.hi = Math.max(mediaState.hi, n); }
+        if (where === 'prepend') {
+            galKeepStable(sc.firstElementChild, () => {
+                sc.prepend(sec);
+                masonryRefresh(cols);
+            });
+            mediaState.lo = n;
+        } else {
+            sc.appendChild(sec);
+            mediaState.hi = Math.max(mediaState.hi, n);
+        }
         galUpdatePager();
         fetchDoc(galPageUrl(n, mediaState.order), { credentials: 'same-origin' })   // SEM X-Requested-With: garante a página COMPLETA (com paginador), igual ao infinite scroll
             .then(doc => {
@@ -18722,7 +19544,7 @@
             else break;
         }
         mediaState.viewPage = page;
-        if (galDockGotoBtn) setBtnIcon(galDockGotoBtn, `${page} / ${(mediaState && mediaState.max) || page}`);
+        if (galDockGotoBtn) setBtnIcon(galDockGotoBtn, `${page}/${(mediaState && mediaState.max) || page}`);
     }
     function feedSyncEmpty() {
         const fd = document.getElementById('smg-feed');
@@ -18736,7 +19558,7 @@
         galJumpTo(1);   // nova ordem → volta pra página 1 e pro topo (não faz sentido manter a página atual numa ordem diferente)
     }
     // ---- overlay: UM root, UMA dock, UM Esc ----
-    // #smg-media > #smg-gallery (vista Galeria) + #smg-feed (vista Feed) + .smg-media-dock (flutuante, comum às duas).
+    // One overlay with a shared view toolbar and a separate gallery pager.
     // Criado 1x; os listeners persistentes falam com mediaState / feed._ctrl (trocados a cada sessão/vista).
     function mediaView() {
         const root = document.getElementById('smg-media');
@@ -18750,9 +19572,10 @@
         root.dataset.view = 'gallery';
         const gal = document.createElement('div');
         gal.id = 'smg-gallery';
-        gal.innerHTML = '<div class="smg-gallery-grid"></div>';
+        gal.innerHTML = '<div class="smg-media-header"></div><div class="smg-gallery-grid"></div>';
         const feed = feedBuildShell();
         const gdock = document.createElement('div'); gdock.className = 'smg-media-dock';
+        const actions = document.createElement('div'); actions.className = 'smg-media-dock-panel smg-media-actions';
         const gpanel = document.createElement('div'); gpanel.className = 'smg-media-dock-panel';
 
         // seletor de vista: DOIS botões da dock (segmentado), o da vista atual com aria-pressed + .smg-active
@@ -18778,16 +19601,14 @@
         const gpager = makeGroup(gPrev, gGoto, gNext);   // paginador = cápsula, igual à dock da thread
         gpager.classList.add('smg-nav-pager');
         const gnav = makeGroup(gSort, gpager);
-        gnav.classList.add('smg-media-gal-only');
-        const gnavDiv = makeDivider();
-        gnavDiv.classList.add('smg-media-gal-only');
 
         // fechar = .smg-nav-btn com label VISÍVEL (pílula) — o ÚNICO caminho de fechar (botão, Esc, puxar no feed)
         const gClose = makeDockButton({ id: 'smg-media-close', icon: ICONS.close, label: 'Close' });
         gClose.classList.add('smg-media-close'); gClose.removeAttribute('data-label');
         gClose.appendChild(Object.assign(document.createElement('span'), { className: 'smg-media-close-label', textContent: i18n('Close') }));
 
-        gpanel.append(views, makeDivider(), gnav, gnavDiv, gClose);
+        actions.append(views, makeDivider(), gClose);
+        gpanel.appendChild(gnav);
 
         const gGotoPop = document.createElement('div');
         gGotoPop.className = 'smg-gallery-goto-pop';
@@ -18795,14 +19616,16 @@
             '<span class="smg-goto-title">Go to page</span>' +
             '<div class="smg-goto-stepper">' +
                 '<button type="button" class="smg-goto-step" data-dir="-1" aria-label="Decrease">−</button>' +
-                '<input type="number" class="smg-goto-input" min="1" value="1">' +
+                '<input type="number" class="smg-goto-input" min="1" value="1" aria-label="Page">' +
                 '<button type="button" class="smg-goto-step" data-dir="1" aria-label="Increase">+</button>' +
             '</div>' +
             '<span class="smg-goto-max"></span>' +
             '<button type="button" class="smg-goto-btn">Go</button>';
         gdock.append(gpanel, gGotoPop);
 
-        root.append(gal, feed, gdock);
+        gal.querySelector('.smg-media-header').append(actions, gdock);
+        buildMediaPreviews(gal);
+        root.append(gal, feed);
         document.body.appendChild(root);
         i18nDom(root);
 
@@ -18816,14 +19639,19 @@
         const gIn = gGotoPop.querySelector('.smg-goto-input');
         const gMax = gGotoPop.querySelector('.smg-goto-max');
         const galClamp = n => { if (!n || n < 1) n = 1; const mx = mediaState ? mediaState.max : 1; if (mx && n > mx) n = mx; return n; };
-        const galCloseGoto = () => gdock.classList.remove('goto-open');
+        const galCloseGoto = () => {
+            const restoreFocus = gGotoPop.contains(document.activeElement);
+            gdock.classList.remove('goto-open');
+            if (restoreFocus) gGoto.focus({ preventScroll: true });
+        };
         const galOpenGoto = () => {
             const mx = mediaState ? mediaState.max : 1;
             gIn.max = mx || '';
             gIn.value = mediaState ? (mediaState.viewPage || mediaState.lo) : 1;
             gMax.textContent = mx ? 'of ' + mx + ' pages' : '';
             gdock.classList.add('goto-open');
-            setTimeout(() => { gIn.focus(); gIn.select(); }, 0);
+            gIn.focus({ preventScroll: true });
+            gIn.select();
         };
         const galDoGoto = () => { galJumpTo(galClamp(parseInt(gIn.value, 10))); galCloseGoto(); };
         gGoto.addEventListener('click', e => { e.stopPropagation(); if (gdock.classList.contains('goto-open')) galCloseGoto(); else galOpenGoto(); });
@@ -18855,6 +19683,7 @@
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             if (e.key === 'v') { setMediaView(root.dataset.view === 'feed' ? 'gallery' : 'feed'); return; }
             if (root.dataset.view !== 'feed' || !feed._ctrl) return;
+            if (e.key === ' ' && t instanceof Element && t.closest('button, a[href]')) return;
             if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); feed._ctrl.step(1); }
             else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); feed._ctrl.step(-1); }
             else if (e.key === 'm') feed._ctrl.toggleMute();
@@ -18890,9 +19719,10 @@
     }
     function mediaBegin(root, st) {
         mediaTeardown(root);
+        inlineGifPlayers.forEach((portal, img) => img._smgGifPause?.());
         mediaState = Object.assign({ scroller: root.querySelector('.smg-gallery-grid'), seen: new Set(), items: [], loading: false, gen: 0 }, st);
         galSyncSortBtn();   // a dock é criada 1x → sincroniza o toggle com a ordem (data/reações) a cada abertura
-        if (galDockGotoBtn) setBtnIcon(galDockGotoBtn, `${mediaState.lo} / ${mediaState.max}`);
+        if (galDockGotoBtn) setBtnIcon(galDockGotoBtn, `${mediaState.lo}/${mediaState.max}`);
         root.classList.add('open');
         document.documentElement.style.overflow = 'hidden';
     }
@@ -18930,6 +19760,9 @@
         if (!wasOpen) return;
         document.documentElement.style.overflow = '';
         smgSetNavParam(null);   // saiu pra thread → limpa a URL
+        if (inlineGifObserver) inlineGifPlayers.forEach((portal, img) => {
+            if (img.isConnected) { inlineGifObserver.unobserve(img); inlineGifObserver.observe(img); }
+        });
     }
     // tile da galeria por URL de mídia (só na troca de vista → varrer é barato)
     function galTileFor(url) {
@@ -18956,6 +19789,9 @@
         const from = root.dataset.view;
         const feed = root.querySelector('#smg-feed');
         const at = opts.at || (view === 'feed' ? (from === 'feed' ? null : galFirstVisibleUrl()) : (feed._ctrl ? feed._ctrl.curUrl() : null));
+        const header = root.querySelector('#smg-' + view + ' .smg-media-header');
+        const actions = root.querySelector('.smg-media-actions');
+        const focused = document.activeElement;
         root.dataset.view = view;
         [['gallery', 'smg-media-view-gallery'], ['feed', 'smg-media-view-feed']].forEach(([v, id]) => {
             const b = document.getElementById(id);
@@ -18963,10 +19799,21 @@
             b.setAttribute('aria-pressed', v === view ? 'true' : 'false');
             b.classList.toggle('smg-active', v === view);
         });
+        if (actions.parentElement !== header) {
+            header.prepend(actions);
+            if (root.contains(focused)) {
+                const target = actions.contains(focused) ? focused : header.querySelector('#smg-media-view-' + view);
+                target.focus({ preventScroll: true });
+            }
+        }
         const dock = root.querySelector('.smg-media-dock');
         if (dock) dock.classList.remove('goto-open');
         if (view === 'feed') {
-            root.querySelectorAll('#smg-gallery video').forEach(v => { try { v.pause(); } catch (e) {} });   // o inline da galeria não toca por baixo
+            root.querySelectorAll('#smg-gallery video').forEach(v => { try { v.pause(); } catch (e) {} });
+            root.querySelectorAll('#smg-gallery .smg-gallery-tile iframe').forEach(frame => {
+                const tile = frame.closest('.smg-gallery-tile');
+                frame.replaceWith(makeProviderPlay(tile.dataset.url));
+            });
             feedMount(at);
         } else {
             feedUnmount();   // sai do feed → players dele param e são soltos
@@ -18975,15 +19822,194 @@
             const tile = galTileFor(at);
             if (tile) sc.scrollTop += tile.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 3;
             galUpdatePager();
+            root.querySelector('#smg-gallery')._updateStripArrows();
         }
         if (opts.persist !== false) smgSetNavParam(view, mediaState.order);   // F5 reabre na mesma vista e ordem
     }
 
     // zoom/pan de uma imagem do feed: UM lugar escreve o transform (pinça, arrasto e clique usavam 3 cópias)
     function feedZoomTransform(img, z) { img.style.transform = 'translate(' + z.x + 'px,' + z.y + 'px) scale(' + z.scale + ')'; }
+
+    // GIF images have no native seek bar. Decode on demand, one frame at a time,
+    // and leave the original image visible whenever decoding is unavailable.
+    const inlineGifPlayers = new Map();
+    let inlineGifObserver = null, inlineGifResizeObserver = null, inlineGifPositionPending = false, inlineGifPositionBound = false;
+    function mountGifControls(slide, img, url, inline = false) {
+        if (typeof ImageDecoder !== 'function' || !GMX || !/\.gif(?:[?#]|$)/i.test(url)) return;
+        const open = document.createElement('button');
+        open.type = 'button'; open.className = 'smg-gif-open';
+        open.textContent = i18n('GIF controls');
+        open.hidden = inline;
+        slide.appendChild(open);
+        let decoder = null, request = null, timer = null, frame = 0, count = 0, playing = false, generation = 0, attempted = false;
+        let panel = null, canvas = null, seek = null, position = null, play = null;
+        const syncPlay = () => {
+            if (!play) return;
+            const label = i18n(playing ? 'Pause' : 'Play');
+            play.innerHTML = playing ? ICONS.rgPause : ICONS.rgPlay;
+            play.setAttribute('aria-label', label); play.title = label;
+        };
+        const stop = () => { playing = false; clearTimeout(timer); timer = null; syncPlay(); };
+        const originalVisibility = img.style.visibility;
+        const dispose = () => {
+            generation++; stop();
+            if (request && typeof request.abort === 'function') request.abort();
+            request = null;
+            if (decoder) { try { decoder.close(); } catch (e) {} decoder = null; }
+            panel?.remove(); panel = null;
+            if (inline) img.style.visibility = originalVisibility; else img.hidden = false;
+            open.hidden = inline; open.disabled = false;
+            open.textContent = i18n('GIF controls');
+            attempted = false;
+        };
+        slide._smgGifDispose = dispose;
+        slide._smgGifActivate = () => {
+            if (attempted || request || decoder) return;
+            attempted = true;
+            open.click();
+        };
+        async function draw(index) {
+            if (!decoder || !count) return;
+            const mine = ++generation;
+            frame = Math.max(0, Math.min(count - 1, index));
+            seek.value = String(frame); position.textContent = `${frame + 1} / ${count}`;
+            try {
+                const result = await decoder.decode({ frameIndex: frame });
+                const image = result.image;
+                if (mine !== generation || !panel?.isConnected) { image.close(); return; }
+                canvas.width = image.displayWidth; canvas.height = image.displayHeight;
+                canvas.getContext('2d').drawImage(image, 0, 0);
+                const duration = Math.max(20, (image.duration || 100000) / 1000);
+                image.close();
+                if (playing) timer = setTimeout(() => draw((frame + 1) % count), duration);
+            } catch (e) { if (mine === generation) dispose(); }
+        }
+        open.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (request || decoder) return;
+            open.disabled = true;
+            open.textContent = i18n('Loading…');
+            const opening = ++generation;
+            request = GMX({ method: 'GET', url, responseType: 'arraybuffer', timeout: 30000,
+                onload: async response => {
+                    if (opening !== generation) return;
+                    request = null; open.disabled = false;
+                    open.textContent = i18n('GIF controls');
+                    if (!slide.isConnected || response.status < 200 || response.status >= 300 || !response.response) return;
+                    try {
+                        const openedDecoder = new ImageDecoder({ data: response.response, type: 'image/gif' });
+                        decoder = openedDecoder;
+                        await openedDecoder.tracks.ready;
+                        if (opening !== generation || !slide.isConnected || decoder !== openedDecoder) {
+                            try { openedDecoder.close(); } catch (e) {}
+                            return;
+                        }
+                        count = decoder.tracks.selectedTrack?.frameCount || 0;
+                        if (!count) { dispose(); return; }
+                        panel = document.createElement('div'); panel.className = 'smg-gif-player';
+                        panel.innerHTML = '<canvas class="smg-gif-canvas"></canvas><div class="smg-gif-controls"><input class="smg-gif-seek" type="range" min="0" aria-label="GIF frame"><div class="smg-gif-row"><button type="button" class="smg-gif-play"></button><button type="button" class="smg-gif-prev" aria-label="Previous frame">' + ICONS.rgSkipBack + '</button><button type="button" class="smg-gif-next" aria-label="Next frame">' + ICONS.rgSkipFwd + '</button><span class="smg-gif-position"></span>' + (inline ? '<button type="button" class="smg-gif-expand" aria-label="Expand">' + ICONS.rgExpand + '</button>' : '') + '</div></div>';
+                        i18nDom(panel);
+                        canvas = panel.querySelector('canvas'); seek = panel.querySelector('input');
+                        if (inline) {
+                            const style = getComputedStyle(img);
+                            canvas.style.objectFit = style.objectFit;
+                            canvas.style.objectPosition = style.objectPosition;
+                        }
+                        position = panel.querySelector('.smg-gif-position'); play = panel.querySelector('.smg-gif-play');
+                        seek.max = String(count - 1);
+                        panel.addEventListener('click', e => {
+                            e.stopPropagation();
+                            if (e.target === canvas && window.matchMedia('(hover: none)').matches) {
+                                panel.classList.toggle('smg-gif-controls-visible');
+                            } else if (inline && e.target === canvas) { dispose(); openMediaFeed(url); }
+                        });
+                        panel.addEventListener('pointerdown', e => e.stopPropagation());
+                        ['touchstart', 'touchmove', 'touchend'].forEach(type => panel.addEventListener(type, e => e.stopPropagation(), { passive: true }));
+                        seek.addEventListener('input', () => { stop(); draw(Number(seek.value)); });
+                        panel.querySelector('.smg-gif-prev').addEventListener('click', () => { stop(); draw(frame - 1); });
+                        panel.querySelector('.smg-gif-next').addEventListener('click', () => { stop(); draw(frame + 1); });
+                        panel.querySelector('.smg-gif-expand')?.addEventListener('click', () => { dispose(); openMediaFeed(url); });
+                        play.addEventListener('click', () => { if (playing) stop(); else { playing = true; syncPlay(); draw(frame); } });
+                        slide.appendChild(panel);
+                        if (inline) img.style.visibility = 'hidden'; else img.hidden = true;
+                        open.hidden = true;
+                        playing = true; syncPlay(); draw(0);
+                    } catch (e) { if (opening === generation) dispose(); }
+                }, onerror: () => { if (opening === generation) { request = null; open.disabled = false; open.textContent = i18n('GIF controls'); } },
+                ontimeout: () => { if (opening === generation) { request = null; open.disabled = false; open.textContent = i18n('GIF controls'); } },
+            });
+        });
+    }
+
+    function positionInlineGifPlayers() {
+        inlineGifPositionPending = false;
+        inlineGifPlayers.forEach((portal, img) => {
+            if (!img.isConnected) { img._smgGifCleanup?.(); return; }
+            if (portal.hidden) return;
+            const rect = img.getBoundingClientRect();
+            portal.style.left = rect.left + 'px'; portal.style.top = rect.top + 'px';
+            portal.style.width = rect.width + 'px'; portal.style.height = rect.height + 'px';
+            portal.style.borderRadius = getComputedStyle(img).borderRadius;
+        });
+    }
+    function scheduleInlineGifPositions() {
+        if (inlineGifPositionPending) return;
+        inlineGifPositionPending = true;
+        requestAnimationFrame(positionInlineGifPlayers);
+    }
+    function applyInlineGifPlayers(roots) {
+        if (typeof ImageDecoder !== 'function' || !GMX) return;
+        if (!inlineGifPositionBound) {
+            inlineGifPositionBound = true;
+            window.addEventListener('scroll', scheduleInlineGifPositions, { passive: true, capture: true });
+            window.addEventListener('resize', scheduleInlineGifPositions, { passive: true });
+            document.addEventListener('load', scheduleInlineGifPositions, true);
+            if (document.fonts?.addEventListener) document.fonts.addEventListener('loadingdone', scheduleInlineGifPositions);
+            if (typeof ResizeObserver === 'function') inlineGifResizeObserver = trackObserver(new ResizeObserver(scheduleInlineGifPositions));
+        }
+        if (!inlineGifObserver && typeof IntersectionObserver === 'function') {
+            inlineGifObserver = trackObserver(new IntersectionObserver(entries => entries.forEach(entry => {
+                const portal = inlineGifPlayers.get(entry.target);
+                if (!portal) return;
+                if (entry.isIntersecting && entry.target.isConnected && !document.getElementById('smg-media')?.classList.contains('open')) {
+                    portal.hidden = false;
+                    positionInlineGifPlayers();
+                    portal._smgGifActivate?.();
+                } else {
+                    portal.hidden = true;
+                    portal._smgGifDispose?.();
+                }
+            })));
+        }
+        eachIn(roots, 'img.bbImage:not([data-smg-gif-inline])', img => {
+            if (img.closest('#smg-media, .smg-gif-inline, [hidden]')) return;
+            const url = imageUrlOf(img);
+            if (!/\.gif(?:[?#]|$)/i.test(url)) return;
+            if (!img.isConnected) return;
+            img.dataset.smgGifInline = '1';
+            const portal = document.createElement('span');
+            portal.className = 'smg-gif-inline'; portal.hidden = true;
+            document.body.appendChild(portal);
+            inlineGifPlayers.set(img, portal);
+            mountGifControls(portal, img, url, true);
+            img._smgGifPause = () => { portal.hidden = true; portal._smgGifDispose?.(); };
+            img._smgGifCleanup = () => {
+                inlineGifObserver?.unobserve(img);
+                inlineGifResizeObserver?.unobserve(img);
+                img._smgGifPause();
+                inlineGifPlayers.delete(img); portal.remove();
+                delete img._smgGifPause; delete img._smgGifCleanup; delete img.dataset.smgGifInline;
+            };
+            inlineGifResizeObserver?.observe(img);
+            if (inlineGifObserver) inlineGifObserver.observe(img);
+            else { portal.hidden = false; positionInlineGifPlayers(); portal._smgGifActivate?.(); }
+        });
+    }
     // esvazia os slides e a fita, desmontando os players antes (sair do feed, fechar e reabrir passam por aqui)
     function feedClearReel(feed) {
         const reelEl = feed.querySelector('.smg-feed-reel');
+        reelEl.querySelectorAll('.smg-feed-slide').forEach(slide => slide._smgGifDispose?.());
         reelEl.querySelectorAll('video.smg-rg-v').forEach(rgDispose);
         reelEl.innerHTML = '';
         feed.querySelector('.smg-feed-strip').innerHTML = '';
@@ -18995,46 +20021,101 @@
         feedClearReel(feed);   // teardown completo dos players antes do wipe
         rgReleaseDetachedBlobs();   // os <video> do feed saíram do DOM → libera os objectURLs de blob agora
     }
+    function buildMediaPreviews(view) {
+        const footer = document.createElement('div');
+        footer.className = 'smg-media-previews';
+        const panelId = view.id + '-previews';
+        footer.innerHTML =
+            '<button class="smg-feed-strip-toggle" type="button" aria-controls="' + panelId + '">' + ICONS.hide + '</button>' +
+            '<div class="smg-media-preview-panel" id="' + panelId + '">' +
+                '<button class="smg-feed-striparrow smg-feed-striparrow--prev" type="button" aria-label="' + i18n('Previous previews') + '">' + ICONS.pagePrev + '</button>' +
+                '<div class="smg-feed-strip"></div>' +
+                '<button class="smg-feed-striparrow smg-feed-striparrow--next" type="button" aria-label="' + i18n('Next previews') + '">' + ICONS.pageNext + '</button>' +
+            '</div>';
+        view.appendChild(footer);
+
+        const panel = footer.querySelector('.smg-media-preview-panel');
+        const toggle = footer.querySelector('.smg-feed-strip-toggle');
+        const strip = footer.querySelector('.smg-feed-strip');
+        const prev = footer.querySelector('.smg-feed-striparrow--prev');
+        const next = footer.querySelector('.smg-feed-striparrow--next');
+        view._updateStripArrows = () => {
+            prev.disabled = strip.scrollLeft <= 2;
+            next.disabled = strip.scrollLeft >= strip.scrollWidth - strip.clientWidth - 2;
+        };
+        const setExpanded = expanded => {
+            panel.hidden = !expanded;
+            toggle.setAttribute('aria-expanded', String(expanded));
+            const label = i18n(expanded ? 'Hide previews' : 'Show previews');
+            toggle.setAttribute('aria-label', label);
+            toggle.title = label;
+            if (expanded) {
+                strip.querySelector('[aria-current="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+                view._updateStripArrows();
+            }
+        };
+        setExpanded(true);
+        toggle.addEventListener('click', () => setExpanded(panel.hidden));
+        prev.addEventListener('click', () => strip.scrollBy({ left: -strip.clientWidth * .7, behavior: 'smooth' }));
+        next.addEventListener('click', () => strip.scrollBy({ left: strip.clientWidth * .7, behavior: 'smooth' }));
+        strip.addEventListener('scroll', view._updateStripArrows, { passive: true });
+        if ('ResizeObserver' in window) {
+            const resize = new ResizeObserver(view._updateStripArrows);
+            resize.observe(strip);
+        }
+    }
+
+    function makeMediaPreview(it, position, open) {
+        const thumb = document.createElement('button');
+        thumb.type = 'button';
+        thumb.className = 'smg-feed-thumb';
+        thumb.setAttribute('aria-label', i18n(it.type === 'image' ? 'Open image' : 'Open video') + ' ' + position);
+        thumb.addEventListener('click', open);
+        if (it.type === 'image') {
+            const image = document.createElement('img');
+            image.alt = '';
+            image.loading = 'lazy';
+            image.src = getMedUrl(it.url);
+            image.addEventListener('error', () => { if (image.src !== it.url) image.src = it.url; }, { once: true });
+            thumb.appendChild(image);
+        } else {
+            thumb.innerHTML = '<span class="smg-feed-thumb-embed" aria-hidden="true">' + ICONS.typeVideo + '</span>';
+        }
+        return thumb;
+    }
+
+    function galAddPreviews(items, where) {
+        const gallery = document.getElementById('smg-gallery');
+        const strip = gallery.querySelector('.smg-feed-strip');
+        const previews = items.map((it, index) =>
+            makeMediaPreview(it, i18n('Page') + ' ' + it.page + ' · ' + (index + 1), () => setMediaView('feed', { at: it.url })));
+        if (where === 'prepend') strip.prepend(...previews);
+        else strip.append(...previews);
+        gallery._updateStripArrows();
+    }
+
     // casca da vista Feed (1x, dentro do #smg-media): sem botão de fechar próprio — fecha pela dock do overlay
     function feedBuildShell() {
         const feed = document.createElement('div');
         feed.id = 'smg-feed';
         feed.innerHTML =
-            '<div class="smg-feed-tools">' +
-                '<button class="smg-feed-tool smg-feed-filter" type="button" aria-label="Filter media">' + ICONS.layers + '</button>' +
-                '<button class="smg-feed-tool smg-feed-mute" type="button" aria-label="Sound">' + ICONS.volumeMute + '</button>' +
+            '<div class="smg-media-header">' +
+                '<div class="smg-feed-tools">' +
+                    '<button class="smg-feed-tool smg-feed-filter" type="button" aria-label="Filter media">' + ICONS.layers + '</button>' +
+                    '<button class="smg-feed-tool smg-feed-mute" type="button" aria-label="Sound">' + ICONS.volumeMute + '</button>' +
+                    '<button class="smg-feed-tool smg-feed-prev" type="button" aria-label="Previous">' + ICONS.pagePrev + '</button>' +
+                    '<div class="smg-feed-counter" aria-live="polite" aria-atomic="true"></div>' +
+                    '<button class="smg-feed-tool smg-feed-next" type="button" aria-label="Next">' + ICONS.pageNext + '</button>' +
+                '</div>' +
             '</div>' +
-            '<button class="smg-feed-nav smg-feed-prev" type="button" aria-label="Previous">' + svgIcon('<path d="m18 15-6-6-6 6"/>') + '</button>' +
-            '<button class="smg-feed-nav smg-feed-next" type="button" aria-label="Next">' + svgIcon('<path d="m6 9 6 6 6-6"/>') + '</button>' +
-            '<div class="smg-feed-counter"></div>' +
-            '<div class="smg-feed-track"><div class="smg-feed-reel"></div><div class="smg-feed-empty" hidden></div></div>' +
-            '<button class="smg-feed-striparrow smg-feed-striparrow--prev" type="button" aria-label="Previous">' + svgIcon('<path d="m15 18-6-6 6-6"/>') + '</button>' +
-            '<div class="smg-feed-strip"></div>' +
-            '<button class="smg-feed-striparrow smg-feed-striparrow--next" type="button" aria-label="Next">' + svgIcon('<path d="m9 18 6-6-6-6"/>') + '</button>';
+            '<div class="smg-feed-track"><div class="smg-feed-reel"></div><div class="smg-feed-empty" hidden></div></div>';
+        buildMediaPreviews(feed);
 
         const trackEl = feed.querySelector('.smg-feed-track');
-        feed.querySelector('.smg-feed-prev').addEventListener('click', () => feed._ctrl && feed._ctrl.step(-1));
-        feed.querySelector('.smg-feed-next').addEventListener('click', () => feed._ctrl && feed._ctrl.step(1));
-        feed.querySelector('.smg-feed-mute').addEventListener('click', () => feed._ctrl && feed._ctrl.toggleMute());
-        feed.querySelector('.smg-feed-filter').addEventListener('click', () => feed._ctrl && feed._ctrl.cycleFilter());
-
-        // filmstrip (miniaturas) SEMPRE visível por padrão (toggle removido)
-        feed.classList.add('strip-open');
-
-        // setas < > de navegação do filmstrip: rolam a fita ~70% da largura; somem nas pontas
-        const stripEl = feed.querySelector('.smg-feed-strip');
-        const stripPrev = feed.querySelector('.smg-feed-striparrow--prev');
-        const stripNext = feed.querySelector('.smg-feed-striparrow--next');
-        const updateStripArrows = () => {
-            const max = stripEl.scrollWidth - stripEl.clientWidth;
-            stripPrev.classList.toggle('is-hidden', stripEl.scrollLeft <= 2);
-            stripNext.classList.toggle('is-hidden', max <= 2 || stripEl.scrollLeft >= max - 2);
-        };
-        feed._updateStripArrows = updateStripArrows;   // o per-open chama após montar os thumbs (setActive)
-        stripPrev.addEventListener('click', () => stripEl.scrollBy({ left: -stripEl.clientWidth * 0.7, behavior: 'smooth' }));
-        stripNext.addEventListener('click', () => stripEl.scrollBy({ left: stripEl.clientWidth * 0.7, behavior: 'smooth' }));
-        let stripRaf = 0;
-        stripEl.addEventListener('scroll', () => { if (stripRaf) return; stripRaf = requestAnimationFrame(() => { stripRaf = 0; updateStripArrows(); }); }, { passive: true });
+        feed.querySelector('.smg-feed-prev').addEventListener('click', () => feed._ctrl?.step(-1));
+        feed.querySelector('.smg-feed-next').addEventListener('click', () => feed._ctrl?.step(1));
+        feed.querySelector('.smg-feed-mute').addEventListener('click', () => feed._ctrl?.toggleMute());
+        feed.querySelector('.smg-feed-filter').addEventListener('click', () => feed._ctrl?.cycleFilter());
 
         // roda do mouse → 1 slide por vez, suave
         trackEl.addEventListener('wheel', e => {
@@ -19096,7 +20177,7 @@
                     if (Math.abs(dragDy) > 8) moved = true;
                     let dy = dragDy;
                     if ((c.cur() === 0 && dy > 0) || (c.cur() === c.len() - 1 && dy < 0)) dy *= 0.3; // resistência nas pontas
-                    c.reel.style.transform = 'translateY(calc(' + (-c.cur() * 100) + 'vh + ' + dy + 'px))';
+                    c.reel.style.transform = 'translateY(calc(' + (-c.cur() * 100) + '% + ' + dy + 'px))';
                     e.preventDefault();
                 }
             }, { passive: false });
@@ -19182,7 +20263,6 @@
         const FILTERS = ['all', 'image', 'embed'];
         const FILTER_ICON = { all: ICONS.layers, image: ICONS.typeImage, embed: ICONS.playCircle };
         const FILTER_LABEL = { all: i18n('Filter: all'), image: i18n('Filter: images'), embed: i18n('Filter: videos') };
-        setMuteIcon();
         setFilterIcon();
 
         const seen = new Set();
@@ -19194,6 +20274,7 @@
         let lastActive = -1;   // último slide ativado: setActive só mexe nele + no novo + vizinhos (não em todos os N)
         let animating = false;
         let navTimer;
+        syncFeedAudio();
         // ---- filtro de mídia (tudo / imagens / vídeos) ----
         const mtypeOf = idx => slides[idx] && slides[idx].dataset.mtype; // 'image' | 'embed'
         let visibleIndices = [], visiblePositions = new Map(), visibleCacheDirty = true;
@@ -19234,27 +20315,15 @@
             [prev, current - 1, current, current + 1].forEach((j, k, arr) => {
                 if (j < 0 || j >= slides.length || arr.indexOf(j) !== k) return;   // fora do range, ou índice repetido (já tratado)
                 const s = slides[j];
+                s.classList.toggle('active', j === current);
                 const emb = s.querySelector('.smg-feed-embed');
                 const img = s.querySelector('.smg-feed-media');
+                if (j !== current) s._smgGifDispose?.();
+                else s._smgGifActivate?.();
                 if (emb) {
-                    emb.classList.remove('is-live'); // ao navegar, volta pro modo swipe
+                    if (j !== current) emb.classList.remove('is-live');
                     if (j === current && !emb.firstChild) {
-                        const rid = (FEATURES.redgifsPlayer && GMX) ? rgIdFrom(emb.dataset.src) : null;
-                        if (rid) {   // redgifs → player NOSSO (mp4 HD da API), não o iframe; fallback p/ iframe na falha (rgRestore via _rgFeedHost)
-                            const { wrap, video } = rgBuild(rid);
-                            wrap._rgFeedHost = emb;
-                            video._rgSd = false;   // feed = HD
-                            video._rgInFeed = true;   // feed = slide ativo TOCA (autoplay off vale só pro inline)
-                            video.muted = muted;
-                            emb.appendChild(wrap);
-                            rgLoad(video);   // slide ativo → carrega e toca já (sem IO)
-                        } else {
-                            const f = document.createElement('iframe');
-                            f.src = feedEmbedUrl(emb.dataset.src, muted);
-                            f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
-                            f.allowFullscreen = true;
-                            emb.appendChild(f);
-                        }
+                        mountFeedVideo(emb, s._smgMedia);
                     } else if (j !== current && emb.firstChild) {
                         emb.querySelectorAll('video.smg-rg-v').forEach(rgDispose);   // teardown (pausa/solta src/poster blob/IOs/Set) ANTES de descartar — senão cada slide visitado deixava um <video> zumbi retido a sessão toda
                         emb.innerHTML = '';
@@ -19265,8 +20334,9 @@
                     if (j !== current && img._zoom) { img._zoom = { scale: 1, x: 0, y: 0 }; img.style.transform = ''; } // reseta zoom ao sair
                 }
             });
-            if (thumbs[prev]) thumbs[prev].classList.remove('active');
-            if (thumbs[current]) thumbs[current].classList.add('active');
+            syncFeedAudio();
+            thumbs[prev]?.removeAttribute('aria-current');
+            thumbs[current]?.setAttribute('aria-current', 'true');
             revealActiveThumb();
             if (feed._updateStripArrows) feed._updateStripArrows();   // atualiza as setas < > do filmstrip
             const vc = visibleCount();
@@ -19277,7 +20347,7 @@
 
         function revealActiveThumb() {
             const t = thumbs[current];
-            if (t && feed.classList.contains('strip-open')) t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+            if (t && !strip.parentElement.hidden) t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
         }
 
         function buildSlide(it) {
@@ -19290,33 +20360,21 @@
             const slide = document.createElement('div');
             slide.className = 'smg-feed-slide';
             slide.dataset.mtype = it.type; // 'image' | 'embed'
+            slide._smgMedia = it;
 
-            const thumb = document.createElement('button');
-            thumb.type = 'button';
-            thumb.className = 'smg-feed-thumb';
-            thumb.addEventListener('click', () => goTo(idx));
+            const thumb = makeMediaPreview(it, idx + 1, () => goTo(idx));
 
             if (it.type === 'image') {
                 const img = document.createElement('img');
                 img.className = 'smg-feed-media';
                 img.dataset.src = it.url; // lazy: src setado no setActive
                 slide.appendChild(img);
-
-                const ti = document.createElement('img');
-                ti.loading = 'lazy';
-                ti.src = getMedUrl(it.url);   // tier MÉDIO num tile de 64px (igual galTile): full-res aqui baixava+decodificava MBs por thumb, no meio da transição de slide
-                ti.addEventListener('error', () => { if (ti.src !== it.url) ti.src = it.url; }, { once: true });   // host sem .md. → full
-                thumb.appendChild(ti);
+                mountGifControls(slide, img, it.url);
             } else {
                 const emb = document.createElement('div');
                 emb.className = 'smg-feed-embed';
                 emb.dataset.src = it.url;
                 slide.appendChild(emb);
-
-                const badge = document.createElement('span');
-                badge.className = 'smg-feed-thumb-embed';
-                badge.innerHTML = ICONS.typeVideo;
-                thumb.appendChild(badge);
             }
 
             reel.appendChild(slide);
@@ -19351,14 +20409,14 @@
         function goStart() {
             current = startSlideIdx >= 0 ? startSlideIdx : 0;   // começa no item pedido (índice capturado no próprio build)
             reel.style.transition = 'none';
-            reel.style.transform = 'translateY(' + (-current * 100) + 'vh)';
+            reel.style.transform = 'translateY(' + (-current * 100) + '%)';
             setActive(current);
         }
 
         function goTo(i) {
             current = Math.max(0, Math.min(slides.length - 1, i));
             reel.style.transition = 'transform .34s cubic-bezier(.22,.61,.36,1)';
-            reel.style.transform = 'translateY(' + (-current * 100) + 'vh)';
+            reel.style.transform = 'translateY(' + (-current * 100) + '%)';
             setActive(current);
         }
 
@@ -19415,18 +20473,75 @@
             return true;
         }
 
-        // ---- mudo (redgifs/youtube; turbo/imagepond não têm param conhecido) ----
-        function setMuteIcon() {
-            muteBtn.innerHTML = muted ? ICONS.volumeMute : ICONS.volume;
-            muteBtn.title = muted ? i18n('Unmute') : i18n('Mute');
-            muteBtn.classList.toggle('smg-active', !muted);
+        function syncFeedAudio() {
+            const video = slides[current]?.querySelector('.smg-feed-embed video');
+            muteBtn.disabled = !video;
+            const silent = !video || video.muted || video.volume === 0;
+            muteBtn.innerHTML = silent ? ICONS.volumeMute : ICONS.volume;
+            muteBtn.title = i18n(video ? (silent ? 'Unmute' : 'Mute') : 'Audio controls are in the video player');
+            muteBtn.setAttribute('aria-label', muteBtn.title);
+            muteBtn.classList.toggle('smg-active', !silent);
         }
+
         function toggleMute() {
-            muted = !muted;
-            gmSet('smg-feed-muted', muted ? '1' : '0');
-            setMuteIcon();
-            const emb = slides[current] && slides[current].querySelector('.smg-feed-embed');
-            if (emb) { emb.innerHTML = ''; setActive(current); } // recarrega o player com o novo parâmetro
+            const video = slides[current]?.querySelector('.smg-feed-embed video');
+            if (video) video.closest('.smg-rg')._rgc?.setMuted(!video.muted && video.volume > 0);
+        }
+
+        function mountFeedVideo(host, item) {
+            const { url, native } = item;
+            const mount = (wrap, video) => {
+                video._rgInFeed = true;
+                video.muted = muted;
+                video._rgFeedAudioChanged = () => {
+                    muted = video.muted || video.volume === 0;
+                    gmSet('smg-feed-muted', muted ? '1' : '0');
+                    syncFeedAudio();
+                };
+                video.addEventListener('volumechange', syncFeedAudio, { signal: video._rgcAc.signal });
+                host.replaceChildren(wrap);
+                syncFeedAudio();
+            };
+            const fallback = () => {
+                host.replaceChildren(makeProviderPlay(url, () => host.classList.add('is-live')));
+                syncFeedAudio();
+            };
+            const playNative = info => {
+                const { wrap, video } = buildNativeVideo(info.src, info.referer, fallback, info.source);
+                video._rgUrl = info.src;
+                video._rgKeepRef = info.referrerPolicy;
+                video._rgExt = info.external || url;
+                if (info.poster) video.poster = info.poster;
+                mount(wrap, video);
+                rgLoadUrl(video, info.src, wrap);
+            };
+            const parsed = parseViewerMediaUrl(url);
+            const rid = FEATURES.redgifsPlayer && GMX ? rgIdFrom(url) : null;
+            if (rid) {
+                const { wrap, video } = rgBuild(rid);
+                wrap._rgFeedFallback = fallback;
+                wrap._rgFeedAudioSync = syncFeedAudio;
+                mount(wrap, video);
+                rgLoad(video);
+            } else if (native) {
+                playNative(native);
+            } else if (FEATURES.imagepondEmbeds && GMX && parsed && /(?:^|\.)imagepond\.net$/i.test(parsed.hostname)) {
+                const pending = document.createElement('span');
+                pending.className = 'smg-feed-provider-status';
+                pending.textContent = i18n('Loading…');
+                host.appendChild(pending);
+                imagepondResolve(url, result => {
+                    if (!pending.isConnected || pending.parentNode !== host) return;
+                    if (result?.mp4) {
+                        playNative({ src: result.mp4, source: 'ImagePond', referer: location.origin + '/',
+                            referrerPolicy: 'origin', poster: result.poster });
+                    } else fallback();
+                });
+            } else if (parsed && /(?:^|\.)youtube(?:-nocookie)?\.com$/i.test(parsed.hostname) && parsed.pathname.startsWith('/embed/')) {
+                host.appendChild(makeViewerFrame(url, true, true));
+            } else {
+                fallback();
+            }
         }
 
         // ---- filtro de mídia ----
@@ -20344,9 +21459,10 @@
         const titleCell = it.querySelector('.structItem-title');
         const titleLink = titleCell && titleCell.querySelector('a[href*="/threads/"]');
         if (!titleLink) return null;
-        const lastA = it.querySelector('a.structItem-latestDate[href], .structItem-cell--latest a[href*="/post-"]');
+        const lastA = latestThreadPostLink(it);
         const href = safeHref((lastA && lastA.getAttribute('href'))
             || (titleLink.getAttribute('href').replace(/\/(unread|latest|page-\d+|post-\d+).*$/, '').replace(/\/$/, '') + '/latest'));
+        const threadHref = titleLink.getAttribute('href');
         const thumbUrl = threadThumbUrl(it);   // só a thumb da THREAD (nunca o avatar do autor)
         const labels = [];
         titleCell.querySelectorAll('.label, .prefix').forEach(s => {
@@ -20357,7 +21473,16 @@
         const time = it.querySelector('.structItem-latestDate') || it.querySelector('.structItem-cell--latest time');
         const metaUser = lastUser ? lastUser.textContent.trim() : '';
         const metaTime = time ? time.textContent.trim() : '';
-        return { href, thumbUrl, labels, titleText, metaUser, metaTime };
+        return { href, threadHref, thumbUrl, labels, titleText, metaUser, metaTime };
+    }
+
+    function cacheHomeThreadThumbs(items, feedKey) {
+        const source = feedKey === 'latest' ? 'latest' : 'listing';
+        let changed = false;
+        items.forEach(item => {
+            if (thumbCachePut(item.threadHref, item.thumbUrl, source, item.href)) changed = true;
+        });
+        if (changed) repaintThreadThumbs();
     }
 
     // renderiza 1 card vertical refinado a partir dos dados do item
@@ -20479,6 +21604,7 @@
         });
         if (!append) panel.innerHTML = '';
         if (n) panel.appendChild(frag);
+        cacheHomeThreadThumbs(parsedItems, feed.key);
         return { count: n, items: parsedItems };
     }
 
@@ -20541,6 +21667,7 @@
                 if (c) frag.appendChild(c);
             });
             panel.appendChild(frag);
+            cacheHomeThreadThumbs(cached.items, feed.key);
             pager.reset(cached.nextUrl || null);
             finish();
 
@@ -20554,7 +21681,10 @@
                         const data = extractFeedItemData(it);
                         if (data) parsed.push(data);
                     });
-                    if (parsed.length) setCachedFeed(feed.key, parsed, feedNextUrl(doc));
+                    if (parsed.length) {
+                        cacheHomeThreadThumbs(parsed, feed.key);
+                        setCachedFeed(feed.key, parsed, feedNextUrl(doc));
+                    }
                 }).catch(() => {});
             }
             return;
@@ -20745,7 +21875,7 @@
     // thread/17a-filterbar.js
     // Owns: the filter bar (pager, sort, actions), thread header, sticky sync, follow button and THE thread card (decorateThreadCard).
     // Exposes: buildThreadHeader, unifyThreadHeader, createStickySync, threadFollowButton, decorateThreadCard, smgPopHost, smgPagerShow.
-    // Depends on: core/06-helpers, feed/06b-feed-db, feed/22-feed-sync, following/17b-watched-list.
+    // Depends on: core/06-helpers, feed/06b-feed-db, feed/22-feed-sync, following/17b-watched-list, runtime/21-init-features (cross-forum search).
     // =========================================================
     // BARRA ÚNICA SEGMENTADA (filter bar) — SMG · thread + fórum
     // Um componente só (pager · ordenar · ações). Espelha os links do XF e
@@ -20799,47 +21929,58 @@
         return el;
     }
 
-    // popover ancorado num botão (abre no clique, fecha clicando fora). pop é position:fixed →
-    // posiciono acima do botão na hora de abrir (escapa o overflow:hidden da barra).
+    let activeBarPopover = null;
+    let barPopoverSequence = 0;
+
+    // Keep bar popovers in the body so the toolbar cannot clip them.
     function smgPopHost(triggerBtn, popEl) {
         const host = document.createElement('span');
         host.className = 'smg-bar-pophost';
-        // O POPOVER MORA NO <body>, não dentro da barra: o header tem clip-path (é ele que faz o fundo
-        // ir de ponta a ponta sem criar scroll lateral) e clip em ancestral RECORTA descendentes, mesmo
-        // com position:fixed — o popover aparecia cortado logo abaixo da barra.
+        popEl.id = 'smg-bar-popover-' + ++barPopoverSequence;
+        triggerBtn.setAttribute('aria-controls', popEl.id);
+        triggerBtn.setAttribute('aria-expanded', 'false');
         document.body.appendChild(popEl);
         const place = () => {
-            const r = triggerBtn.getBoundingClientRect();
-            popEl.style.left = Math.round(r.left + r.width / 2) + 'px';
-            // ABAIXO do botão: a barra vive no topo da tela (header sticky), então abrir pra cima
-            // jogava o popover pra fora da viewport. Se não couber embaixo, aí sim abre pra cima.
-            const espacoAbaixo = window.innerHeight - r.bottom;
-            const alturaPop = popEl.offsetHeight || 56;
-            if (espacoAbaixo >= alturaPop + 12) {
-                popEl.style.top = Math.round(r.bottom + 8) + 'px';
-                popEl.style.transform = 'translate(-50%, 0)';
-            } else {
-                popEl.style.top = Math.round(r.top - 8) + 'px';
-                popEl.style.transform = 'translate(-50%, -100%)';
-            }
+            const rect = triggerBtn.getBoundingClientRect();
+            const halfWidth = popEl.offsetWidth / 2;
+            const center = Math.max(halfWidth + 8, Math.min(rect.left + rect.width / 2, innerWidth - halfWidth - 8));
+            popEl.style.left = Math.round(center) + 'px';
+            const below = innerHeight - rect.bottom >= (popEl.offsetHeight || 56) + 12;
+            popEl.style.top = Math.round(below ? rect.bottom + 8 : rect.top - 8) + 'px';
+            popEl.style.transform = below ? 'translate(-50%, 0)' : 'translate(-50%, -100%)';
         };
+        const close = (restore = popEl.contains(document.activeElement)) => {
+            if (activeBarPopover === close) activeBarPopover = null;
+            host.classList.remove('open');
+            popEl.classList.remove('open');
+            triggerBtn.setAttribute('aria-expanded', 'false');
+            if (restore && triggerBtn.isConnected) triggerBtn.focus({ preventScroll: true });
+        };
+        const focusable = () => Array.from(popEl.querySelectorAll('input:not(:disabled), button:not(:disabled)'));
         triggerBtn.addEventListener('click', e => {
-            e.preventDefault(); e.stopPropagation();
-            const abrir = !popEl.classList.contains('open');
-            document.querySelectorAll('.smg-bar-pop.open').forEach(p => p.classList.remove('open'));   // um por vez
-            host.classList.toggle('open', abrir);
-            popEl.classList.toggle('open', abrir);
-            if (abrir) { place(); setTimeout(() => { const i = popEl.querySelector('input'); if (i) { i.focus(); i.select(); } }, 0); }
+            e.preventDefault();
+            e.stopPropagation();
+            if (activeBarPopover === close) { close(true); return; }
+            activeBarPopover?.(false);
+            activeBarPopover = close;
+            host.classList.add('open');
+            popEl.classList.add('open');
+            triggerBtn.setAttribute('aria-expanded', 'true');
+            place();
+            const first = focusable()[0];
+            first?.focus({ preventScroll: true });
+            if (first?.matches('input')) first.select();
         });
-        // fechar clicando fora / Esc / reposicionar no scroll: registro único (smgPopover). O popover não é
-        // descendente do host, então os dois entram na checagem; quando a barra sai com a página
-        // (soft-nav), o popover que mora no <body> sai junto.
+        popEl.addEventListener('keydown', e => {
+            if (e.key !== 'Tab') return;
+            const controls = focusable();
+            if (document.activeElement === (e.shiftKey ? controls[0] : controls.at(-1))) close(true);
+        });
         smgPopover({
-            inside: [host, popEl], place,
+            inside: [host, popEl], place, close,
             isOpen: () => popEl.classList.contains('open'),
-            close: () => { host.classList.remove('open'); popEl.classList.remove('open'); },
             alive: () => host.isConnected,
-            onDispose: () => popEl.remove(),
+            onDispose: () => { close(false); popEl.remove(); },
         });
         host.append(triggerBtn);
         return host;
@@ -21056,31 +22197,46 @@
         return n ? g : null;
     }
 
-    // GRUPO 4 — "Mais" (•••): menu nativo + botões diretos não-primários (ex.: Bump), deduplicados.
-    // Cada linha PROXY-CLICA o nativo (preserva overlay/menu do XF) → nada some.
-    function smgMoreButton(bo) {
-        const moreTrigger = bo.querySelector('.menuTrigger, button[data-xf-click="menu"]');
-        const moreMenu = moreTrigger && (moreTrigger.parentElement?.querySelector('.menu .menu-content')
-            || (moreTrigger.closest('.buttonGroup-buttonWrapper') || {}).querySelector?.('.menu-content'));
-        const items = [], seen = new Set();
-        const push = (el, label) => {
-            const key = (label || '').toLowerCase().replace(/\s+/g, ' ').trim();
-            if (!key || seen.has(key)) return; seen.add(key);
-            items.push({ label: (label || '').trim(), el });
-        };
-        if (moreMenu) moreMenu.querySelectorAll('.menu-linkRow').forEach(r => push(r, r.textContent));
-        bo.querySelectorAll('.buttonGroup .button--link, .buttonGroup a.button, .buttonGroup button.button').forEach(b => {
-            if (b.classList.contains('menuTrigger') || b.hasAttribute('data-sk-watch') || b.classList.contains('smgTranslator-globalBtn')
-                || b.getAttribute('data-xf-click') === 'scroll-to' || (b.getAttribute('href') || '').indexOf('mark-read') >= 0) return;
-            push(b, (b.querySelector('.button-text') || b).textContent);
+    function smgNativeThreadActions(scopes, omit) {
+        const seen = new Set();
+        const items = [];
+        const controls = '.menu-linkRow, .buttonGroup .button, .block-outer-opposite > :is(a, button), '
+            + '.p-title-pageAction :is(a, button), .smg-discussion-toggle, .smgTranslator-globalBtn, .tabs-tab';
+        scopes.forEach(scope => {
+            const candidates = scope.matches(controls) ? [scope] : scope.querySelectorAll(controls);
+            candidates.forEach(el => {
+                if (el.closest('.smg-bar') || el.hidden || el.matches('.menuTrigger, [data-xf-click="menu"]') || omit(el)) return;
+                const text = el.querySelector('.button-text') || el;
+                const label = text.textContent.replace(/\s+/g, ' ').trim()
+                    || el.getAttribute('aria-label') || el.getAttribute('title');
+                if (!label) return;
+                const href = el.getAttribute('href');
+                const key = href && href !== '#' ? absUrl(href) : label.toLowerCase();
+                if (seen.has(key)) return;
+                seen.add(key);
+                items.push({ el, label });
+            });
         });
+        return items;
+    }
+
+    // More actions in the standalone bar are the native actions it does not already show.
+    function smgMoreButton(bo) {
+        const items = smgNativeThreadActions([bo], el => el.matches(
+            '[data-sk-watch], .smgTranslator-globalBtn, .smg-discussion-toggle, [data-xf-click="scroll-to"], a[href*="mark-read"], .tabs-tab'
+        ));
         if (!items.length) return null;
         const g = document.createElement('div'); g.className = 'smg-bar-group';
         const btn = smgBarBtn({ label: '⋯', title: 'More' });
         const pop = document.createElement('div'); pop.className = 'smg-bar-pop';
         items.forEach(it => {
             const row = document.createElement('button'); row.type = 'button'; row.className = 'smg-bar-poprow'; row.textContent = it.label;
-            row.addEventListener('click', e => { e.stopPropagation(); btn.closest('.smg-bar-pophost').classList.remove('open'); it.el.click(); });
+            row.disabled = it.el.matches(':disabled, [aria-disabled="true"], .is-disabled');
+            row.addEventListener('click', e => {
+                e.stopPropagation();
+                activeBarPopover?.(true);
+                it.el.click();
+            });
             pop.appendChild(row);
         });
         g.appendChild(smgPopHost(btn, pop));
@@ -21129,17 +22285,55 @@
         // the unification without rebuilding the actions already mounted on it.
         if (header.dataset.smgThead) {
             if (!header.dataset.smgUnified) unifyThreadHeader(header);
+            else placeThreadHeroMetadata(header, header.querySelector('.smg-thead-info'));
             return;
         }
         header.setAttribute('data-smg-thead', '1');
-        // tira autor + data da .p-description (mantém as tags)
-        const desc = header.querySelector('.p-description');
-        if (desc) {
-            const u = desc.querySelector('a.username'); const ul = u && u.closest('li'); if (ul) ul.remove();
-            const t = desc.querySelector('time'); const tl = t && t.closest('li'); if (tl) tl.remove();
-            groupThreadTags(desc);
-        }
         unifyThreadHeader(header);
+    }
+
+    function threadCreationTime(desc) {
+        if (!desc) return null;
+        const published = desc.querySelector('time[itemprop="datePublished"]');
+        if (published) return published;
+        // The XenForo thread description places its start date immediately after
+        // the author in the same metadata list.
+        const author = desc.querySelector('.listInline--bullet > li > a.username');
+        const dateItem = author?.parentElement.nextElementSibling;
+        const time = dateItem?.querySelector('time');
+        if (!time || time.matches('.structItem-latestDate, [itemprop="dateModified"]')) return null;
+        const href = time.closest('a[href]')?.getAttribute('href') || '';
+        if (/\/(?:latest|unread)(?:[/?#]|$)|\/posts\//i.test(href)) return null;
+        const label = dateItem.querySelector('.u-srOnly, .visually-hidden')?.textContent.trim();
+        if (label) return /^(start date|data de in[ií]cio|data de cria[çc][ãa]o)$/i.test(label) ? time : null;
+        const text = dateItem.textContent.replace(/\s+/g, ' ').trim();
+        return text === time.textContent.replace(/\s+/g, ' ').trim() ? time : null;
+    }
+
+    function placeThreadHeroMetadata(header, info) {
+        const desc = Array.from(header.querySelectorAll('.p-description'))
+            .find(el => !el.closest('.smg-thead-tags'));
+        if (!info || !desc) return;
+        const creationTime = threadCreationTime(desc);
+        if (creationTime) {
+            const dateItem = creationTime.closest('li');
+            const permalink = creationTime.closest('a[href]');
+            const date = document.createElement('div');
+            date.className = 'smg-thead-created';
+            date.append(i18n('Created on') + ' ', permalink && desc.contains(permalink) ? permalink : creationTime);
+            if (dateItem?.matches('.listInline--bullet > li') || (dateItem && !dateItem.textContent.trim())) dateItem.remove();
+            info.appendChild(date);
+        }
+        desc.querySelector('.listInline--bullet > li > a.username')?.parentElement.remove();
+        groupThreadTags(desc);
+        if (desc.textContent.trim() || desc.querySelector('.tagList')) {
+            const tagsBox = document.createElement('div');
+            tagsBox.className = 'smg-thead-tags smg-thead-tags-bar';
+            tagsBox.appendChild(desc);
+            info.appendChild(tagsBox);
+        } else {
+            desc.remove();
+        }
     }
 
     /* THREAD HEADER — the title, image and tags stay in normal document flow. A separate fixed
@@ -21187,39 +22381,10 @@
                 }
             }
             const pageTitleText = (tv ? tv.textContent : '').replace(/\s+/g, ' ').trim();
-            const thumbUrl = (() => {
-                let u = (thumbCacheGet(location.href, pageTitleText) || '');
-                if (!u) {
-                    const holder = document.querySelector('.dcThumbnail img, .dtt-thread-thumbnail img');
-                    if (holder) {
-                        const bg = (holder.style.backgroundImage || '').match(/url\(\s*["']?([^"')]+)/i);
-                        u = (bg && bg[1]) || holder.getAttribute('data-src') || holder.getAttribute('src') || '';
-                    }
-                }
-                if (!u) {
-                    const firstPostImg = document.querySelector('.message-inner .message-body img.bbImage, .message-inner .message-body img[src*="attachment"], .message-inner .message-body img:not(.smg-emoji):not(.smilie):not(.avatar)');
-                    if (firstPostImg) {
-                        u = firstPostImg.getAttribute('data-src') || firstPostImg.getAttribute('data-url') || firstPostImg.getAttribute('src') || '';
-                    }
-                }
-                if (u && /^data:/i.test(u)) u = '';
-                return u;
-            })();
-
             const hero = document.createElement('div');
             hero.className = 'smg-thead-hero';
-
-            if (thumbUrl) {
-                const thumbSpan = document.createElement('span');
-                thumbSpan.className = 'smg-thead-thumb';
-                const thumbImg = document.createElement('img');
-                thumbImg.src = thumbUrl;
-                thumbImg.alt = '';
-                thumbImg.onerror = () => { thumbSpan.remove(); };
-                thumbSpan.appendChild(thumbImg);
-                hero.appendChild(thumbSpan);
-                thumbCachePut(location.href, thumbUrl, pageTitleText);
-            }
+            thumbCachePut(location.href, threadThumbUrl(header), 'header');
+            paintThreadHeaderThumb(hero);
 
             const info = document.createElement('div');
             info.className = 'smg-thead-info';
@@ -21234,16 +22399,10 @@
             const line = document.createElement('div');
             line.className = 'smg-thead-titleline';
             if (tv) line.appendChild(tv);
+            if (pageTitleText) line.appendChild(threadCrossSiteSearchLink(pageTitleText));
             info.appendChild(line);
 
-            // Tags da thread: inseridas em .smg-thead-info ao lado da imagem e do título
-            const desc = header.querySelector('.p-description');
-            if (desc) {
-                const tagsBox = document.createElement('div');
-                tagsBox.className = 'smg-thead-tags smg-thead-tags-bar';
-                tagsBox.appendChild(desc);
-                info.appendChild(tagsBox);
-            }
+            placeThreadHeroMetadata(header, info);
 
             hero.appendChild(info);
             title.insertBefore(hero, title.firstChild);
@@ -21268,18 +22427,55 @@
         header.dataset.smgStructureRecorded = '1';
     }
 
+    function paintThreadHeaderThumb(hero) {
+        const source = thumbCacheGet(location.href);
+        const current = hero.querySelector('.smg-thead-thumb');
+        if (current?.firstChild.getAttribute('src') === source) return;
+        current?.remove();
+        if (!source || hero.dataset.failedThumb === source) return;
+        const thumb = document.createElement('span');
+        thumb.className = 'smg-thead-thumb';
+        const image = document.createElement('img');
+        image.src = source;
+        image.alt = '';
+        image.addEventListener('error', () => {
+            if (thumb.parentNode !== hero) return;
+            hero.dataset.failedThumb = source;
+            thumb.remove();
+        }, { once: true });
+        thumb.appendChild(image);
+        hero.prepend(thumb);
+    }
+
+    function threadCrossSiteSearchLink(title) {
+        const { name, icon } = CROSS_SITE_SEARCH_TARGET;
+        const link = document.createElement('a');
+        link.className = 'smg-thead-cross-search';
+        link.href = crossSiteSearchUrl({ q: title, titles: true, threads: true });
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.title = i18n('Search on') + ' ' + name;
+        link.setAttribute('aria-label', link.title);
+        const logo = document.createElement('img');
+        logo.src = icon;
+        logo.alt = '';
+        link.appendChild(logo);
+        return link;
+    }
+
     function createStickyTitle(header) {
         const source = header.querySelector('.smg-thead-title-text, .p-title-value');
-        if (!source) return null;
+        const text = (source?.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text) return null;
         const sticky = document.createElement('div');
         sticky.className = 'smg-thead-sticky';
-        sticky.setAttribute('aria-hidden', 'true');
         const inner = document.createElement('div');
         inner.className = 'smg-thead-sticky-inner';
         const title = document.createElement('span');
         title.className = 'smg-thead-sticky-title';
-        title.textContent = (source.textContent || '').replace(/\s+/g, ' ').trim();
-        inner.appendChild(title);
+        title.setAttribute('aria-hidden', 'true');
+        title.textContent = text;
+        inner.append(title, threadCrossSiteSearchLink(text));
         sticky.appendChild(inner);
         document.body.appendChild(sticky);
         return sticky;
@@ -21609,7 +22805,7 @@
         const title = ((titleA && titleA.textContent) || '').replace(/\s+/g, ' ').trim();
 
         // thumbnail
-        const thumb = threadThumbUrl(it) || thumbCacheGet(path, title) || '';   // só a da THREAD (nunca o avatar)
+        const thumb = threadThumbUrl(it) || thumbCacheGet(path) || '';   // só a da THREAD (nunca o avatar)
 
         const domUnread = it.classList.contains('is-unread') || it.classList.contains('structItem--unread');
 
@@ -21670,6 +22866,7 @@
             return Promise.resolve(0);
         }
 
+        harvestThreadThumbs(doc.documentElement || doc);
         const run = dbFollowedGetAll().then(existingList => {
             const existingMap = new Map();
             (existingList || []).forEach(e => { if (e && e.path) existingMap.set(e.path, e); });
@@ -21705,10 +22902,7 @@
                 followedSet.add(path);
             });
 
-            return itemsToUpsert.length ? dbFollowedBulkUpsert(itemsToUpsert).then(() => {
-                indexFollowedThumbs(itemsToUpsert);
-                return itemsToUpsert.length;
-            }) : Promise.resolve(0);
+            return itemsToUpsert.length ? dbFollowedBulkUpsert(itemsToUpsert).then(() => itemsToUpsert.length) : 0;
         }).catch(err => {
             console.error('[SMG] Erro em ingestWatchedPageToFollowed:', err);
             return 0;
@@ -22262,41 +23456,35 @@
             if (n > 0) nav.setAttribute('data-badge', String(n)); else nav.removeAttribute('data-badge');
         }
     }
-    // nome da thread contido no link do alerta, sem os chips de prefixo que moram dentro dele.
-    // Clona pra não mexer no nó vivo (o resto do cleanAlertRow ainda vai usá-lo).
-    function alertTitleText(el) {
-        const c = el.cloneNode(true);
-        c.querySelectorAll('.label, .prefix, .labelLink, [class*="label--"], [class*="prefix"]').forEach(n => n.remove());
-        return (c.textContent || '').replace(/ /g, ' ').trim();
-    }
-
-    // troca o glifo do alerta pela FOTO da thread, se o cache já souber a URL (nunca busca nada).
-    // A imagem quebrada (host fora / thumb apagada) volta pro glifo — nada de buraco na lista.
+    // Notification thumbnails use exact thread or post identities supplied by XenForo.
     function paintAlertThumb(ico) {
-        if (!ico || ico.dataset.smgThumbed) return false;
-        const url = thumbCacheGet(ico.dataset.smgThread || '', ico.dataset.smgTitle || '');
-        if (!url) return false;
-        ico.dataset.smgThumbed = '1';
-        const glyph = ico.innerHTML;
+        const url = thumbCacheGet(ico.dataset.smgThread);
+        if (!url || ico.dataset.smgThumbed === url || ico.dataset.failedThumb === url) return false;
         const img = document.createElement('img');
-        img.src = url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+        img.src = url;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
         img.addEventListener('error', () => {
+            if (img.parentNode !== ico) return;
             ico.classList.remove('smg-al-icon--thumb');
-            ico.innerHTML = glyph;
-            delete ico.dataset.smgThumbed;   // outra listagem pode trazer uma URL melhor depois
+            img.remove();
+            ico.firstElementChild.hidden = false;
+            ico.dataset.failedThumb = url;
+            delete ico.dataset.smgThumbed;
+            refreshAlertThumbs();
         }, { once: true });
-        ico.innerHTML = '';
+        ico.querySelector('img')?.remove();
+        ico.firstElementChild.hidden = true;
+        ico.dataset.smgThumbed = url;
         ico.classList.add('smg-al-icon--thumb');
         ico.appendChild(img);
         return true;
     }
-    // re-pinta as linhas que ficaram sem foto — chamado quando o cache ganha thumbs novas
-    // (ex.: a lista de seguidas foi ingerida e trouxe as fotos das threads que você acompanha)
+
     function repaintAlertThumbs(root) {
-        if (!root) return 0;
-        let n = 0;
-        root.querySelectorAll('.smg-al-icon:not([data-smg-thumbed])').forEach(ico => { if (paintAlertThumb(ico)) n++; });
-        return n;
+        if (!root) return;
+        root.querySelectorAll('.smg-al-icon[data-smg-thread]').forEach(paintAlertThumb);
     }
 
     // TAGS NUMA LINHA: as que não cabem saem e um chip "+N" diz quantas (o title lista os nomes). Refeito
@@ -22369,16 +23557,8 @@
         if (row && row.classList.contains('contentRow') && !row.querySelector(':scope > .smg-al-icon')) {
             const ico = document.createElement('span');
             ico.className = 'smg-al-icon' + (isComment ? ' smg-al-icon--comment' : '');
-            ico.innerHTML = isComment ? ICONS.comment : ICONS.newPost;
-            // referência da thread p/ a foto. O alerta do XF linka pro POST (/posts/N) e não cita a
-            // thread em lugar nenhum — quando não há link de /threads/, o TÍTULO é o único elo com a
-            // listagem (thumbCacheGet casa por ele). Guardado ANTES da limpeza mexer no texto.
-            const tLink = row.querySelector('a[href*="/threads/"]') || main.querySelector('a[href*="/threads/"]') || title;
-            ico.dataset.smgThread = tLink ? (tLink.getAttribute('href') || '') : '';   // alvo do repaint quando o cache esquentar
-            // SEM os chips: no alerta os prefixos vivem DENTRO do link do título (separados por &nbsp;),
-            // então o texto cru sairia "Request OnlyFans daryna_cutie" e nunca casaria com o
-            // "daryna_cutie" da listagem, onde os chips são irmãos do link.
-            ico.dataset.smgTitle = alertTitleText(title);
+            ico.innerHTML = '<span aria-hidden="true">' + (isComment ? ICONS.comment : ICONS.newPost) + '</span>';
+            ico.dataset.smgThread = title.getAttribute('href') || '';
             paintAlertThumb(ico);
             row.insertBefore(ico, row.firstChild);
         }
@@ -22666,10 +23846,6 @@
 
     // fim comum das cargas (incremental e do zero): fotos das threads seguidas, warm, contador, status
     function afterAlertsLoad(tab) {
-        dbFollowedGetAll().then(items => {
-            indexFollowedThumbs(items);
-            repaintAlertThumbs(alertsList(tab));
-        }).catch(() => {});
         // a carga pode chegar depois de o cache já ter enchido → repinta sempre, e só então decide o warm
         repaintAlertThumbs(alertsList(tab));
         warmAlertThumbs();
@@ -22748,15 +23924,27 @@
     // todas elas. Quando sobra alerta sem foto e essa lista ainda está vazia, busca /watched/threads
     // UMA vez (a ingestão indexa as fotos e repinta o popover sozinha). Nunca uma requisição por item.
     let alertsWarmDone = false;
+    let alertsRefreshRequested = false;
+    function refreshAlertThumbs() {
+        if (alertsRefreshRequested) return;
+        alertsRefreshRequested = true;
+        fetchAndIngestFollowed().catch(() => {});
+    }
     function warmAlertThumbs() {
         if (alertsWarmDone) return;
         const list = alertsList('alerts');
         if (!list) return;
-        alertsWarmDone = true;
         const missing = list.querySelectorAll('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed])').length;
-        if (missing < 3) return;                                       // cobertura boa → nada a buscar
+        if (!missing) return;
+        alertsWarmDone = true;
         dbFollowedGetAll().then(items => {
-            if (!items.length) return fetchAndIngestFollowed();
+            items.forEach(item => {
+                if (item.path && item.thumbnail_url) thumbCachePut(item.path, item.thumbnail_url, 'listing');
+            });
+            repaintAlertThumbs(alertsList('alerts'));
+            if (alertsList('alerts')?.querySelector('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed])')) {
+                refreshAlertThumbs();
+            }
         }).catch(() => {});
     }
 
@@ -22816,9 +24004,17 @@
         alpop = el;
 
 
-        // No celular, o popover vira um drawer modal com detentes de meia tela e tela cheia.
         addSwipeClose(el, () => closeAlertsPopover(false), () => alpopPhone() && alpopOpen(),
-            { setFull: full => el.classList.toggle('is-full', full) });
+            { startRatio: 0.92, setFull: full => el.classList.toggle('is-full', full) });
+        el.addEventListener('keydown', event => {
+            if (!alpopPhone() || event.key !== 'Tab') return;
+            const items = Array.from(el.querySelectorAll('a[href], button:not(:disabled)'))
+                .filter(item => item.getClientRects().length > 0 && !item.closest('[hidden]'));
+            const active = document.activeElement;
+            if (active !== (event.shiftKey ? items[0] : items.at(-1))) return;
+            event.preventDefault();
+            (event.shiftKey ? items.at(-1) : items[0])?.focus({ preventScroll: true });
+        });
 
         const applyMarkAllReadSuccess = () => {
             el.querySelectorAll('li.alert.is-unread').forEach(row => {
@@ -22945,10 +24141,13 @@
         if (scrim) scrim.classList.toggle('open', alpopPhone());
         if (alpopPhone()) {
             alpop.classList.remove('is-full');
+            alpop.setAttribute('role', 'dialog');
+            alpop.setAttribute('aria-modal', 'true');
             if (!alpopPhoneOpen) {
                 alpopPhoneOpen = true;
                 smgModalOpen(alpopModalKey, () => closeAlertsPopover(false, true));
             }
+            alpop.querySelector('.smg-alpop-close').focus({ preventScroll: true });
         } else {
             placeAlertsPopover();
         }
@@ -22957,7 +24156,11 @@
 
     function closeAlertsPopover(_persist, fromPop) {
         if (!alpop) return;
+        const restoreFocus = alpopPhoneOpen && alpop.contains(document.activeElement);
         alpop.classList.remove('open', 'is-full');
+        alpop.removeAttribute('role');
+        alpop.removeAttribute('aria-modal');
+        if (restoreFocus) document.getElementById('smg-nav-bell')?.focus({ preventScroll: true });
         const scrim = document.querySelector('.smg-alpop-scrim');
         if (scrim) scrim.classList.remove('open');
         if (alpopPhoneOpen) {
@@ -22973,20 +24176,16 @@
     function setupAlertsPopover() {
         if (alpopBound) return;
         alpopBound = true;
-        dbFollowedGetAll().then(items => {
-            indexFollowedThumbs(items);
-            repaintAlertThumbs(alertsList('alerts'));
-        }).catch(() => {});
         const scrim = document.createElement('div');
         scrim.className = 'smg-alpop-scrim';
         scrim.addEventListener('click', () => closeAlertsPopover());
         document.body.appendChild(scrim);
         smgPopover({
-            inside: target => !!(target && ((document.querySelector('.smg-tb-bellbtn') || {}).contains(target) || (document.querySelector('#smg-alpop') || {}).contains(target))),
+            inside: target => !!target.closest?.('.smg-tb-bellbtn, #smg-nav-bell, #smg-alpop'),
             isOpen: alpopOpen,
             close: () => closeAlertsPopover(),
             place: placeAlertsPopover,
-            alive: () => !!document.querySelector('.smg-tb-bellbtn'),
+            alive: () => !!document.querySelector('.smg-tb-bellbtn, #smg-nav-bell'),
         });
         window.addEventListener('resize', placeAlertsPopover);
         setInterval(() => { if (alpopOpen() && !document.hidden) refreshAlertsIncremental('alerts'); }, ALPOP_POLL_MS);
@@ -22996,7 +24195,7 @@
 
     // navigation/19-topbar.js
     // Owns: the rebuilt topbar, Explore mega-menu, account popover, mobile sheets and header notices.
-    // Exposes: buildTopbar, setupHeaderNotices, syncMobileThreadbar.
+    // Exposes: buildTopbar, setupHeaderNotices.
     // Depends on: core/06-helpers (popovers, sheets), alerts/19-alerts-popover, listing/15-listing.
     // =========================================================
     // FEATURE: topbar reformulada (ícones + popovers agrupados)
@@ -23007,87 +24206,6 @@
     //   "// ----" abrir/fechar popovers · docked→flutuante · sheets mobile (sino/Discover/User)
     // =========================================================
     let topbarBuilt = false;
-
-    function smgThreadBack() {
-        let sameOriginReferrer = false;
-        try {
-            sameOriginReferrer = !!document.referrer
-                && new URL(document.referrer, location.href).origin === location.origin;
-        } catch (e) {}
-
-        if (sameOriginReferrer && history.length > 1) {
-            history.back();
-            return;
-        }
-
-        const breadcrumbLinks = document.querySelectorAll('.p-breadcrumbs a[href], .breadcrumb a[href]');
-        const forumHref = breadcrumbLinks[breadcrumbLinks.length - 1]?.getAttribute('href');
-        location.href = safeHref(forumHref || '/');
-    }
-
-    // The title can arrive after the topbar (document-start/streaming). Keep the shell
-    // independent from when the native XF header appears. Prefix badges are copied as
-    // inert elements so the topbar keeps the forum's color class without copying the
-    // whole native heading (which also contains notices/actions on some themes).
-    function syncMobileThreadbar() {
-        const titleEl = document.querySelector('#smg-mobile-threadbar-title');
-        if (!titleEl) return;
-        const nativeTitle = document.querySelector('.p-body-header .p-title-value');
-        if (!nativeTitle) {
-            if (titleEl.dataset.smgThreadbarSignature === 'fallback') return;
-            titleEl.dataset.smgThreadbarSignature = 'fallback';
-            titleEl.replaceChildren();
-            const fallback = document.createElement('span');
-            fallback.className = 'smg-mobile-threadbar-title-text';
-            fallback.textContent = i18n('Thread');
-            titleEl.appendChild(fallback);
-            return;
-        }
-
-        const header = document.querySelector('.p-body-header');
-        const badgeNodes = Array.from(header ? header.querySelectorAll('.smg-thead-badges-row .label, .smg-thead-badges-row .prefix, .p-title-value .label, .p-title-value .prefix') : (nativeTitle ? nativeTitle.querySelectorAll('.label, .prefix') : []));
-        const badgeSignature = badgeNodes.map(node => (node.getAttribute('class') || '') + ':' + (node.textContent || '').replace(/\s+/g, ' ').trim()).join('|');
-        const walker = document.createTreeWalker(nativeTitle, 4, {
-            acceptNode(node) {
-                return node.parentElement && node.parentElement.closest('.smg-notices, .p-title-pageAction, .label, .prefix')
-                    ? 2 : 1;
-            }
-        });
-        const titleText = [];
-        while (walker.nextNode()) titleText.push(walker.currentNode.nodeValue);
-        const title = titleText.join(' ').replace(/\s+/g, ' ').trim();
-        const signature = [
-            title,
-            badgeSignature,
-        ].join('\u001e');
-        // processAll() also runs after DOM mutations. Do not rewrite the shell when the
-        // source title did not change: replacing children here would create a new mutation
-        // on every frame and make the observer chase its own work.
-        if (titleEl.dataset.smgThreadbarSignature === signature) return;
-        titleEl.dataset.smgThreadbarSignature = signature;
-        titleEl.replaceChildren();
-        const badgeRoots = [];
-        badgeNodes.forEach(node => {
-            // A label can be wrapped by an anchor in XenForo. Copy only the visual
-            // label, never its link, to keep the mobile topbar a single action area.
-            if (badgeRoots.some(b => b.textContent.trim() === node.textContent.trim())) return;
-            const badge = node.cloneNode(true);
-            badge.removeAttribute('id');
-            badge.removeAttribute('href');
-            badge.removeAttribute('target');
-            badge.removeAttribute('rel');
-            badge.removeAttribute('role');
-            badge.removeAttribute('tabindex');
-            badge.removeAttribute('data-xf-click');
-            badgeRoots.push(badge);
-        });
-        badgeRoots.forEach(badge => titleEl.appendChild(badge));
-
-        const text = document.createElement('span');
-        text.className = 'smg-mobile-threadbar-title-text';
-        text.textContent = (badgeRoots.length ? ' ' : '') + (title || i18n('Thread'));
-        titleEl.appendChild(text);
-    }
 
     function buildTopbar() {
         if (topbarBuilt || document.getElementById('smg-topbar-wrap')) return;
@@ -23128,27 +24246,6 @@
         wrap.id = 'smg-topbar-wrap';
         const bar = document.createElement('div');
         bar.id = 'smg-topbar';
-
-        // Mobile thread shell following the app-topbar pattern: back on the left, context
-        // in the center, and an empty right column to keep the title truly centered.
-        const mobileThreadbar = document.createElement('div');
-        mobileThreadbar.className = 'smg-mobile-threadbar';
-        const mobileBack = document.createElement('button');
-        mobileBack.type = 'button';
-        mobileBack.className = 'smg-mobile-threadbar-back';
-        mobileBack.setAttribute('aria-label', i18n('Back'));
-        mobileBack.title = i18n('Back');
-        mobileBack.innerHTML = ICONS.back;
-        mobileBack.addEventListener('click', smgThreadBack);
-        const mobileThreadTitle = document.createElement('span');
-        mobileThreadTitle.id = 'smg-mobile-threadbar-title';
-        mobileThreadTitle.className = 'smg-mobile-threadbar-title';
-        mobileThreadTitle.textContent = i18n('Thread');
-        const mobileThreadbarEnd = document.createElement('span');
-        mobileThreadbarEnd.className = 'smg-mobile-threadbar-end';
-        mobileThreadbarEnd.setAttribute('aria-hidden', 'true');
-        mobileThreadbar.append(mobileBack, mobileThreadTitle, mobileThreadbarEnd);
-        bar.appendChild(mobileThreadbar);
 
         // inner alinhado à largura do conteúdo (ehentai): barra é full-width, inner é centralizado
         const inner = document.createElement('div');
@@ -23335,8 +24432,6 @@
             return a;
         };
 
-
-        // NOTICES: ficam no banner nativo DENTRO da página (.notices--block) — não são mais recolhidos pra topbar.
 
         // ZONA DIREITA, ícone 1 — Search: abre o overlay que ocupa a topbar (Following saiu daqui → virou nav central)
         const searchBtn = iconAct(ICONS.search, 'Search');
@@ -23589,7 +24684,7 @@
         // traduz TODA a UI da topbar + sheets mobile (Discover/User) de uma vez.
         // só casa chaves em inglês → nome de usuário e conteúdo nativo passam intactos.
         [wrap, dSheet, uSheet].filter(Boolean).forEach(i18nDom);
-        syncMobileThreadbar();
+        document.dispatchEvent(new Event('smg:account-menu-ready'));
     }
 
     // NOTICES COLLAPSE: transforma os avisos do XenForo (.notices--block) em um collapse moderno
@@ -23655,14 +24750,18 @@
         const collapse = document.createElement('div');
         collapse.className = 'smg-notices-collapse';
 
-        const isExpanded = gmGet('smg-notices-expanded', '0') === '1';
+        const topbar = document.getElementById('smg-topbar-wrap');
+        const isExpanded = !topbar && gmGet('smg-notices-expanded', '0') === '1';
+        let openTrigger = null;
         if (isExpanded) collapse.classList.add('is-expanded');
 
         const head = document.createElement('div');
         head.className = 'smg-notices-collapse-head';
-        head.setAttribute('role', 'button');
-        head.setAttribute('tabindex', '0');
-        head.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'smg-notices-toggle';
+        trigger.setAttribute('aria-expanded', String(isExpanded));
+        trigger.setAttribute('aria-controls', 'smg-notices-panel');
 
         const left = document.createElement('div');
         left.className = 'smg-notices-collapse-left';
@@ -23674,18 +24773,38 @@
         const right = document.createElement('div');
         right.className = 'smg-notices-collapse-right';
         right.innerHTML =
-            '<span class="smg-notices-collapse-chevron" aria-hidden="true">' + ICONS.hide + '</span>' +
             '<button type="button" class="smg-notices-collapse-dismiss" title="' + i18n('Dismiss all') + '" aria-label="' + i18n('Dismiss all') + '">' +
                 ICONS.close +
             '</button>';
 
-        head.appendChild(left);
-        head.appendChild(right);
+        const chevron = document.createElement('span');
+        chevron.className = 'smg-notices-collapse-chevron';
+        chevron.setAttribute('aria-hidden', 'true');
+        chevron.innerHTML = ICONS.hide;
+        if (topbar) {
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'smg-notices-panel-close smg-notices-collapse-dismiss';
+            close.setAttribute('aria-label', i18n('Close'));
+            close.innerHTML = ICONS.close;
+            right.prepend(close);
+            right.lastElementChild.classList.add('smg-notices-dismiss-all');
+            head.append(left, right);
+            collapse.id = 'smg-topbar-notices';
+            collapse.classList.add('smg-tb-pop', 'smg-tb-pop--notices');
+            collapse.setAttribute('role', 'region');
+            collapse.setAttribute('aria-label', i18n('Notices'));
+            close.addEventListener('click', () => setTopbarOpen(false, true));
+        } else {
+            trigger.append(left, chevron);
+            head.append(trigger, right);
+        }
         collapse.appendChild(head);
 
         const body = document.createElement('div');
         body.className = 'smg-notices-collapse-body';
-        if (!isExpanded) body.hidden = true;
+        body.id = 'smg-notices-panel';
+        body.hidden = !topbar && !isExpanded;
 
         const sendDismissReq = href => {
             if (!href) return;
@@ -23697,6 +24816,28 @@
                 }
             } catch {}
         };
+
+        function setTopbarOpen(open, restoreFocus = false) {
+            collapse.classList.toggle('open', open);
+            openTrigger?.setAttribute('aria-expanded', String(open));
+            if (open) collapse.querySelector('.smg-notices-panel-close').focus({ preventScroll: true });
+            else if (restoreFocus) openTrigger?.focus({ preventScroll: true });
+        }
+
+        function updateNoticeCount(count) {
+            collapse.querySelector('.smg-notices-collapse-badge').textContent = count;
+
+        }
+
+        function removeNotices() {
+            setTopbarOpen(false);
+            const restore = collapse.contains(document.activeElement);
+            topbar?.querySelector('.smg-tb-notices-btn')?.remove();
+            collapse.remove();
+            if (restore && topbar) {
+                topbar.querySelector('.smg-tb-logo')?.focus({ preventScroll: true });
+            }
+        }
 
         notices.forEach(n => {
             const item = document.createElement('div');
@@ -23739,11 +24880,11 @@
                             collapse.style.opacity = '0';
                             collapse.style.transform = 'translateY(-6px)';
                             setTimeout(() => {
-                                if (collapse.parentNode) collapse.remove();
+                                if (collapse.parentNode) removeNotices();
                             }, 250);
                         } else {
-                            const badge = collapse.querySelector('.smg-notices-collapse-badge');
-                            if (badge) badge.textContent = remaining.length;
+                            updateNoticeCount(remaining.length);
+                            if (topbar && !collapse.contains(document.activeElement)) collapse.querySelector('.smg-notices-panel-close').focus({ preventScroll: true });
                         }
                     }, 200);
                 });
@@ -23760,25 +24901,14 @@
             const willExpand = body.hidden;
             body.hidden = !willExpand;
             collapse.classList.toggle('is-expanded', willExpand);
-            head.setAttribute('aria-expanded', willExpand ? 'true' : 'false');
+            trigger.setAttribute('aria-expanded', String(willExpand));
             gmSet('smg-notices-expanded', willExpand ? '1' : '0');
         };
 
-        head.addEventListener('click', e => {
-            if (e.target.closest('.smg-notices-collapse-dismiss')) return;
-            toggle();
-        });
-
-        head.addEventListener('keydown', e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                if (e.target.closest('.smg-notices-collapse-dismiss')) return;
-                e.preventDefault();
-                toggle();
-            }
-        });
+        trigger.addEventListener('click', toggle);
 
         // Botão de dispensar tudo
-        const dismissAllBtn = collapse.querySelector('.smg-notices-collapse-dismiss');
+        const dismissAllBtn = collapse.querySelector(topbar ? '.smg-notices-dismiss-all' : '.smg-notices-collapse-dismiss');
         if (dismissAllBtn) {
             dismissAllBtn.addEventListener('click', e => {
                 e.stopPropagation();
@@ -23791,14 +24921,38 @@
                 collapse.style.opacity = '0';
                 collapse.style.transform = 'translateY(-6px)';
                 setTimeout(() => {
-                    if (collapse.parentNode) collapse.remove();
+                    if (collapse.parentNode) removeNotices();
                 }, 250);
             });
         }
 
-        if (firstBlock && firstBlock.parentNode) {
+        if (!topbar) {
             firstBlock.parentNode.insertBefore(collapse, firstBlock);
+            return;
         }
+
+        topbar.appendChild(collapse);
+        const slot = topbar.querySelector('.smg-tb-actions');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'smg-tb-act smg-tb-notices-btn';
+        button.title = i18n('Notices');
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-controls', collapse.id);
+        button.setAttribute('aria-expanded', 'false');
+        button.innerHTML = '<span class="smg-tb-ico" aria-hidden="true">' + ICONS.megaphone + '</span>';
+        button.addEventListener('click', () => {
+            openTrigger = button;
+            setTopbarOpen(!collapse.classList.contains('open'));
+        });
+        slot.insertBefore(button, slot.querySelector('.smg-tb-bellbtn, .smg-tb-loginbtn'));
+        smgPopover({
+            inside: [collapse, button],
+            alive: () => collapse.isConnected,
+            isOpen: () => collapse.classList.contains('open'),
+            close: () => setTopbarOpen(false, collapse.contains(document.activeElement)),
+        });
+
     }
 
     // navigation/20-thumb-url.js
@@ -23837,9 +24991,9 @@
     }
 
     // runtime/21-init-features.js
-    // Owns: feature setup run per page: redirects, proxy links, revealed posts, direct media, Turbo embeds,
+    // Owns: feature setup run per page: redirects, cross-forum search, proxy links, revealed posts, direct media, Turbo embeds,
     // file-host cards (FH_PROVIDERS), Twitter/Instagram cards and other per-post decorations.
-    // Exposes: safe, unwrapRedirectLinks, processDirectMedia, processTurboEmbeds, processFileHostCards, setFavicon.
+    // Exposes: safe, unwrapRedirectLinks, CROSS_SITE_SEARCH_TARGET, crossSiteSearchUrl, processDirectMedia, processTurboEmbeds, processFileHostCards, setFavicon.
     // Depends on: media/08-images-masonry, media/10-redgifs-player, core/06-helpers.
     // =========================================================
     // FEATURES definidas tarde no arquivo + safe(). O INIT de verdade
@@ -24040,8 +25194,16 @@
 
     // =========================================================
     // CROSS-SITE search: ao abrir o outro fórum com #smg-xsearch={json}, roda a MESMA busca aqui (POST com o token DESTE site).
-    //   (o botão ↗ de cada linha do histórico abre simpcity ↔ socialmediagirls passando esse hash)
+    // The search history and thread header send this payload to the other forum.
     // =========================================================
+    const CROSS_SITE_SEARCH_TARGET = /socialmediagirls/i.test(location.hostname)
+        ? { name: 'SimpCity', url: 'https://simpcity.cr/', icon: SIMP_FAVICON }
+        : { name: 'SocialMediaGirls', url: 'https://forums.socialmediagirls.com/', icon: SMG_FAVICON };
+
+    function crossSiteSearchUrl(payload) {
+        return CROSS_SITE_SEARCH_TARGET.url + '#smg-xsearch=' + encodeURIComponent(JSON.stringify(payload));
+    }
+
     function handleCrossSiteSearch() {
         const m = (location.hash || '').match(/[#&]smg-xsearch=([^&]+)/);
         if (!m) return;
@@ -25327,7 +26489,7 @@
             }
 
             // thumb da THREAD (da linha, se ela tiver, ou do cache); o avatar do autor nunca vira thumb
-            const thumb = threadThumbUrl(row) || thumbCacheGet(href, title) || '';
+            const thumb = threadThumbUrl(row) || thumbCacheGet(href) || '';
             const authorA = row.querySelector('.contentRow-minor a.username, .contentRow-minor a[href*="/members/"], .structItem-parts a.username, a.username, a[href*="/members/"]');
             const author = (authorA && authorA.textContent.trim()) || (row.querySelector('.contentRow-figure .avatar[title], .avatar[title]') || {}).title || '';
             let note = ((row.querySelector('.contentRow-snippet, .structItem-snippet') || {}).textContent || '').replace(/\s+/g, ' ').trim();
@@ -25723,7 +26885,7 @@
                 }
             }
             if (!thumb) {
-                thumb = thumbCacheGet(path, threadTitle) || '';
+                thumb = thumbCacheGet(path) || '';
             }
 
             const meta = { title: threadTitle, prefixesHtml: prefixesHtml, thumb: thumb, lastTs: Math.floor(Date.now() / 1000) };
@@ -26454,7 +27616,7 @@
             near: 1200,
             fill: true,   // render local = barato: enche até passar a viewport
             // scroll da PÁGINA → obedece o master switch e o toggle do Feed (o botão "Load more" não)
-            enabled: () => FEATURES.infiniteScroll && FEATURES.infiniteScrollTimeline && !riverDry && !!riverMoreEl && riverMoreEl.isConnected,
+            enabled: () => FEATURES.infiniteScrollTimeline && !riverDry && !!riverMoreEl && riverMoreEl.isConnected,
             onState: kind => { if (kind === 'end') removeRiverSentinel(); },
         });
         return riverPagerInst;
@@ -26876,13 +28038,7 @@
             const sectionGrid = '<section><div class="smg-home-skeleton-section-head">'
                 + '<i class="smg-home-skeleton-section-title smg-skeleton-shimmer"></i><span class="smg-home-skeleton-section-divider smg-skeleton-shimmer"></span><span class="smg-home-skeleton-section-badge"></span>'
                 + '</div><div class="smg-home-skeleton-grid">' + categoryTiles + '</div></section>';
-            const noticesExpanded = gmGet('smg-notices-expanded', '0') === '1';
-            const notices = '<div class="smg-home-skeleton-notices' + (noticesExpanded ? ' is-expanded' : '') + '">'
-                + '<div class="smg-home-skeleton-notices-head"><i class="smg-skeleton-shimmer"></i><i class="smg-home-skeleton-notices-title smg-skeleton-shimmer"></i>'
-                + '<i class="smg-home-skeleton-notices-badge smg-skeleton-shimmer"></i><span class="smg-home-skeleton-notices-actions"><i class="smg-skeleton-shimmer"></i><i class="smg-skeleton-shimmer"></i></span></div>'
-                + '<div class="smg-home-skeleton-notices-body"><i class="smg-home-skeleton-notices-line smg-skeleton-shimmer"></i>'
-                + '<i class="smg-home-skeleton-notices-line short smg-skeleton-shimmer"></i></div></div>';
-            return chrome + '<main class="smg-home-skeleton-main">' + notices
+            return chrome + '<main class="smg-home-skeleton-main">'
                 + '<section class="smg-home-skeleton-feed"><div class="smg-home-skeleton-feed-head"><i class="smg-skeleton-shimmer"></i><i class="smg-skeleton-shimmer"></i><span class="smg-skeleton-shimmer"></span></div>'
                 + '<div class="smg-home-skeleton-feed-cards">' + feedCards + '</div></section>'
                 + '<div class="smg-home-skeleton-sections">' + sectionList + sectionGrid + sectionGrid + '</div></main>'
@@ -26914,7 +28070,8 @@
         const row = '<div class="smg-page-skeleton-row"><i class="smg-page-skeleton-row-thumb smg-skeleton-shimmer"></i>'
             + '<div class="smg-page-skeleton-row-copy">' + line() + line() + '</div>'
             + '<i class="smg-page-skeleton-row-action smg-skeleton-shimmer"></i></div>';
-        let body = filter + '<div class="smg-page-skeleton-posts">' + post.repeat(6) + '</div>';
+        const threadToolbar = kind === PAINT_PAGE_KINDS.THREAD && localStorage.getItem(DOCK_HIDDEN_KEY) === '1' ? filter : '';
+        let body = threadToolbar + '<div class="smg-page-skeleton-posts">' + post.repeat(6) + '</div>';
         if (kind === PAINT_PAGE_KINDS.LISTING || kind === PAINT_PAGE_KINDS.FOLLOWING) {
             body = filter + '<div class="smg-page-skeleton-list">' + row.repeat(12) + '</div>';
         } else if (kind === PAINT_PAGE_KINDS.TIMELINE || kind === PAINT_PAGE_KINDS.BOOKMARKS) {
@@ -26960,6 +28117,30 @@
             if (shell && shell.parentNode) shell.remove();
             root.classList.remove('smg-skeleton-fade-out');
         }, 120);
+    }
+
+    // Only reserve space for a notice that actually participates in the document
+    // flow. The topbar dropdown and dismissed notices do not affect page layout.
+    function syncInlineNoticeSkeleton() {
+        if (!document.documentElement.classList.contains('smg-page-pending')) return;
+        const main = document.querySelector('#smg-page-skeleton main');
+        if (!main) return;
+        const selector = FEATURES.headerNotices
+            ? '.smg-notices-collapse:not(.smg-tb-pop--notices)'
+            : '.notices--block';
+        let height = 0;
+        document.querySelectorAll(selector).forEach(block => {
+            const bounds = block.getBoundingClientRect();
+            if (!bounds.height) return;
+            const style = getComputedStyle(block);
+            height += bounds.height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+        });
+        const placeholder = main.querySelector('.smg-page-skeleton-inline-notices');
+        if (!height) { placeholder?.remove(); return; }
+        const row = placeholder || document.createElement('div');
+        row.className = 'smg-page-skeleton-inline-notices smg-skeleton-shimmer';
+        row.style.height = height + 'px';
+        if (!placeholder) main.prepend(row);
     }
 
     function homeNoticesAreReady() {
@@ -27085,6 +28266,7 @@
         if (FEATURES.headerNotices && typeof setupHeaderNotices === 'function') {
             try { setupHeaderNotices(); } catch (e) {}
         }
+        syncInlineNoticeSkeleton();
         const root = document.documentElement;
         root.classList.remove('smg-content-loading', 'smg-content-pending');
         root.classList.add('smg-content-ready');
@@ -27305,7 +28487,8 @@
         if (!postsReady) return false;
 
         const grids = Array.from(content.querySelectorAll('.auto-image-grid'));
-        const gridsReady = grids.every(g => g.dataset.smgCols && (g.dataset.smgRelayoutDone === '1' || g.style.getPropertyValue('--smg-mcols')));
+        // A hidden spoiler has no width to lay out until it opens.
+        const gridsReady = grids.every(g => g.dataset.smgRelayoutDone === '1' || !g.clientWidth);
         if (!gridsReady) return false;
 
         if (!threadMediaTreeIsReady(content)) return false;
@@ -27577,6 +28760,7 @@
             safe(processUnfurlCardActions, roots);
             safe(autoExpandSpoilers, roots);
             safe(markG2wWrappers, roots);
+            if (isThread) safe(applyInlineGifPlayers, roots);
             if (FEATURES.autoFullImages) safe(buildPostGalleries, roots);
         }
 
@@ -27587,9 +28771,9 @@
             if (threadDirty && FEATURES.revealLikedPosts) safe(revealLikedPosts, roots);
 
             if (listDirty) safe(buildFilterBars, roots);
+            if (chromeDirty) safe(syncThreadDockActions);
             if (chromeDirty) {
                 safe(buildThreadHeader, roots);
-                safe(syncMobileThreadbar, roots);
             }
             if (threadDirty) {
                 safe(pauseOffscreenBanners, roots);
@@ -27615,7 +28799,10 @@
         // 3. Passes específicos da HOME (forum_list). A home é transmitida em partes e
         // pode receber mutações de widgets fora do conteúdo principal; não refaça toda a
         // organização por causa dessas mutações irrelevantes.
-        if (isHome && FEATURES.headerNotices) safe(setupHeaderNotices);
+        if (fullScan || rootTouches(roots, '.notices--block, .smg-notices-collapse', true)) {
+            if (FEATURES.headerNotices) safe(setupHeaderNotices);
+            safe(syncInlineNoticeSkeleton);
+        }
         const homeCandidate = isHome && (fullScan || rootTouches(roots, '.p-body-content, .p-body-pageContent, .block--category', true));
         // a assinatura (clone de cada header + todos os nós) só é refeita quando a mutação tocou uma
         // categoria ou um nó; o resto do miolo da home reaproveita a última.
@@ -27792,6 +28979,11 @@
     if (FEATURES.unwrapLinks) { bindProxyClick(); handleRedirectPage(); }   // liga o intercept de clique JÁ no document-start (antes do XF) + pula página de aviso
     safe(setupImageClickFeed);
     safe(setupNavigationTransition);
+    document.documentElement.dataset.smgDockLabels = String(FEATURES.dockLabels);
+    const storedDockSize = gmGet(DOCK_SIZE_KEY, 'standard');
+    document.documentElement.dataset.smgDockSize = DOCK_SIZES.includes(storedDockSize) ? storedDockSize : 'standard';
+    const storedDockPosition = gmGet(DOCK_POSITION_KEY, 'bottom');
+    document.documentElement.dataset.smgDockPosition = DOCK_POSITIONS.includes(storedDockPosition) ? storedDockPosition : 'bottom';
     injectStyles();                                       // CSS já vale enquanto o HTML é parseado
     ensurePageSkeleton();
     if (FEATURES.topBar) cls.add('smg-topbar-on');        // esconde o header nativo já (reserva o espaço)
@@ -27908,7 +29100,7 @@
         safe(setupImageClickFeed);
         safe(setupAlertsPopover);
         if (FEATURES.headerNotices) safe(setupHeaderNotices);
-        if (FEATURES.infiniteScroll) safe(setupInfiniteScroll);
+        safe(setupInfiniteScroll);
         safe(watchNativeBadges);
         safe(restoreNavMode);
 
@@ -28160,6 +29352,7 @@
             const curBody = curBodies.reduce((best, el) => bodySize(el) > bodySize(best) ? el : best);
             const freshBody = document.importNode(nextBody, true);
             curBodies.forEach(b => { releaseMediaIn(b); releaseObserversIn(b); });   // antes de sair do DOM: solta mídia e observers da página velha
+            document.querySelectorAll('#smg-topbar-notices, .smg-tb-notices-btn').forEach(node => node.remove());
             curBody.replaceWith(freshBody);
             softNavSwaps++;
             curBodies.forEach(el => { if (el.isConnected) el.remove(); });
@@ -28199,10 +29392,9 @@
             if (feedContext()) safe(setupFeedView);
             if (isBookmarksPage() && FEATURES.bookmarksFeed) safe(setupBookmarksFeed);
             if (FEATURES.headerNotices) safe(setupHeaderNotices);
-            if (FEATURES.infiniteScroll) safe(setupInfiniteScroll);
+            safe(setupInfiniteScroll);
             if (isThreadRoute()) safe(ingestCurrentThreadPageIfFollowed);
             safe(pinDeepLinkPost);
-            safe(syncMobileThreadbar);
             document.dispatchEvent(new CustomEvent('smg:page'));
             processAll([document.body]);
             observePageContent();

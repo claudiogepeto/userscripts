@@ -1,7 +1,7 @@
     // runtime/21-init-features.js
-    // Owns: feature setup run per page: redirects, proxy links, revealed posts, direct media, Turbo embeds,
+    // Owns: feature setup run per page: redirects, cross-forum search, proxy links, revealed posts, direct media, Turbo embeds,
     // file-host cards (FH_PROVIDERS), Twitter/Instagram cards and other per-post decorations.
-    // Exposes: safe, unwrapRedirectLinks, processDirectMedia, processTurboEmbeds, processFileHostCards, setFavicon.
+    // Exposes: safe, unwrapRedirectLinks, CROSS_SITE_SEARCH_TARGET, crossSiteSearchUrl, processDirectMedia, processTurboEmbeds, processFileHostCards, setFavicon.
     // Depends on: media/08-images-masonry, media/10-redgifs-player, core/06-helpers.
     // =========================================================
     // FEATURES definidas tarde no arquivo + safe(). O INIT de verdade
@@ -202,8 +202,16 @@
 
     // =========================================================
     // CROSS-SITE search: ao abrir o outro fórum com #smg-xsearch={json}, roda a MESMA busca aqui (POST com o token DESTE site).
-    //   (o botão ↗ de cada linha do histórico abre simpcity ↔ socialmediagirls passando esse hash)
+    // The search history and thread header send this payload to the other forum.
     // =========================================================
+    const CROSS_SITE_SEARCH_TARGET = /socialmediagirls/i.test(location.hostname)
+        ? { name: 'SimpCity', url: 'https://simpcity.cr/', icon: SIMP_FAVICON }
+        : { name: 'SocialMediaGirls', url: 'https://forums.socialmediagirls.com/', icon: SMG_FAVICON };
+
+    function crossSiteSearchUrl(payload) {
+        return CROSS_SITE_SEARCH_TARGET.url + '#smg-xsearch=' + encodeURIComponent(JSON.stringify(payload));
+    }
+
     function handleCrossSiteSearch() {
         const m = (location.hash || '').match(/[#&]smg-xsearch=([^&]+)/);
         if (!m) return;

@@ -29,6 +29,7 @@ const page2 = [[/page-2/, url => (/forums/.test(url) ? listingPage({ rows: [{ id
 
 // key -> { open: page options, act(page) optional, seen(page) -> true when the feature shows, base: features for both runs }
 const CASES = {
+    dockLabels: { open: thread('x'), seen: p => p.document.documentElement.dataset.smgDockLabels === 'true' },
     topBar: { open: thread('x'), seen: p => !!p.$('#smg-topbar') },
     homeRemake: { open: { url: SMG + '/', html: homePage() }, seen: p => p.document.documentElement.classList.contains('smg-home') },
     headerNotices: { open: { url: SMG + '/', html: homePage() }, seen: p => !!p.$('.smg-notices-collapse') },
@@ -36,7 +37,7 @@ const CASES = {
     autoFullImages: { open: thread('<img class="bbImage" src="https://example.com/a.jpg" width="9" height="9"><br><img class="bbImage" src="https://example.com/b.jpg" width="9" height="9">'), seen: p => !!p.$('.auto-image-grid') },
     replaceThumbsWithFull: { open: thread('<img class="bbImage" src="https://simp6.example.su/images/pic.md.jpg" alt="">', { imagesLoad: true }), seen: p => /\/pic\.jpg$/.test(p.$('.bbWrapper img').getAttribute('src')) },
     hoverZoom: {
-        open: thread('<img class="bbImage" src="https://img.example/zoom.jpg" alt="">'),
+        open: thread('', { html: threadPage({ posts: [{ id: 1 }] }).replace('<div class="p-title">', '<div class="p-title"><span class="dtt-thread-thumbnail"><img src="https://img.example/zoom.jpg" alt=""></span>') }),
         act: async p => { const img = p.$('.smg-thead-thumb img'); if (img) img.dispatchEvent(new p.window.MouseEvent('mouseover', { bubbles: true })); await p.settle(10); },
         seen: p => !!p.$('#smg-hoverzoom.open'),
     },
@@ -54,7 +55,6 @@ const CASES = {
     unwrapLinks: { open: thread('<a href="/goto/link-confirmation?url=aHR0cHM6Ly9leGFtcGxlLm9yZy9wYWdl" class="link link--external">Click</a>'), seen: p => p.$('.bbWrapper a').getAttribute('href') === 'https://example.org/page' },
     // with the defaults (image grid on), so links already carrying the script's favicon are grouped too
     groupLinks: { open: thread('<a href="https://example.org/a" class="link link--external">one</a> and <a href="https://example.net/b" class="link link--external">two</a>'), seen: p => !!p.$('.smg-post-links') },
-    infiniteScroll: { open: { url: SMG + THREAD, html: threadPage({ posts: [{ id: 1 }], of: 2 }), routes: page2 }, seen: p => p.requested(/page-2/).length > 0 },
     infiniteScrollThreads: { open: { url: SMG + THREAD, html: threadPage({ posts: [{ id: 1 }], of: 2 }), routes: page2 }, seen: p => p.requested(/page-2/).length > 0 },
     infiniteScrollTimeline: {
         open: () => ({ url: SMG + '/?view=feed', html: homePage(), idb: feedDb() }),
@@ -94,13 +94,35 @@ async function run(t, c, on) {
 scenario('the settings panel offers exactly the toggles covered here, and a toggle persists its choice', async t => {
     const page = await t.open({ url: SMG + THREAD, html: threadPage({ posts: [{ id: 1 }] }) });
     await page.settle(60);
-    const inputs = page.$$('#smg-settings-pop input[data-feat]');
+    const inputs = page.$$('#smg-settings-modal input[data-feat]');
     assert.deepEqual(inputs.map(i => i.dataset.feat).sort(), Object.keys(CASES).sort());
     const toggle = inputs.find(i => i.dataset.feat === 'groupLinks');
     assert.equal(toggle.checked, true, 'reflects the default');
     toggle.checked = false;
     toggle.dispatchEvent(new page.window.Event('change'));
     assert.equal(JSON.parse(page.gm['smg-features']).groupLinks, false, 'saved to the userscript storage');
+});
+
+scenario('settings exposes Apply in the footer and the userscript version under About', async t => {
+    const html = threadPage({ posts: [{ id: 1 }], lang: 'pt-BR' });
+    const page = await t.open(thread('', {
+        html,
+        before: w => { w.GM_info = { script: { version: '2.3.4' } }; },
+    }));
+    const modal = page.$('#smg-settings-modal');
+    assert.deepEqual(Array.from(modal.querySelector('.smg-set-head').children, el => el.tagName), ['H2', 'BUTTON']);
+    assert.equal(modal.querySelector('.smg-set-foot .smg-set-apply').textContent, 'Aplicar');
+    assert.equal(modal.querySelector('.smg-set-foot').textContent.includes('2.3.4'), false);
+
+    const about = Array.from(modal.querySelectorAll('.smg-set-rail button')).find(button => button.textContent === 'Sobre');
+    assert.ok(about);
+    const panel = page.document.getElementById(about.getAttribute('aria-controls'));
+    assert.equal(panel.hidden, true);
+    page.click(about);
+    assert.equal(panel.hidden, false);
+    assert.equal(about.getAttribute('aria-pressed'), 'true');
+    assert.equal(panel.querySelector('dt').textContent, 'Versão');
+    assert.equal(panel.querySelector('dd').textContent, 'v2.3.4');
 });
 
 scenario('link grouping still runs with the image grid on, ignoring the favicons the script put in the links', async t => {
@@ -116,4 +138,37 @@ Object.keys(CASES).forEach(key => {
         assert.equal(await run(t, c, true), true, key + ' on: feature visible');
         assert.equal(await run(t, c, false), false, key + ' off: feature gone');
     });
+});
+
+scenario('legacy global scroll off migrates its effective state and contexts can be enabled independently', async t => {
+    const page = await t.open({
+        url: SMG + THREAD,
+        html: threadPage({ posts: [{ id: 1 }], of: 2 }),
+        features: { infiniteScroll: false, infiniteScrollThreads: true, infiniteScrollTimeline: true, infiniteScrollWatched: true },
+        routes: page2,
+    });
+    const saved = () => JSON.parse(page.gm['smg-features']);
+    const keys = ['infiniteScrollThreads', 'infiniteScrollTimeline', 'infiniteScrollWatched'];
+    assert.equal('infiniteScroll' in saved(), false);
+    keys.forEach(key => assert.equal(saved()[key], false));
+    assert.equal(page.requested(/page-2/).length, 0);
+    const threadToggle = page.$('[data-feat="infiniteScrollThreads"]');
+    threadToggle.checked = true;
+    threadToggle.dispatchEvent(new page.window.Event('change'));
+    await page.settle(100);
+    assert.deepEqual(keys.map(key => saved()[key]), [true, false, false]);
+    assert.equal('infiniteScroll' in saved(), false);
+});
+
+scenario('settings groups options by surface and search reveals only matching subsections', async t => {
+    const page = await t.open(thread('x'));
+    const tabNames = page.$$('.smg-set-tab').map(tab => tab.textContent.trim());
+    assert.deepEqual(tabNames, ['Threads', 'Feed', 'Topics', 'Homepage', 'Navigation', 'Shortcuts', 'About']);
+    const section = key => page.$('[data-feat="' + key + '"]').closest('.smg-set-sec').querySelector('h3').textContent;
+    assert.deepEqual(['redgifsPlayer', 'fileHostCards', 'infiniteScrollTimeline', 'infiniteScrollWatched', 'dockLabels', 'keyboardShortcuts'].map(section),
+        ['Threads', 'Threads', 'Feed', 'Topics', 'Navigation', 'Shortcuts']);
+    const search = page.$('.smg-set-q');
+    search.value = 'redgifs';
+    search.dispatchEvent(new page.window.Event('input'));
+    assert.deepEqual(page.$$('.smg-set-sec:not([hidden]) .smg-set-sub:not([hidden]) h4').map(h => h.textContent), ['Videos']);
 });

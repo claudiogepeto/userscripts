@@ -123,72 +123,11 @@
             html.smg-threadlist .articlePreview-replies { margin-left: auto !important; flex: 0 0 auto; }
             html.smg-threadlist .articlePreview-replies a { color: var(--smg-w-60) !important; }
 
-            /* ---- feed: barra de ferramentas (filtro / mudo) ---- */
-            .smg-feed-tools { position: absolute; top: 18px; right: 18px; z-index: var(--smg-z-6); display: flex; gap: var(--smg-sp-10); }
-            .smg-feed-tool {
-                width: 46px; height: 46px; font-size: var(--smg-fs-22);
-                display: flex; align-items: center; justify-content: center;
-                border-radius: var(--smg-r-round); cursor: pointer; color: #fff;
-                border: 1px solid var(--smg-w-14);
-                background: rgba(20,20,24,0.82);   /* PERF: sem backdrop-filter (repintava no scroll do reel) */
-                transition: background var(--smg-dur-15) ease, transform var(--smg-dur-12) ease;
-            }
-            .smg-feed-tool:hover { background: rgba(42,42,50,0.85); }
-            .smg-feed-tool:active { transform: scale(0.9); }
-            .smg-feed-tool.smg-active { background: var(--smg-link-strong); border-color: var(--smg-link-strong); color: #fff; }
-            .smg-feed-tool svg { width: 1em; height: 1em; display: block; }
-            /* o CSS do fórum enche os SVGs (fill); força outline em tudo dentro do feed */
-            #smg-feed svg { fill: none !important; }
-            #smg-feed .smg-rgc-play svg, #smg-feed .smg-rgc-barplay svg, #smg-feed .smg-gallery-play svg { fill: currentColor !important; }   /* play/pause + play da galeria são PREENCHIDOS (não outline) → re-afirma o fill, senão somem com a regra acima */
-
-            /* ---- feed: filmstrip (tira de thumbnails) ---- */
-            .smg-feed-media { transform-origin: center center; }
-            /* fita SOBRE a dock do overlay (dock: 20px + 62px de altura): a dock fica no mesmo lugar nas duas vistas */
-            .smg-feed-strip {
-                position: absolute; left: 0; right: 0; bottom: 86px; height: 92px;
-                display: flex; align-items: center; gap: var(--smg-sp-8);
-                padding: var(--smg-sp-10) var(--smg-sp-14); overflow-x: auto; overflow-y: hidden; z-index: var(--smg-z-6);
-                background: linear-gradient(0deg, var(--smg-k-92), rgba(0,0,0,0));
-                transform: translateY(110%);
-                transition: transform var(--smg-dur-30) cubic-bezier(.2,.8,.3,1);
-                scrollbar-width: thin; scrollbar-color: var(--smg-w-30) transparent;
-            }
-            .smg-feed-strip::-webkit-scrollbar { height: 7px; }
-            .smg-feed-strip::-webkit-scrollbar-thumb { background: var(--smg-w-22); border-radius: var(--smg-r-4); }
-            #smg-feed.strip-open .smg-feed-strip { transform: translateY(0); }
-            /* setas < > de navegação do filmstrip (sobre as pontas, com gradiente; somem nas extremidades) */
-            .smg-feed-striparrow {
-                position: absolute; bottom: 86px; height: 92px; width: 54px; z-index: var(--smg-z-7);
-                display: none; align-items: center; border: 0; color: #fff; cursor: pointer; padding: 0;
-                transition: opacity var(--smg-dur-20) ease;
-            }
-            #smg-feed.strip-open .smg-feed-striparrow { display: flex; }
-            #smg-feed.strip-open .smg-feed-striparrow.is-hidden { opacity: 0; pointer-events: none; }
-            .smg-feed-striparrow--prev { left: 0; justify-content: flex-start; padding-left: var(--smg-sp-10); background: linear-gradient(90deg, var(--smg-k-92), rgba(0,0,0,0)); }
-            .smg-feed-striparrow--next { right: 0; justify-content: flex-end; padding-right: var(--smg-sp-10); background: linear-gradient(270deg, var(--smg-k-92), rgba(0,0,0,0)); }
-            .smg-feed-striparrow svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 3px var(--smg-k-82)); transition: transform var(--smg-dur-12) ease; }
-            .smg-feed-striparrow:hover svg { transform: scale(1.18); }
             @media (max-width: 600px) {
                 html.smg-threadlist .block--articles .block-body,
                 html.smg-threadlist .smg-article-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: var(--smg-sp-10) !important; padding: var(--smg-sp-12) !important; }
                 html.smg-threadlist .articlePreview-title { font-size: var(--smg-fs-13) !important; }
-                .smg-feed-tools { right: 14px; gap: var(--smg-sp-8); }
-                .smg-feed-tool { width: 40px; height: 40px; font-size: var(--smg-fs-18); } .smg-feed-striparrow { display: none !important; } }   /* mobile: rola por swipe */
-            /* thumbs SEMPRE abertas → imagem/iframe/player sobem pra não ficar atrás da fita (92px) + dock (86px) */
-            #smg-feed.strip-open .smg-feed-media,
-            #smg-feed.strip-open .smg-feed-embed iframe { max-height: calc(100vh - 190px); margin-bottom: 178px; }
-            #smg-feed.strip-open .smg-feed-embed .smg-rg { max-height: calc(100vh - 190px) !important; margin-bottom: 178px !important; }
-            .smg-feed-thumb {
-                flex: 0 0 auto; width: 64px; height: 64px; border-radius: var(--smg-r-8); overflow: hidden;
-                border: 2px solid transparent; background: #1c1c22; cursor: pointer; padding: 0;
-                position: relative; opacity: .6;
-                transition: opacity var(--smg-dur-15) ease, border-color var(--smg-dur-15) ease, transform var(--smg-dur-12) ease;
             }
-            .smg-feed-thumb:hover { opacity: 1; transform: translateY(-2px); }
-            .smg-feed-thumb.active { opacity: 1; border-color: var(--smg-w-72); }
-            .smg-feed-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-            .smg-feed-thumb-embed { display: flex; align-items: center; justify-content: center; color: var(--smg-w-85); font-size: var(--smg-fs-22); }
-            .smg-feed-thumb-embed svg { width: 1em; height: 1em; }
 
             /* ITENS ativos/atuais/primários seguem o ACENTO do tema (eram BRANCOS nos 2 sites → agora verde/rosa por site) */
             /* (a aba ativa da home saiu daqui: agora é sublinhado-accent, não fill — ver .smg-feed-tab::after) */

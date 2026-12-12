@@ -458,6 +458,7 @@
     // dele e tira os nossos do rgLiveVideos, senão o Set (e o elemento de mídia) seguram o body antigo vivo.
     function releaseMediaIn(root) {
         if (!root || !root.querySelectorAll) return;
+        root.querySelectorAll('img[data-smg-gif-inline]').forEach(img => img._smgGifCleanup?.());
         root.querySelectorAll('video, audio').forEach(m => {
             if (rgLiveVideos.has(m)) rgDispose(m);
             try { m.pause(); } catch (e) {}
@@ -479,19 +480,14 @@
             const ph = buildDeadBox('https://www.redgifs.com/watch/' + video.dataset.rgid, { media: true, noProbe: true });
             ph.classList.add('smg-rg-fail');   // outros passes usam a classe como marcador de "este embed já resolveu"
             if (wrap.parentNode) wrap.parentNode.insertBefore(ph, wrap);
-            wrap.remove(); return;
+            wrap.remove();
+            wrap._rgFeedAudioSync?.();
+            return;
         }
+        if (wrap._rgFeedFallback) { wrap._rgFeedFallback(); return; }
         if (wrap._rgFallback) { const fb = wrap._rgFallback; wrap.remove(); fb(); return; }   // turbo/saint → monta o iframe nativo
         if (wrap._rgIframe) { if (wrap.parentNode) wrap.parentNode.insertBefore(wrap._rgIframe, wrap); wrap._rgIframe.style.display = ''; wrap.remove(); return; }   // tínhamos REMOVIDO o iframe (parar o áudio) → recoloca no lugar
         const id = video.dataset.rgid;
-        if (wrap._rgFeedHost && id) {   // feed/overlay → volta o iframe nativo do feed (com autoplay)
-            const f = document.createElement('iframe');
-            f.src = feedEmbedUrl('https://www.redgifs.com/ifr/' + id, true);
-            f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
-            f.allowFullscreen = true;
-            wrap._rgFeedHost.appendChild(f);
-            wrap.remove(); return;
-        }
         const host = wrap._rgLoader;   // veio de um loader (sem iframe) → monta o iframe nativo do redgifs no lugar
         if (host && id) {
             const ifr = document.createElement('iframe');
@@ -507,7 +503,7 @@
         const wrap = document.createElement('div'); wrap.className = 'smg-rg smg-rg-loading';   // skeleton já no build (escondido até o frame chegar)
         const video = document.createElement('video');
         video.className = 'smg-rg-v';
-        video.loop = true; video.muted = true; video.playsInline = true; video.preload = 'none';   // SEM controls nativo
+        video.loop = true; video.defaultMuted = true; video.muted = true; video.playsInline = true; video.preload = 'none';   // SEM controls nativo
         video.referrerPolicy = 'no-referrer';   // o POSTER do redgifs (media.redgifs.com/{Id}-poster.jpg) é referer-locked: 403 com o referer do fórum, 200 sem → precisa estar setado ANTES de setar o poster (rgPrepare/rgLoad)
         video.dataset.rgid = rgid;
         video._rgSource = 'RedGifs';   // marca dágua da fonte (watermark no hover)
@@ -684,28 +680,32 @@
         const syncVol = () => {
             const v = video.muted ? 0 : video.volume;
             mute.innerHTML = !v ? ICONS.volumeMute : (v < 0.5 ? ICONS.volumeLow : ICONS.volume);
-            mute.title = i18n(video.muted ? 'Unmute' : 'Mute'); mute.setAttribute('aria-label', mute.title);
+            mute.title = i18n(v ? 'Mute' : 'Unmute'); mute.setAttribute('aria-label', mute.title);
             volfill.style.width = (v * 100) + '%';
             volbar.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+        };
+        const saveAudio = () => {
+            if (video._rgFeedAudioChanged) {
+                rgPrefsSave({ v: video.volume });
+                video._rgFeedAudioChanged();
+            } else rgPrefsSave({ m: video.muted, v: video.volume });
+            syncVol();
         };
         const setMuted = m => {
             video.muted = m;
             if (!m) { if (!video.volume) video.volume = 1; rgSolo(video); }
-            rgPrefsSave({ m: video.muted, v: video.volume });
-            syncVol();
+            saveAudio();
         };
-        // keepMuted: ↓ com o mudo ligado só baixa o nível (não solta som); o resto (barra, ↑) tira o mudo
+        // Lowering volume can leave an already muted video silent.
         const setVol = (v, keepMuted) => {
-            v = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
-            video.volume = v;
-            if (!keepMuted) video.muted = v === 0;
+            video.volume = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+            if (!keepMuted) video.muted = video.volume === 0;
             if (!video.muted) rgSolo(video);
-            rgPrefsSave({ v, m: video.muted });
-            syncVol();
+            saveAudio();
         };
         const mute = mkAct(ICONS.volumeMute, 'Mute', () => {
             if (!canHover() && !volgrp.classList.contains('is-open')) { volgrp.classList.add('is-open'); keepBar(); return; }
-            setMuted(!video.muted);
+            setMuted(!video.muted && video.volume > 0);
         }, 'smg-rgc-mute');
         const setVolFromX = (cx, r) => { if (r.width) setVol((cx - r.left) / r.width); };
         on(volbar, 'pointerdown', e => {
@@ -910,6 +910,7 @@
         // TECLADO (bindRgKeys entrega a tecla a este player quando ele tem foco ou está sob o ponteiro).
         // No overlay, espaço/↑/↓/m são do próprio overlay (navegar slides, mudo do Feed).
         wrap._rgc = {
+            setMuted,
             key: e => {
                 const k = e.key, ov = !!wrap.closest('#smg-media');
                 if (k === ' ' && ov) return false;
@@ -950,7 +951,7 @@
     function buildNativeVideo(mp4Url, blobReferer, fallback, source) {
         const wrap = document.createElement('div'); wrap.className = 'smg-rg smg-rg-ready';   // pronto p/ exibir capa + play central desde o 1º frame
         const video = document.createElement('video'); video.className = 'smg-rg-v';
-        video.loop = true; video.muted = true; video.playsInline = true; video.preload = 'none';
+        video.loop = true; video.defaultMuted = true; video.muted = true; video.playsInline = true; video.preload = 'none';
         video._rgRef = blobReferer || '';                 // Referer p/ o blob (host hotlink-protected)
         if (source) video._rgSource = source;             // marca dágua da fonte (watermark no hover)
         rgLiveVideos.add(video);

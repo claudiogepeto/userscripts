@@ -69,14 +69,11 @@
         "hsl(00%12.5%)",
         "hsl(00%16%)",
         "hsl(00%21%)",
-        "rgba(255,119,178,0.3)",
         "rgba(255,205,70,0.30)"
     ],
     "media/css-media-feed.js": [
         "#000",
-        "#fff",
-        "rgba(20,20,24,0.82)",
-        "rgba(42,42,50,0.85)"
+        "#fff"
     ],
     "navigation/css-dock-mobile.js": [
         "#fff"
@@ -171,11 +168,7 @@
     ],
     "listing/css-thread-cards.js": [
         "#000",
-        "#1c1c22",
-        "#fff",
-        "rgba(0,0,0,0)",
-        "rgba(20,20,24,0.82)",
-        "rgba(42,42,50,0.85)"
+        "#fff"
     ],
     "thread/css-post-cards.js": [
         "#46d369",

@@ -31,7 +31,6 @@
     const VIDEO_EXT = /\.(mp4|m4v|webm|mkv|mov|avi|flv|f4v|wmv|mpe?g|m2ts|ts|ogv|3gp|divx|qt)$/i;
     const IMAGE_EXT = /\.(jpe?g|jfif|png|gif|webp|avif|bmp|svg|heic|heif|tiff?|ico)$/i;
     const TEXT_EXT = /\.(txt|md|nfo|log|json|csv|py|js|html|xml|css|sh|bat)$/i;
-    const ALIVE = ["loadedmetadata", "loadeddata", "canplay", "progress", "playing"];
     const WATCHDOG_MS = 12000;
     const PREFS_KEY = "pdx_prefs";
 
@@ -191,6 +190,7 @@
     const isImageFile = f => !!f && ((f.mime_type && /^image\//i.test(f.mime_type)) || (IMAGE_EXT.test(f.name || "") && !(f.mime_type && /^video\//i.test(f.mime_type))));
     const isVideoFile = f => !!f && !isImageFile(f) && ((f.mime_type && /^video\//i.test(f.mime_type)) || VIDEO_EXT.test(f.name || "") || f.allow_video_player === true);
     const isTextFile = f => !!f && (TEXT_EXT.test(f.name || "") || (f.mime_type && /^text\//i.test(f.mime_type)));
+    const fileDownloadUrl = f => (isVideoFile(f) ? OFFICIAL : M()).dl(encodeURIComponent(f.id));
 
     function getFileKind(f) {
         if (!f) return "other";

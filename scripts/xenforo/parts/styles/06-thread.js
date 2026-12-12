@@ -97,6 +97,8 @@
                 margin: 0 auto;
                 display: flex;
                 align-items: center;
+                justify-content: space-between;
+                gap: var(--smg-sp-8);
                 box-sizing: border-box;
             }
             html.smg-thread .smg-thead-sticky-title {
@@ -109,7 +111,32 @@
                 line-height: 1.2;
                 white-space: nowrap;
                 text-overflow: ellipsis;
+                pointer-events: auto;
+                -webkit-user-select: text;
+                user-select: text;
+                cursor: text;
             }
+            .smg-thead-cross-search {
+                display: inline-flex;
+                flex: 0 0 auto;
+                align-items: center;
+                justify-content: center;
+                box-sizing: border-box;
+                width: var(--smg-sp-32);
+                height: var(--smg-sp-32);
+                border: 1px solid var(--smg-bd);
+                border-radius: var(--smg-btn-r);
+                background: var(--smg-s2);
+                pointer-events: auto;
+            }
+            .smg-thead-cross-search img {
+                display: block;
+                width: var(--smg-sp-24);
+                height: var(--smg-sp-24);
+                object-fit: contain;
+            }
+            .smg-thead-cross-search:hover { background: var(--smg-s3); }
+            .smg-thead-cross-search:focus-visible { outline: 2px solid var(--smg-link); outline-offset: -2px; }
             @media (max-width: 800px) {
                 html.smg-thread .smg-thead-sticky { top: 44px; }
                 html.smg-thread .smg-thead-sticky-inner {
@@ -201,6 +228,7 @@
                 box-sizing: border-box !important;
             }
             html.smg-thread .p-body-header.smg-thead-unified .p-title-value {
+                text-align: left !important;
                 font-size: var(--smg-fs-28) !important;
                 font-weight: 800 !important;
                 line-height: 1.25 !important;
@@ -243,6 +271,8 @@
             .smg-thead-badges-row {
                 display: flex !important;
                 align-items: center !important;
+                justify-content: flex-start !important;
+                text-align: left !important;
                 flex-wrap: wrap !important;
                 gap: var(--smg-sp-6) !important;
                 margin: 0 !important;
@@ -263,7 +293,8 @@
             .smg-thead-titleline {
                 display: flex;
                 align-items: flex-start;
-                gap: 0;
+                justify-content: space-between;
+                gap: var(--smg-sp-8);
                 min-width: 0;
                 flex: 1 1 auto;
                 overflow: hidden;
@@ -273,7 +304,7 @@
                 margin-left: 0 !important;
             }
             .smg-thead-titleline .p-title-value {
-                flex: 1 1 auto;
+                flex: 0 1 auto;
                 min-width: 0;
             }
             .smg-thead-titleline .smg-thead-title-text {
@@ -302,45 +333,38 @@
                 object-fit: cover !important;
                 display: block !important;
             }
-            html.smg-thread .smg-thead-tags-bar {
-                margin: var(--smg-sp-6) 0 var(--smg-sp-14) 0 !important;
-                padding: 0 !important;
-                width: 100%;
-                display: block;
+            html.smg-thread .smg-thead-created {
+                color: var(--smg-w-72); font-size: var(--smg-fs-13);
+                line-height: 1.35; text-align: left;
             }
-            html.smg-smg.smg-thread .smg-thead-tags-bar {
-                margin: var(--smg-sp-6) auto var(--smg-sp-14) auto !important;
+            html.smg-thread .smg-thead-created a { color: inherit; }
+            html.smg-thread .smg-thead-created a:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: 2px;
             }
-            html.smg-smg.smg-thread .smg-thead-tags-bar > .pageContent {
-                width: 100%;
-                box-sizing: border-box;
+            html.smg-thread .smg-thead-hero .smg-thead-tags-bar {
+                display: block; width: 100%; min-width: 0;
+                margin: 0 !important; padding: 0 !important;
+                text-align: left;
             }
-            html.smg-smg.smg-thread .smg-thead-tags-bar:not(:has(.pageContent)) {
-                max-width: var(--smg-cw) !important;
-                margin-left: auto !important;
-                margin-right: auto !important;
-                padding-left: var(--smg-sp-10) !important;
-                padding-right: var(--smg-sp-10) !important;
-                box-sizing: border-box;
+            html.smg-thread .smg-thead-hero .smg-thead-tags .p-description {
+                width: 100%; min-width: 0; box-sizing: border-box;
+                margin: 0 !important; padding: 0 !important; text-indent: 0 !important;
             }
-            html.smg-thread .smg-thead-tags-bar .p-description {
-                margin: 0 !important;
+            html.smg-thread .smg-thead-hero .smg-thead-tags-row {
+                display: flex !important; align-items: center !important;
+                justify-content: flex-start !important; flex-wrap: wrap !important;
+                gap: var(--smg-sp-6) !important; width: 100%; min-width: 0;
+                margin: 0 !important; padding: 0 !important;
             }
-            .smg-thead-tags { margin: 0; }
-            .smg-thead-tags .p-description { margin: 0 !important; }
-            /* O ícone de tags e a lista são uma unidade de layout. Alguns skins colocam
-               o ícone fora de .tagList; o JS normaliza os pais diretos nesta linha. */
-            html.smg-thread .smg-thead-tags-row {
-                display: flex !important;
-                align-items: center !important;
-                flex-wrap: wrap !important;
-                gap: var(--smg-sp-6) !important;
-                min-width: 0;
-                width: 100%;
-                margin: 0 !important;
-                padding: 0 !important;
+            html.smg-thread .smg-thead-hero .smg-thead-tags-row :is(ul, li, .tagList) {
+                display: contents !important;
             }
+            html.smg-thread .smg-thead-hero .smg-thead-tags-row .tagList-icon:not(:is(a, button, [tabindex]), :has(a, button, [tabindex])) {
+                display: none !important;
+            }
+            html.smg-thread .smg-thead-tags-row .listInline--bullet > li::before { content: none !important; }
             html.smg-thread .smg-thead-tags-row .tagItem {
+                max-width: 100%; overflow-wrap: anywhere; white-space: normal; margin: 0 !important;
                 font-size: var(--smg-fs-12) !important;
                 font-weight: 500 !important;
                 padding: var(--smg-sp-4) var(--smg-sp-10) !important;
@@ -356,18 +380,6 @@
                 border-color: var(--smg-w-18) !important;
                 color: #fff !important;
             }
-            html.smg-thread .smg-thead-tags-row > .listInline,
-            html.smg-thread .smg-thead-tags-row > .tagList,
-            html.smg-thread .smg-thead-tags-row > .tagList-icon {
-                display: inline-flex !important; align-items: center !important; flex-wrap: wrap;
-                gap: var(--smg-sp-4); min-width: 0; margin: 0 !important; padding: 0 !important;
-            }
-            html.smg-thread .smg-thead-tags-row .tagList-icon {
-                flex: 0 0 auto; line-height: 1; white-space: nowrap;
-            }
-            html.smg-thread .smg-thead-tags-row .tagList {
-                flex: 0 1 auto; max-width: 100%;
-            }
             @media (max-width: 800px) {
                 html.smg-thread .smg-thead-unified .p-title { flex-wrap: wrap !important; }
                 html.smg-thread .smg-thead-unified .p-title-value { flex: 1 1 100%; }
@@ -381,7 +393,9 @@
             html.smg-thread .uix_headerInner,
             html.smg-thread .uix_headerInner--opposite { text-align: left !important; }
             html.smg-thread .uix_headerInner--opposite { justify-content: flex-start !important; align-items: flex-start !important; }
-            html.smg-thread .p-title-pageAction { display: none !important; }   /* botão Quote/responder do header — removido */
+            /* Keep the standalone bar and the native title actions available without the dock. */
+            html.smg-thread:has(#smg-post-nav-wrapper:not(.manual-hidden, .smg-dock-baronly, [hidden]) #smg-post-nav-panel:not([inert], [hidden]))
+                :is(.block-outer:has(> .smg-bar), .p-body-header .p-title-pageAction) { display: none !important; }
             /* MOBILE: o header permanece no fluxo da página; o título compacto fixo não aparece. */
             @media (max-width: 600px) {
                 /* Header da thread normal (topo) no mobile */
@@ -529,7 +543,7 @@
 
                 /* CABEÇALHO DO TÓPICO: grade. Imagem à esquerda dos prefixos + título; as tags descem para uma
                    faixa ÚNICA na largura toda, rolando na horizontal (com 10+ tags o bloco quebrava em 3-4
-                   linhas e o ícone de tag ficava sozinho numa linha acima delas). .smg-thead-info vira
+                   linhas). .smg-thead-info vira
                    display:contents para os filhos dele entrarem na grade. */
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-hero {
                     display: grid !important;
@@ -541,7 +555,7 @@
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-hero:not(:has(> .smg-thead-thumb)) { grid-template-columns: minmax(0, 1fr); }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-info { display: contents !important; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-thumb {
-                    grid-row: 1 / span 2; align-self: center !important;
+                    grid-row: 1 / span 3; align-self: center !important;
                     flex: none !important; width: 72px !important; min-width: 72px !important; height: 72px !important;
                     border-radius: var(--smg-r-14) !important;
                 }
@@ -549,6 +563,7 @@
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-badges-row { grid-column: -2 / -1; grid-row: 1; align-self: end; justify-content: flex-start !important; gap: var(--smg-sp-4) !important; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-titleline { grid-column: -2 / -1; grid-row: 2; align-self: start; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-hero:not(:has(.smg-thead-badges-row)) .smg-thead-titleline { grid-row: 1 / span 2; align-self: center; }
+                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-created { grid-column: -2 / -1; grid-row: 3; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-titleline .p-title-value {
                     display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
                     font-size: var(--smg-fs-18) !important; line-height: 1.25 !important; letter-spacing: -0.01em;
@@ -556,27 +571,12 @@
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-titleline .smg-thead-title-text { font-size: inherit !important; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags,
                 html.smg-smg.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags-bar {
-                    grid-column: 1 / -1; grid-row: 3; min-width: 0; max-width: none !important;
-                    margin: var(--smg-sp-4) 0 0 !important; padding: 0 !important;
+                    grid-column: -2 / -1; grid-row: 4; min-width: 0; max-width: none !important;
+                    margin: 0 !important; padding: 0 !important;
                 }
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description {
-                    display: flex !important; flex-wrap: nowrap !important; align-items: center; gap: var(--smg-sp-6);
-                    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
-                    -webkit-mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent);
-                    mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent);
-                    padding-right: var(--smg-sp-24) !important;
-                }
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description::-webkit-scrollbar { display: none; }
-                /* todo invólucro (lista, item, .tagList, a linha agrupada do JS) some do layout: ícone e
-                   tags viram itens da MESMA faixa, seja qual for o aninhamento que o tema usa */
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description :is(ul, li, .tagList, .tagList-icon, .smg-thead-tags-row) { display: contents !important; }
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description .fa--xf {
-                    flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--smg-w-50); font-size: var(--smg-fs-14) !important; margin: 0 !important;
-                }
-                html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .p-description .fa--xf svg { width: 15px; height: 15px; }
                 html.smg-thread .p-body-header.smg-thead-unified .smg-thead-tags .tagItem {
-                    flex: 0 0 auto; display: inline-flex !important; align-items: center; height: 28px; box-sizing: border-box;
-                    padding: 0 var(--smg-sp-10) !important; white-space: nowrap;
+                    flex: 0 0 auto; display: inline-flex !important; align-items: center; min-height: 28px; max-width: 100%; box-sizing: border-box;
+                    padding: var(--smg-sp-4) var(--smg-sp-10) !important; overflow-wrap: anywhere;
                     font-size: var(--smg-fs-12) !important; font-weight: 550 !important; line-height: 1 !important;
                     border-radius: var(--smg-r-pill) !important; background: var(--smg-w-06) !important;
                     border: 1px solid var(--smg-w-08) !important; color: var(--smg-w-85) !important; text-decoration: none !important;
@@ -589,12 +589,6 @@
                 html.smg-thread .p-body-header.smg-thead-unified .uix_headerInner::before,
                 html.smg-thread .p-body-header.smg-thead-unified .uix_headerInner::after { content: none !important; display: none !important; }
                 html.smg-thread .p-body-header.smg-thead-unified { padding: var(--smg-sp-8) var(--smg-sp-12) var(--smg-sp-10) !important; }
-
-                /* A dock já fornece as ações; não duplica a barra do block-outer no mobile. */
-                html.smg-thread .block-outer--top,
-                html.smg-thread .block-outer:first-of-type {
-                    display: none !important;
-                }
                 /* AÇÕES DO POST no celular: salvar e compartilhar viram só ícone e as reações
                    perdem a palavra (fica "joinha 283"). Com os três rótulos a barra quebrava em
                    duas linhas — e "Salvar"/"Compartilhar" são ícones universais, o texto só
@@ -678,6 +672,9 @@
             html.smg-thread .pageNav-page--current > a { text-decoration: none !important; }
             html.smg-thread .block-outer a:focus, html.smg-thread .block-outer a:focus-visible,
             html.smg-thread .block-outer button:focus, html.smg-thread .block-outer button:focus-visible { outline: none !important; box-shadow: none !important; }
+            html.smg-thread .block-outer .smg-bar-btn:focus-visible {
+                outline: 2px solid var(--smg-link) !important; outline-offset: -2px;
+            }
             /* CTA de responder (SMG) em destaque (botão branco) */
             html.smg-thread .p-title-pageAction .button--cta {
                 border-radius: var(--smg-r-10) !important; border: none !important;

@@ -11,6 +11,7 @@ const IMG = 'https://img.example/zoom.jpg';
 
 function page1() {
     return threadPage({ posts: [{ id: 1, body: `<img src="${IMG}" class="bbImage" alt="">` }] })
+        .replace('<div class="p-title">', '<div class="p-title"><span class="dtt-thread-thumbnail"><img src="' + IMG + '" alt=""></span>')
         .replace('</head>', '<meta property="og:site_name" content="Social Media Girls">\n</head>');
 }
 function hover(page, target, type) {
@@ -50,7 +51,7 @@ function getComputedStylePE(page) { return page.window.getComputedStyle(preview(
 scenario('hover zoom is on by default and the settings panel can turn it off', async t => {
     const on = await t.open({ url: SMG + THREAD, html: page1() });
     await on.settle(120);
-    assert.ok(on.$$('#smg-settings-pop .smg-set-row input').some(i => i.dataset.feat === 'hoverZoom' && i.checked), 'its switch is in the panel and on');
+    assert.ok(on.$$('#smg-settings-modal .smg-set-row input').some(i => i.dataset.feat === 'hoverZoom' && i.checked), 'its switch is in the panel and on');
     const off = await t.open({ url: SMG + THREAD, html: page1(), features: { hoverZoom: false } });
     await off.settle(120);
     hover(off, off.$('.smg-thead-thumb img'));

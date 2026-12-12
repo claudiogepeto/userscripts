@@ -60,7 +60,10 @@
     // Coleta do DOM atual (prefixos remotos são colhidos lazily ao abrir busca/filtros)
     harvestPrefixesFromDoc(document);
 
+    let syncThreadDockActions = () => {};
+
     function setupPostNavigation() {
+        let closeDockSearch = () => {};
         // já montado: sai cedo (não re-escaneia posts a cada mutação)
         if (document.getElementById('smg-post-nav-wrapper')) {
             markNavbarReady();
@@ -122,8 +125,7 @@
         })();
 
         // ---- botões ----
-        let btnWatchM, btnSortM, btnListFilterM, btnListSortM, btnViewToggleM;
-        let dockPagerGroup = null;   // cápsula do paginador no desktop (montada com os grupos, mais abaixo)
+        let btnWatchM, btnListFilterM, btnListSortM, btnViewToggleM;
         const btnMediaM = makeDockButton({ id: 'smg-thread-media-m', icon: ICONS.gallery, label: 'Media' });
         btnMediaM.addEventListener('click', e => { e.stopPropagation(); openMedia('gallery'); });
         const btnSearch = makeDockButton({ id: 'smg-thread-search', icon: ICONS.search, label: 'Search' });
@@ -132,14 +134,13 @@
             icon: ICONS.watch,
             label: IS_PT ? 'Seguir este tópico (receber notificações)' : 'Watch thread (receive updates)',
         });
-        const sortTip = sortIsDate
-            ? (IS_PT ? 'Ordenação atual: por data. Clique para ordenar por reações' : 'Current sort: by date. Click to sort by reactions')
-            : (IS_PT ? 'Ordenação atual: por reações. Clique para ordenar por data' : 'Current sort: by reactions. Click to sort by date');
-        const btnSort = makeDockButton({ id: 'smg-post-sort-toggle', icon: ICONS.sort, label: sortTip });   // ícone FIXO de ordenação; o critério vem no texto (ver ICONS.sort)
-        btnSort.classList.add('smg-nav-labeled', 'smg-sort-pill');   // pílula com o critério escrito (Data/Reações) — deixa claro pelo quê ordena
-        const sortTxt = Object.assign(document.createElement('span'), { className: 'smg-nav-btn-text', textContent: i18n(sortIsDate ? 'Date' : 'Reactions') });
-        btnSort.appendChild(sortTxt);
-        makeSortSegments(btnSort);   // desktop: segmentado Data | Reações (o sortTxt sai; o celular segue com o btnSortM)
+        const btnPostSortPop = makeDockButton({ id: 'smg-post-sort-pop-trigger', icon: ICONS.sort, label: 'Sort by' });
+        const btnPostSortPopM = makeDockButton({ id: 'smg-post-sort-pop-trigger-m', icon: ICONS.sort, label: 'Sort by' });
+        const sortTriggers = [btnPostSortPop, btnPostSortPopM];
+        sortTriggers.forEach(trigger => {
+            trigger.setAttribute('aria-controls', 'smg-post-sort-pop');
+            trigger.setAttribute('aria-expanded', 'false');
+        });
 
         let currentSortOrder = (new URLSearchParams(location.search).get('order')) || 'last_post_date';
         const getListSortLabel = k => {
@@ -153,110 +154,130 @@
             ? `Ordenação atual: por ${getListSortLabel(currentSortOrder)}. Clique para alternar`
             : `Current sort: by ${getListSortLabel(currentSortOrder)}. Click to change`;
         let listSortTxt = null, listSortTxtM = null;
-        const btnPageFirst = makeDockButton({ id: 'smg-post-page-first', icon: ICONS.pageFirst, label: IS_PT ? 'Ir para a primeira página' : 'First page' });
-        const btnPagePrev = makeDockButton({ id: 'smg-post-page-prev', icon: ICONS.pagePrev, label: IS_PT ? 'Página anterior' : 'Previous page' });
-        const btnPageNext = makeDockButton({ id: 'smg-post-page-next', icon: ICONS.pageNext, label: IS_PT ? 'Próxima página' : 'Next page' });
-        const btnPageLast = makeDockButton({ id: 'smg-post-page-last', icon: ICONS.pageLast, label: IS_PT ? 'Ir para a última página' : 'Last page' });
-        const btnGoto = makeDockButton({
-            id: 'smg-post-goto',
-            icon: pageJump ? `${pageJump.current} / ${pageJump.max}` : ICONS.goto,
-            label: IS_PT ? 'Pular para página específica' : 'Jump to specific page',
+        const btnGoto = makeDockButton({ id: 'smg-post-goto', icon: ICONS.layers, label: 'Page navigation' });
+        const btnMobilePageBtn = makeDockButton({ id: 'smg-mobile-page-btn', icon: ICONS.layers, label: 'Page navigation' });
+        const pageTriggers = [btnGoto, btnMobilePageBtn];
+        pageTriggers.forEach(trigger => {
+            trigger.classList.add('smg-dock-page-trigger');
+            const count = document.createElement('span');
+            count.className = 'smg-dock-page-count';
+            count.setAttribute('aria-hidden', 'true');
+            trigger.querySelector('.smg-nav-ico').setAttribute('aria-hidden', 'true');
+            trigger.appendChild(count);
+            trigger.setAttribute('aria-controls', 'smg-mobile-page-pop');
+            trigger.setAttribute('aria-expanded', 'false');
         });
-        const btnMobilePageBtn = makeDockButton({
-            id: 'smg-mobile-page-btn',
-            icon: ICONS.layers,
-            label: 'Page navigation',
-        });
-        btnMobilePageBtn.classList.add('smg-nav-labeled');
-        const mobilePageTxt = document.createElement('span');
-        mobilePageTxt.className = 'smg-nav-btn-text';
-        mobilePageTxt.textContent = pageJump ? `${pageJump.current} / ${pageJump.max}` : '';
-        btnMobilePageBtn.appendChild(mobilePageTxt);
-        btnMobilePageBtn.classList.toggle('is-off', !pageJump);
 
-        // Popover flutuante de paginação mobile. Os hrefs são reescritos a cada página
-        // (paintMobilePager): o HTML do mount não pode continuar apontando pra thread anterior.
         const mobilePagePop = document.createElement('div');
         mobilePagePop.id = 'smg-mobile-page-pop';
-        mobilePagePop.className = 'smg-mobile-page-pop';
-        mobilePagePop.innerHTML =
-            `<a class="smg-mp-btn smg-mp-first" href="#" title="${i18n('First page')}">${ICONS.pageFirst}</a>` +
-            `<a class="smg-mp-btn smg-mp-prev" href="#" title="${i18n('Prev page')}">${ICONS.pagePrev}</a>` +
-            `<div class="smg-mp-goto">` +
-                `<input type="number" class="smg-mobile-page-input" min="1" value="1" aria-label="${i18n('Go to page')}">` +
-                `<span class="smg-mp-sep">/</span>` +
-                `<span class="smg-mp-max">1</span>` +
-                `<button type="button" class="smg-mp-go">${i18n('Go')}</button>` +
-            `</div>` +
-            `<a class="smg-mp-btn smg-mp-next" href="#" title="${i18n('Next page')}">${ICONS.pageNext}</a>` +
-            `<a class="smg-mp-btn smg-mp-last" href="#" title="${i18n('Last page')}">${ICONS.pageLast}</a>` +
-            `<button type="button" class="smg-mp-close" aria-label="${i18n('Close')}">${ICONS.close}</button>`;
+        mobilePagePop.className = 'smg-dock-control-pop';
+        mobilePagePop.hidden = true;
+        mobilePagePop.setAttribute('role', 'group');
+        mobilePagePop.setAttribute('aria-labelledby', 'smg-mp-title');
+        mobilePagePop.innerHTML = `
+            <div class="smg-mp-head">
+                <h2 id="smg-mp-title">${i18n('Page navigation')}</h2>
+                <button type="button" class="smg-mp-close" aria-label="${i18n('Close')}">${ICONS.close}</button>
+            </div>
+            <form class="smg-mp-goto" novalidate>
+                <input type="number" class="smg-mobile-page-input" min="1" step="1" inputmode="numeric" required
+                    aria-label="${i18n('Go to page')}" aria-describedby="smg-mp-total">
+                <span id="smg-mp-total" class="smg-mp-max"></span>
+                <button type="submit" class="smg-mp-go">${i18n('Go')}</button>
+                <span id="smg-mp-error" class="smg-mp-error" role="alert" hidden></span>
+            </form>
+            <div class="smg-mp-links"></div>`;
+        const pageCommands = [
+            { id: 'first', label: 'First page', icon: ICONS.pageFirst, page: state => state.current > 1 ? 1 : 0 },
+            { id: 'prev', label: 'Prev page', icon: ICONS.pagePrev, page: state => state.current > 1 ? state.current - 1 : 0 },
+            { id: 'next', label: 'Next page', icon: ICONS.pageNext, page: state => state.current < state.max ? state.current + 1 : 0 },
+            { id: 'last', label: 'Last page', icon: ICONS.pageLast, page: state => state.current < state.max ? state.max : 0 },
+        ];
+        const pageLinkHost = mobilePagePop.querySelector('.smg-mp-links');
+        pageCommands.forEach(command => {
+            const link = document.createElement('a');
+            link.id = 'smg-post-page-' + command.id;
+            link.className = 'smg-mp-btn smg-mp-' + command.id;
+            link.title = i18n(command.label);
+            link.setAttribute('aria-label', link.title);
+            link.innerHTML = command.icon;
+            link.addEventListener('click', event => {
+                if (!link.hasAttribute('href') || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                closeDockControl();
+                dockGo(link.href);
+            });
+            command.link = link;
+            pageLinkHost.appendChild(link);
+        });
+
+        const mpInput = mobilePagePop.querySelector('.smg-mobile-page-input');
+        const mpTotal = mobilePagePop.querySelector('.smg-mp-max');
+        const mpError = mobilePagePop.querySelector('.smg-mp-error');
 
         function jumpUrl(n) {
-            if (!pageJump || !pageJump.tpl || !n) return '';
-            let url = n <= 1 ? pageJump.tpl.replace(/\/page-%page%/, '/') : pageJump.tpl.replace('%page%', String(n));
+            if (!pageJump?.tpl || !n) return '';
+            let url = n <= 1 ? pageJump.tpl.replace(/\/page-%page%/, '/') : pageJump.tpl;
             url = url.replace('%page%', String(n));
             if (location.search && url.indexOf('?') < 0 && /[?&]order=/.test(location.search)) url += location.search;
             return url;
         }
-        function paintMobilePager() {
-            const pj = pageJump;
-            btnMobilePageBtn.classList.toggle('is-off', !pj);
-            mobilePageTxt.textContent = pj ? `${pj.current} / ${pj.max}` : '';
-            const setA = (sel, n, off) => {
-                const a = mobilePagePop.querySelector(sel);
-                if (!a) return;
-                a.setAttribute('href', (pj && !off) ? (jumpUrl(n) || '#') : '#');
-                a.toggleAttribute('disabled', !pj || off);
-            };
-            setA('.smg-mp-first', 1, !pj || pj.current <= 1);
-            setA('.smg-mp-prev', pj ? Math.max(1, pj.current - 1) : 1, !pj || pj.current <= 1);
-            setA('.smg-mp-next', pj ? pj.current + 1 : 1, !pj || pj.current >= pj.max);
-            setA('.smg-mp-last', pj ? pj.max : 1, !pj || pj.current >= pj.max);
-            const mx = mobilePagePop.querySelector('.smg-mp-max');
-            if (mx) mx.textContent = pj ? String(pj.max || 1) : '1';
-            const inp = mobilePagePop.querySelector('.smg-mobile-page-input');
-            if (inp) {
-                inp.max = pj ? String(pj.max || '') : '';
-                if (pj) inp.value = pj.current;
-            }
-            if (!pj) {
-                mobilePagePop.classList.remove('open');
-                btnMobilePageBtn.classList.remove('smg-active');
+
+        function paintDockPager() {
+            pageTriggers.forEach(trigger => {
+                trigger.hidden = !pageJump;
+                trigger.disabled = !pageJump;
+                trigger.querySelector('.smg-dock-page-count').textContent = pageJump ? `${pageJump.current}/${pageJump.max}` : '';
+                trigger.setAttribute('aria-label', pageJump
+                    ? i18n('Page {current} of {total}').replace('{current}', pageJump.current).replace('{total}', pageJump.max)
+                    : i18n('Page navigation'));
+            });
+            pageCommands.forEach(({ link, page }) => {
+                const url = pageJump && jumpUrl(page(pageJump));
+                if (url) link.setAttribute('href', url);
+                else link.removeAttribute('href');
+                link.toggleAttribute('disabled', !url);
+                link.setAttribute('aria-disabled', String(!url));
+                link.tabIndex = url ? 0 : -1;
+            });
+            if (pageJump) {
+                mpInput.max = pageJump.max;
+                mpTotal.textContent = i18n('of {total}').replace('{total}', pageJump.max);
             }
         }
-        paintMobilePager();
+        paintDockPager();
 
-        const mpInput = mobilePagePop.querySelector('.smg-mobile-page-input');
-        const mpGo = mobilePagePop.querySelector('.smg-mp-go');
-        const mpClose = mobilePagePop.querySelector('.smg-mp-close');
-        const doMpNav = () => {
-            const n = clampPage(parseInt(mpInput.value, 10));
-            if (!n || !pageJump || !pageJump.tpl) return;
-            if (typeof window.setNavigatingOut === 'function') window.setNavigatingOut();
-            document.documentElement.classList.add('smg-page-pending');
-            document.documentElement.classList.remove('smg-page-ready');
-            ensurePageSkeleton();
-            mobilePagePop.classList.remove('open');
-            btnMobilePageBtn.classList.remove('smg-active');
-            dockGo(jumpUrl(n));
-        };
-        if (mpGo) mpGo.addEventListener('click', doMpNav);
-        if (mpInput) mpInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doMpNav(); } });
-        if (mpClose) mpClose.addEventListener('click', () => {
-            mobilePagePop.classList.remove('open');
-            btnMobilePageBtn.classList.remove('smg-active');
-        });
-        btnMobilePageBtn.addEventListener('click', e => {
-            e.stopPropagation();
+        function clearPageError() {
+            mpInput.removeAttribute('aria-invalid');
+            mpInput.setAttribute('aria-describedby', 'smg-mp-total');
+            mpError.hidden = true;
+        }
+        mpInput.addEventListener('input', clearPageError);
+        mobilePagePop.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault();
             if (!pageJump) return;
-            const isOpen = mobilePagePop.classList.toggle('open');
-            btnMobilePageBtn.classList.toggle('smg-active', isOpen);
-            if (isOpen) {
-                mpInput.value = pageJump.current;
-                setTimeout(() => { mpInput.focus(); mpInput.select(); }, 50);
+            const n = mpInput.valueAsNumber;
+            if (!Number.isInteger(n) || n < 1 || n > pageJump.max) {
+                mpError.textContent = i18n('Enter a whole page number from 1 to {total}.').replace('{total}', pageJump.max);
+                mpError.hidden = false;
+                mpInput.setAttribute('aria-invalid', 'true');
+                mpInput.setAttribute('aria-describedby', 'smg-mp-total smg-mp-error');
+                mpInput.focus({ preventScroll: true });
+                return;
             }
+            const url = jumpUrl(n);
+            if (!url) return;
+            closeDockControl(true);
+            dockGo(url);
         });
+        mobilePagePop.querySelector('.smg-mp-close').addEventListener('click', () => closeDockControl(true));
+        pageTriggers.forEach(trigger => trigger.addEventListener('click', () => {
+            if (!pageJump) return;
+            mpInput.value = pageJump.current;
+            clearPageError();
+            toggleDockControl(trigger, mobilePagePop, mpInput);
+            if (!mobilePagePop.hidden) mpInput.select();
+        }));
 
         // troca de página (navegação interna) e scroll infinito: relê o paginador
         // DESTA página. O objeto da página anterior não pode continuar na dock.
@@ -278,9 +299,7 @@
         function refreshDockPage() {
             posts = queryDockPosts();
             syncDockListMode();
-            if (typeof closePopovers === 'function') closePopovers();
-            mobilePagePop.classList.remove('open');
-            btnMobilePageBtn.classList.remove('smg-active');
+            closePopovers();
             sortIsDate = !/reaction/i.test(location.search || '');
             if (typeof updateSortIcon === 'function') updateSortIcon();
             currentSortOrder = (new URLSearchParams(location.search).get('order')) || 'last_post_date';
@@ -289,24 +308,8 @@
             if (typeof updateWatchIcon === 'function') updateWatchIcon();
             if (typeof markActiveNav === 'function') markActiveNav();
             const pj = readPageJump();
-            if (dockPagerGroup) dockPagerGroup.hidden = !pj;
-            if (!pj) {
-                pageJump = null;
-                setBtnIcon(btnGoto, ICONS.goto);
-                btnGoto.disabled = true;
-                btnPageFirst.disabled = true;
-                btnPagePrev.disabled = true;
-                btnPageNext.disabled = true;
-                btnPageLast.disabled = true;
-                paintMobilePager();
-                return;
-            }
-            if (!pageJump) pageJump = { tpl: pj.tpl, current: pj.cur, max: pj.max };
-            else { pageJump.tpl = pj.tpl; pageJump.current = pj.cur; pageJump.max = pj.max; }
-            btnGoto.disabled = false;
-            if (typeof smgUpdateDockPage === 'function') smgUpdateDockPage(pj.cur);
-            else setBtnIcon(btnGoto, `${pj.cur} / ${pj.max}`);
-            paintMobilePager();
+            pageJump = pj ? { tpl: pj.tpl, current: pj.cur, max: pj.max } : null;
+            paintDockPager();
         }
         document.addEventListener('smg:page', () => {
             const root = document.documentElement;
@@ -325,6 +328,8 @@
                 arrangeDesktopDock();
                 syncDockRouteControls();
             }
+            closeThreadActions(false);
+            syncThreadDockActions();
             refreshDockPage();
         });
 
@@ -332,41 +337,12 @@
         smgUpdateDockPage = n => {
             if (!pageJump) return;
             pageJump.current = n;
-            setBtnIcon(btnGoto, `${n} / ${pageJump.max}`);
-            if (btnMobilePageBtn) {
-                const txt = btnMobilePageBtn.querySelector('.smg-nav-btn-text');
-                if (txt) txt.textContent = `${n} / ${pageJump.max}`;
-            }
-            const mpInput = mobilePagePop.querySelector('.smg-mobile-page-input');
-            if (mpInput) mpInput.value = n;
-            const mpFirst = mobilePagePop.querySelector('.smg-mp-first');
-            const mpPrev = mobilePagePop.querySelector('.smg-mp-prev');
-            const mpNext = mobilePagePop.querySelector('.smg-mp-next');
-            const mpLast = mobilePagePop.querySelector('.smg-mp-last');
-            if (mpFirst) mpFirst.toggleAttribute('disabled', n <= 1);
-            if (mpPrev) mpPrev.toggleAttribute('disabled', n <= 1);
-            if (mpNext) mpNext.toggleAttribute('disabled', n >= pageJump.max);
-            if (mpLast) mpLast.toggleAttribute('disabled', n >= pageJump.max);
-
-            btnPageFirst.disabled = n <= 1;
-            btnPagePrev.disabled = n <= 1;
-            btnPageNext.disabled = n >= pageJump.max;
-            btnPageLast.disabled = n >= pageJump.max;
-            paintMobilePager();
+            paintDockPager();
         };
 
         // modo mídia: UM botão abre o overlay (Galeria; o seletor da dock dele leva ao Feed)
         const btnMedia = makeDockButton({ id: 'smg-thread-media', icon: ICONS.gallery, label: 'Media' });
         btnMedia.addEventListener('click', e => { e.stopPropagation(); openMedia('gallery'); });
-
-        if (mobilePagePop) smgPopover({
-            inside: [mobilePagePop, btnMobilePageBtn],
-            isOpen: () => mobilePagePop.classList.contains('open'),
-            close: () => {
-                mobilePagePop.classList.remove('open');
-                if (btnMobilePageBtn) btnMobilePageBtn.classList.remove('smg-active');
-            },
-        });
 
         const btnUp = makeDockButton({ id: 'smg-scroll-top', icon: ICONS.scrollTop, label: IS_PT ? 'Rolar para o topo da página' : 'Scroll to top' });        // (era "Prev post") → rola pro topo
         const btnDown = makeDockButton({ id: 'smg-scroll-bottom', icon: ICONS.scrollBottom, label: IS_PT ? 'Rolar para o final da página' : 'Scroll to bottom' }); // (era "Next post") → rola pro fim
@@ -414,11 +390,7 @@
         let dockPageKind = isThread ? 'thread' : isList ? 'list' : 'general';
 
         // ---- navegação global (links) — base do fórum via quick-search (vale em qualquer página) ----
-        const boardBase = (() => {
-            const qs = document.querySelector('form[data-xf-init="quick-search"]');
-            const act = qs?.getAttribute('action') || '/search/search';
-            return act.replace(/search\/search\/?$/, '') || '/'; // '/' ou '/community/'
-        })();
+        const boardBase = forumSearchAction().replace(/search\/search\/?$/, '') || '/';
         // VISITANTE: alertas/seguindo/timeline/conta só existem com login → a navbar mobile troca esse
         // bloco por um único botão "Entrar" (antes levava o deslogado pro muro de login em 4 caminhos).
         const dockLoggedIn = isLoggedIn();
@@ -451,6 +423,7 @@
             if (ico) { ico.innerHTML = ''; ico.appendChild(navAvatar.cloneNode(true)); ico.classList.add('smg-nav-ico--avatar'); }
         }
         if (btnUser) {
+            btnUser.setAttribute('aria-haspopup', 'dialog');
             btnUser.setAttribute('data-smg-inplace', '');   // abre o sheet de conta, nunca navega
             btnUser.addEventListener('click', e => {
                 e.preventDefault();
@@ -491,6 +464,9 @@
 
         // botão que abre o bottom sheet de opções (só aparece no mobile)
         const btnSheet = makeDockButton({ id: 'smg-dock-sheet-btn', icon: ICONS.sliders, label: 'Options' });
+        btnSheet.setAttribute('aria-controls', 'smg-sheet');
+        btnSheet.setAttribute('aria-haspopup', 'dialog');
+        centralGroup.appendChild(btnSheet);
 
         btnListFilterM = makeDockButton({ id: 'smg-list-filter-m', icon: ICONS.filter, label: IS_PT ? 'Filtrar tópicos (tags, autor, status)' : 'Filter threads' });
         btnListFilterM.addEventListener('click', e => {
@@ -521,34 +497,50 @@
             label: IS_PT ? 'Seguir este tópico (receber notificações)' : 'Watch thread (receive updates)',
         });
         btnWatchM.addEventListener('click', () => btnWatch.click());
-        btnSortM = makeDockButton({ id: 'smg-post-sort-toggle-m', icon: ICONS.sort, label: sortTip });
-        btnSortM.classList.add('smg-nav-labeled', 'smg-sort-pill');
-        btnSortM.appendChild(Object.assign(document.createElement('span'), { className: 'smg-nav-btn-text', textContent: i18n(sortIsDate ? 'Date' : 'Reactions') }));
-        makeSortSegments(btnSortM);   // celular: o mesmo segmentado, só com os ícones (CSS)
-        btnSortM.addEventListener('click', e => { if (!sortSegClickIsNoop(e, sortIsDate)) btnSort.click(); });
         const btnUpM = makeDockButton({ id: 'smg-scroll-top-m', icon: ICONS.scrollTop, label: IS_PT ? 'Rolar para o topo da página' : 'Scroll to top' });
         btnUpM.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
         const btnDownM = makeDockButton({ id: 'smg-scroll-bottom-m', icon: ICONS.scrollBottom, label: IS_PT ? 'Rolar para o final da página' : 'Scroll to bottom' });
         btnDownM.addEventListener('click', () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }));
+        const threadMoreLabel = 'More thread actions';
+        const btnThreadMore = makeDockButton({ id: 'smg-thread-more', icon: ICONS.rgMore, label: threadMoreLabel });
+        const btnThreadMoreM = makeDockButton({ id: 'smg-thread-more-m', icon: ICONS.rgMore, label: threadMoreLabel });
+        [btnThreadMore, btnThreadMoreM].forEach(button => {
+            button.hidden = true;
+            button.setAttribute('aria-haspopup', 'menu');
+            button.setAttribute('aria-expanded', 'false');
+            button.setAttribute('aria-controls', 'smg-thread-actions');
+        });
         const contextBar = document.createElement('div');
         contextBar.className = 'smg-dock-thread-bar';
-        contextBar.append(btnUpM, btnDownM, btnMobilePageBtn, btnSortM, btnListSortM, btnListFilterM, btnViewToggleM, btnMediaM, btnWatchM);
+        contextBar.append(btnUpM, btnDownM, btnMobilePageBtn, btnPostSortPopM, btnListSortM, btnListFilterM, btnViewToggleM, btnMediaM, btnWatchM, btnThreadMoreM);
 
-        // Grupos do desktop (o tipo de página do nascimento decide o arranjo; o CSS esconde o que não vale).
-        // O paginador é UMA cápsula (primeira · anterior · n / N · próxima · última), escondida sem paginação.
-        dockPagerGroup = makeGroup(btnPageFirst, btnPagePrev, btnGoto, btnPageNext, btnPageLast);
-        dockPagerGroup.classList.add('smg-nav-pager');
-        dockPagerGroup.hidden = !pageJump;
+        const dockCaptions = [
+            [btnSheet, 'Options'], [btnHome, 'Home'], [btnTimeline, 'Feed'],
+            [btnSearch, 'Search'], [btnBell, 'Alerts'], [btnUser, 'Account'], [btnLogin, 'Log in'],
+            [btnWatch, 'Follow'], [btnWatchM, 'Follow'], [btnMedia, 'Media'], [btnMediaM, 'Media'],
+            [btnPostSortPop, 'Sort'], [btnPostSortPopM, 'Sort'], [btnListFilter, 'Filter'], [btnListFilterM, 'Filter'],
+            [btnListSort, 'Sort'], [btnListSortM, 'Sort'], [btnViewToggle, 'View'], [btnViewToggleM, 'View'],
+            [btnThreadMore, 'More'], [btnThreadMoreM, 'More'],
+        ];
+        dockCaptions.forEach(([button, label]) => {
+            if (!button) return;
+            const caption = document.createElement('span');
+            caption.className = 'smg-dock-caption';
+            caption.setAttribute('aria-hidden', 'true');
+            caption.textContent = i18n(label);
+            button.appendChild(caption);
+        });
+
         // O arranjo do desktop segue o tipo da página ATUAL, não o do nascimento: a dock sobrevive à navegação
         // interna (home → tópico), e montar só uma vez deixava o tópico com o arranjo da lista (sort fora de
         // ordem, sem subir/descer). Remonta o painel com os mesmos nós sempre que o tipo muda.
         function arrangeDesktopDock() {
             if (isThread) {
                 // seguir + mídia (galeria/feed) — a mídia saiu do cabeçalho fixo do tópico e mora aqui
-                const actionsGroup = makeGroup(btnWatch, btnMedia);
-                actionsGroup.className = 'smg-nav-group smg-side--desktop-only';
-                const pagenavGroup = makeGroup(btnSort, btnListSort, btnListFilter, btnViewToggle, dockPagerGroup);
-                pagenavGroup.className = 'smg-nav-group smg-side--desktop-only';
+                const actionsGroup = makeGroup(btnWatch, btnMedia, btnThreadMore);
+                actionsGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-thread-actions';
+                const pagenavGroup = makeGroup(btnPostSortPop, btnGoto);
+                pagenavGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-page-controls';
                 const scrollGroup = makeGroup(btnUp, btnDown);
                 scrollGroup.className = 'smg-nav-group smg-side--desktop-only';
 
@@ -558,14 +550,13 @@
                     actionsGroup, makeDivider(),
                     centralGroup, makeDivider(),
                     pagenavGroup, makeDivider(),
-                    scrollGroup,
-                    btnSheet
+                    scrollGroup
                 );
             } else {
-                const listBtns = [btnSort, btnWatch, btnMedia, dockPagerGroup, btnListFilter, btnListSort, btnViewToggle];
+                const listBtns = [btnGoto, btnListFilter, btnListSort, btnViewToggle];
                 const listGroup = makeGroup(...listBtns.filter(Boolean));
-                listGroup.className = 'smg-nav-group smg-side--desktop-only';
-                panel.replaceChildren(btnSettings, makeDivider(), contextBar, centralGroup, makeDivider(), listGroup, btnSheet);
+                listGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-page-controls';
+                panel.replaceChildren(btnSettings, makeDivider(), contextBar, centralGroup, makeDivider(), listGroup);
             }
         }
         arrangeDesktopDock();
@@ -584,18 +575,20 @@
         handle.dataset.label = i18n('Show dock');
         handle.innerHTML = ICONS.show;
 
-        // popover do goto (fora do panel pra não ser cortado pelo overflow no mobile)
-        const gotoPop = document.createElement('div');
-        gotoPop.id = 'smg-goto-pop';
-        gotoPop.innerHTML =
-            '<span class="smg-goto-title">Go to page</span>' +
-            '<div class="smg-goto-stepper">' +
-                '<button type="button" class="smg-goto-step" data-dir="-1" aria-label="Decrease">−</button>' +
-                '<input type="number" class="smg-goto-input" min="1" value="1">' +
-                '<button type="button" class="smg-goto-step" data-dir="1" aria-label="Increase">+</button>' +
-            '</div>' +
-            '<span class="smg-goto-max"></span>' +
-            '<button type="button" class="smg-goto-btn">Go</button>';
+        const postSortPop = document.createElement('div');
+        postSortPop.id = 'smg-post-sort-pop';
+        postSortPop.className = 'smg-dock-control-pop';
+        postSortPop.hidden = true;
+        postSortPop.setAttribute('role', 'group');
+        postSortPop.setAttribute('aria-label', i18n('Sort by'));
+        for (const [value, label, icon] of [['date', 'Date', ICONS.sortDate], ['reactions', 'Reactions', ICONS.flame]]) {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.dataset.sort = value;
+            option.innerHTML = icon;
+            option.append(i18n(label));
+            postSortPop.appendChild(option);
+        }
 
         // busca: dialog modal (montado no body, dentro de um overlay com backdrop escuro)
         const searchPop = document.createElement('div');
@@ -627,7 +620,7 @@
                 '<span class="smg-search-empty-ic">' + ICONS.search + '</span>' +
                 '<span class="smg-search-empty-t">Search the forum</span>' +
                 '<span class="smg-search-empty-s">Type at least 3 characters to see results</span>' +
-                '<span class="smg-search-empty-hint"><span class="smg-search-tabkey">⇥ Tab</span><code>!t</code><code>!i</code><code>!a</code><code>!sn</code></span>' +
+                '<span class="smg-search-empty-hint"><span class="smg-search-tabkey">Alt+↓</span><code>!t</code><code>!i</code><code>!a</code><code>!sn</code></span>' +
             '</div>' +
             '<div class="smg-search-foot">' +
                 '<span class="smg-search-hint">Enter to search</span>' +
@@ -640,69 +633,6 @@
         searchOverlay.appendChild(searchPop);
         document.body.appendChild(searchOverlay);
         i18nDom(searchOverlay);
-
-        // popover de configurações (engrenagem) — toggles persistidos via GM_setValue
-        const settingsPop = document.createElement('div');
-        settingsPop.id = 'smg-settings-pop';
-        // ícone por categoria (rail à esquerda) + sliders dos tunables do feed (gmGet/gmSet)
-        const SET_ICONS = { 'Appearance': ICONS.sliders, 'Images': ICONS.typeImage, 'Videos': ICONS.typeVideo, 'Links & files': ICONS.link, 'Infinite scroll': ICONS.scrollBottom, 'Thread & reading': ICONS.list, 'Feed': ICONS.feed };
-        const SET_TUNABLES = [
-            { key: 'smg-feed-retention-days', label: i18n('Keep posts for (days)'), min: 7, max: 90, def: 30 },
-        ];
-        const qAttr = s => (s || '').toLowerCase().replace(/["<>]/g, '');
-        const setToggleRow = it =>
-            '<label class="smg-set-row" data-q="' + qAttr(it.label + ' ' + ((it.desc && (IS_PT ? it.desc.pt : it.desc.en)) || '')) + '">' +
-                '<span class="smg-set-text">' +
-                    '<span class="smg-set-label">' + it.label + '</span>' +
-                    (it.desc ? '<span class="smg-set-desc">' + (IS_PT ? it.desc.pt : it.desc.en) + '</span>' : '') +
-                '</span>' +
-                '<input type="checkbox" data-feat="' + it.key + '"' + (FEATURES[it.key] ? ' checked' : '') + '>' +
-                '<span class="smg-switch"></span>' +
-            '</label>';
-        const setSliderRow = it => {
-            const v = parseInt(gmGet(it.key, ''), 10) || it.def;
-            return '<div class="smg-set-slider" data-q="' + qAttr(it.label) + '">' +
-                '<div class="smg-set-slidertop"><span class="smg-set-label">' + it.label + '</span><span class="smg-set-val">' + v + '</span></div>' +
-                '<input type="range" data-tune="' + it.key + '" min="' + it.min + '" max="' + it.max + '" step="' + (it.step || 1) + '" value="' + v + '">' +
-            '</div>';
-        };
-        const dbActionsHtml = `
-            <div class="smg-set-sectitle">${IS_PT ? 'Banco de Dados & Cache Local' : 'Database & Local Cache'}</div>
-            <div class="smg-set-action-card" data-q="limpar feed timeline reset posts clear database">
-                <div class="smg-set-text">
-                    <span class="smg-set-label">${IS_PT ? 'Limpar feed' : 'Clear feed'}</span>
-                    <span class="smg-set-desc">${IS_PT ? 'Remove todos os posts salvos localmente no feed e redefine as páginas salvas das threads.' : 'Removes all locally saved feed posts and resets thread saved pages.'}</span>
-                </div>
-                <button type="button" class="smg-set-btn-danger smg-btn-clear-timeline">${IS_PT ? 'Limpar feed' : 'Clear feed'}</button>
-            </div>
-            <div class="smg-set-action-card" data-q="limpar seguidos reset cache watched threads clear database">
-                <div class="smg-set-text">
-                    <span class="smg-set-label">${IS_PT ? 'Limpar Cache de Seguidos' : 'Clear Followed Cache'}</span>
-                    <span class="smg-set-desc">${IS_PT ? 'Limpa a tabela local de tópicos seguidos (apenas dados locais, não deixa de seguir nada no fórum).' : 'Clears local table of followed threads (local data only, does not unfollow anything on forum).'}</span>
-                </div>
-                <button type="button" class="smg-set-btn-danger smg-btn-clear-followed">${IS_PT ? 'Limpar Seguidos' : 'Clear Followed'}</button>
-            </div>`;
-        const SET_SECTIONS = SETTINGS_META.concat([{ section: 'Feed', sliders: SET_TUNABLES, customHtml: dbActionsHtml }]);
-        const setRail = SET_SECTIONS.map((s, i) => '<button type="button" class="smg-set-tab' + (i === 0 ? ' active' : '') + '" data-i="' + i + '" title="' + s.section + '" aria-label="' + s.section + '">' + (SET_ICONS[s.section] || ICONS.settings) + '</button>').join('');
-        const setContent = SET_SECTIONS.map((s, i) =>
-            '<div class="smg-set-sec" data-i="' + i + '"' + (i === 0 ? '' : ' hidden') + '>' +
-                '<div class="smg-set-sectitle">' + s.section + '</div>' +
-                (s.items ? s.items.map(setToggleRow).join('') : '') +
-                (s.sliders ? s.sliders.map(setSliderRow).join('') : '') +
-                (s.customHtml || '') +
-            '</div>').join('');
-        settingsPop.innerHTML =
-            '<div class="smg-set-head"><span class="smg-set-logo">' + ICONS.settings + '</span><b class="smg-set-title">' + i18n('Settings') + '</b><button type="button" class="smg-set-x" aria-label="' + i18n('Close') + '">' + ICONS.close + '</button></div>' +
-            '<div class="smg-set-search"><span class="smg-set-searchic">' + ICONS.search + '</span><input type="text" class="smg-set-q" placeholder="' + i18n('Search setting…') + '" spellcheck="false" autocomplete="off"></div>' +
-            '<div class="smg-set-body">' +
-                '<div class="smg-set-rail">' + setRail + '</div>' +
-                '<div class="smg-set-content">' + setContent + '<div class="smg-set-empty" hidden>' + i18n('No settings found') + '</div></div>' +
-            '</div>' +
-            '<div class="smg-set-foot">' +
-                '<button type="button" class="smg-set-reset">' + i18n('Restore defaults') + '</button>' +
-                '<button type="button" class="smg-set-reload">' + i18n('Reload') + '</button>' +
-                '<span class="smg-set-ver"></span>' +
-            '</div>';
 
         // popovers de filtro e ordenação da listagem (fórum) — conteúdo carregado sob demanda
         const listFilterPop = btnListFilter ? document.createElement('div') : null;
@@ -717,17 +647,29 @@
             sortPop.innerHTML = '<span class="smg-pop-title">' + (IS_PT ? 'Ordenar' : 'Sort') + '</span><div class="smg-sort-body"></div>';
         }
 
-        // backdrop dos popovers do dock (settings/filtro/ordenar) — vira o scrim do bottom sheet no mobile.
+        // backdrop dos popovers do dock (filtro/ordenar) — vira o scrim do bottom sheet no mobile.
         // clicar nele fecha via o handler de clique-fora (não está dentro de nenhum pop/botão).
         const dockBackdrop = document.createElement('div');
         dockBackdrop.className = 'smg-dock-backdrop';
-        navWrapper.append(panel, handle, gotoPop, settingsPop, dockBackdrop);
+        navWrapper.append(panel, handle, postSortPop, mobilePagePop, dockBackdrop);
         if (listFilterPop) navWrapper.append(listFilterPop);
         if (sortPop) navWrapper.append(sortPop);
-        if (mobilePagePop) navWrapper.append(mobilePagePop);
         document.body.appendChild(navWrapper);
         i18nDom(navWrapper);
         // o arranjo dos botões é por CSS (classes da página); aqui só o FAB, que existe ou não conforme a dock tem ações
+        function mountAccountOptions() {
+            const account = document.querySelector('#smg-user-sheet .smg-csheet-body');
+            if (!account || account.contains(btnSheet)) return;
+            btnSheet.classList.add('smg-tb-poprow', 'smg-user-options');
+            const label = document.createElement('span');
+            label.className = 'smg-tb-poptitle';
+            label.textContent = i18n('Options');
+            btnSheet.appendChild(label);
+            account.prepend(btnSheet);
+        }
+        document.addEventListener('smg:account-menu-ready', mountAccountOptions);
+        mountAccountOptions();
+
         function syncDockRouteControls() {
             if (typeof syncSettingsFab === 'function') syncSettingsFab();
         }
@@ -744,12 +686,13 @@
         // navLastY começa em 0: a dock monta no boot (scrollY é 0), logo depois das escritas de scrollMarginTop
         // em cada post; ler scrollY aqui forçava o layout da página inteira. O 1º scroll acerta a base.
         let navLastY = 0, navAway = false, navTick = false;
-        const isMobileNav = () => window.matchMedia('(max-width: 600px)').matches;
+        const isMobileNav = () => window.matchMedia('(max-width: 600px)').matches
+            && document.documentElement.dataset.smgDockPosition === 'bottom';
         function syncNavAway() {
             navTick = false;
             const y = Math.max(0, window.scrollY || 0);
             const dy = y - navLastY;
-            if (!isMobileNav()) { navLastY = y; if (navAway) { navAway = false; navWrapper.classList.remove('smg-nav-away'); } return; }
+            if (!isMobileNav() || !threadActions.hidden) { navLastY = y; if (navAway) { navAway = false; navWrapper.classList.remove('smg-nav-away'); } return; }
             if (Math.abs(dy) < 6) return;                 // ruído: não conta como intenção
             navLastY = y;
             const away = dy > 0 && y > 140;               // desceu E já saiu da região do topo
@@ -763,18 +706,20 @@
             requestAnimationFrame(syncNavAway);
         }, { passive: true });
 
-        const DOCK_HIDDEN_KEY = 'smg-dock-hidden';
         let manualHidden = localStorage.getItem(DOCK_HIDDEN_KEY) === '1';
 
         function applyManualHidden() {
             navWrapper.classList.toggle('manual-hidden', manualHidden);
+            panel.inert = manualHidden;
         }
 
         // ocultar agora vem de dentro das Settings
         function hideDock() {
+            closePopovers();
             manualHidden = true;
             localStorage.setItem(DOCK_HIDDEN_KEY, '1');
             applyManualHidden();
+            handle.focus({ preventScroll: true });
         }
 
         handle.addEventListener('click', () => {
@@ -842,9 +787,12 @@
                     sheetBody.append(h, grid);
                 };
 
-                // General no TOPO
+                const showSettings = sheetItem(ICONS.settings, i18n('Settings'), () => {
+                    openSettings(btnSheet.closest('#smg-user-sheet') ? btnUser : btnSheet, sheet);
+                });
+                showSettings.setAttribute('aria-haspopup', 'dialog');
                 addSection('General', [
-                    fromBtn(btnSettings),
+                    showSettings,
                     sheetItem(ICONS.hide, 'Hide dock', () => { closeSheet(); hideDock(); }),
                 ]);
                 // Discover/Following saíram da navbar (5 itens) → continuam alcançáveis por aqui
@@ -858,11 +806,9 @@
                     addSection('View', [
                         sheetItem(ICONS.gallery, i18n('Media'), () => { closeSheet(); openMedia('gallery'); }),
                     ]);
-                    // Sort by date entra DEPOIS de Next page
-                    addSection('Navigation', [btnUp, btnDown, btnPageFirst, btnPagePrev, btnGoto, btnPageNext, btnPageLast, btnSort].map(b => b && fromBtn(b)));
+                    addSection('Navigation', [fromBtn(btnUp), fromBtn(btnDown)]);
                 } else if (isList) {
                     const listItems = [];
-                    if (pageJump) listItems.push(btnPageFirst, btnPagePrev, btnGoto, btnPageNext, btnPageLast);
                     if (btnListFilter) listItems.push(btnListFilter);
                     if (btnListSort) listItems.push(btnListSort);
                     if (btnViewToggle) listItems.push(btnViewToggle);
@@ -871,83 +817,208 @@
                 i18nDom(sheetBody);
             }
 
-            btnSheet.addEventListener('click', () => { rebuildSheet(); smgSheetOpen(sheet); });
+            btnSheet.addEventListener('click', () => {
+                rebuildSheet();
+                smgSheetOpen(sheet, btnSheet.closest('#smg-user-sheet'));
+                sheet.querySelector('button')?.focus({ preventScroll: true });
+            });
             // scrim + arrasto + Esc: mesmo comportamento dos sheets da topbar (antes este tinha um
             // drag próprio, que engatava em QUALQUER ponto do painel e brigava com o scroll da lista)
             wireSheetClose(sheet, sheetPanel);
         };
         setupOptionsSheet();
 
-        // ---- goto: popover pra pular pra uma página ----
-        const gotoInput = gotoPop.querySelector('.smg-goto-input');
-        const gotoMax = gotoPop.querySelector('.smg-goto-max');
-        const gotoGoBtn = gotoPop.querySelector('.smg-goto-btn');
+        const threadActions = document.createElement('div');
+        threadActions.id = 'smg-thread-actions';
+        threadActions.className = 'smg-bar-pop';
+        threadActions.setAttribute('role', 'menu');
+        threadActions.tabIndex = -1;
+        threadActions.setAttribute('aria-label', i18n(threadMoreLabel));
+        threadActions.hidden = true;
+        document.body.appendChild(threadActions);
+        let threadActionsTrigger = null;
 
-        function clampPage(n) {
-            if (!n || n < 1) n = 1;
-            if (pageJump && pageJump.max && n > pageJump.max) n = pageJump.max;
-            return n;
+        function getDockThreadActions() {
+            const sortLinks = new Set([getSortHref(true), getSortHref(false)].filter(Boolean).map(absUrl));
+            const watch = getWatchButton();
+            const watchHref = watch?.getAttribute('href');
+            const scopes = document.querySelectorAll('.p-body .block-outer, .p-body-header .p-title-pageAction, .p-body .smg-discussion-toggle, .p-body .smgTranslator-globalBtn');
+            return smgNativeThreadActions(scopes, el => {
+                const href = el.getAttribute('href');
+                return (watch && el.matches('[data-sk-watch][data-sk-unwatch]')) || (watchHref && href === watchHref)
+                    || el.matches('[data-xf-click="scroll-to"]:is([href="#top"], [href="#bottom"])')
+                    || (href && sortLinks.has(absUrl(href)));
+            });
         }
 
-        // fromPop: o "voltar" já consumiu o estado do modal · keepModal: vai abrir outro sheet em seguida
+        syncThreadDockActions = () => {
+            const available = document.documentElement.classList.contains('smg-thread') && getDockThreadActions().length > 0;
+            btnThreadMore.hidden = btnThreadMoreM.hidden = !available;
+            if (!available) closeThreadActions();
+        };
+        function closeThreadActions(restore = threadActions.contains(document.activeElement)) {
+            if (!threadActionsTrigger) return;
+            threadActions.hidden = true;
+            threadActionsTrigger.setAttribute('aria-expanded', 'false');
+            if (restore) threadActionsTrigger.focus({ preventScroll: true });
+            threadActionsTrigger = null;
+        }
+        function placeThreadActions() {
+            if (!threadActionsTrigger) return;
+            const trigger = threadActionsTrigger.getBoundingClientRect();
+            const position = document.documentElement.dataset.smgDockPosition;
+            threadActions.style.maxWidth = position === 'left' ? Math.max(1, innerWidth - trigger.right - 16) + 'px'
+                : position === 'right' ? Math.max(1, trigger.left - 16) + 'px' : '';
+            const width = threadActions.offsetWidth;
+            const height = threadActions.offsetHeight;
+            const x = position === 'left' ? trigger.right + 8 : position === 'right' ? trigger.left - width - 8
+                : (trigger.left + trigger.right - width) / 2;
+            const y = position === 'bottom' ? trigger.top - height - 8 : (trigger.top + trigger.bottom - height) / 2;
+            threadActions.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + 'px';
+            threadActions.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
+        }
+        const threadMenuItems = () => Array.from(threadActions.querySelectorAll('button:not(:disabled)'));
+        function openThreadActions(trigger, last = false) {
+            if (threadActionsTrigger === trigger) { closeThreadActions(true); return; }
+            closePopovers();
+            const items = getDockThreadActions();
+            if (!items.length) { syncThreadDockActions(); return; }
+            threadActions.replaceChildren(...items.map(({ el, label }) => {
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'smg-bar-poprow';
+                row.setAttribute('role', 'menuitem');
+                row.tabIndex = -1;
+                row.textContent = label;
+                row.disabled = el.matches(':disabled, [aria-disabled="true"], .is-disabled');
+                const current = el.getAttribute('aria-current') || (el.matches('.is-active, [aria-selected="true"]') ? 'true' : '');
+                if (current) row.setAttribute('aria-current', current);
+                row.addEventListener('click', () => {
+                    closeThreadActions(true);
+                    if (el.isConnected && !el.matches(':disabled, [aria-disabled="true"], .is-disabled')) el.click();
+                });
+                return row;
+            }));
+            threadActionsTrigger = trigger;
+            threadActions.hidden = false;
+            trigger.setAttribute('aria-expanded', 'true');
+            placeThreadActions();
+            const enabled = threadMenuItems();
+            ((last ? enabled.at(-1) : enabled[0]) || threadActions).focus({ preventScroll: true });
+        }
+        [btnThreadMore, btnThreadMoreM].forEach(trigger => {
+            trigger.addEventListener('click', () => openThreadActions(trigger));
+            trigger.addEventListener('keydown', event => {
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                event.preventDefault();
+                openThreadActions(trigger, event.key === 'ArrowUp');
+            });
+        });
+        threadActions.addEventListener('keydown', event => {
+            if (event.key === 'Tab') { closeThreadActions(true); return; }
+            const items = threadMenuItems();
+            const index = items.indexOf(document.activeElement);
+            const next = event.key === 'Home' ? items[0] : event.key === 'End' ? items.at(-1)
+                : event.key === 'ArrowDown' ? items[(index + 1) % items.length]
+                : event.key === 'ArrowUp' ? items[(index - 1 + items.length) % items.length] : null;
+            if (!next) return;
+            event.preventDefault();
+            next.focus({ preventScroll: true });
+        });
+        window.addEventListener('resize', () => {
+            if (threadActionsTrigger?.getClientRects().length) placeThreadActions();
+            else closeThreadActions(false);
+        });
+        syncThreadDockActions();
+
+        let dockControlTrigger = null;
+        let dockControlPopover = null;
+        let dockControlObserver = null;
+
+        function closeDockControl(restoreFocus = false) {
+            if (!dockControlPopover) return;
+            const trigger = dockControlTrigger;
+            dockControlPopover.hidden = true;
+            dockControlPopover.classList.remove('open');
+            dockControlTrigger = dockControlPopover = null;
+            dockControlObserver?.disconnect();
+            trigger.classList.remove('smg-active');
+            trigger.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) trigger.focus({ preventScroll: true });
+        }
+
+        function placeDockControl() {
+            if (!dockControlPopover) return;
+            const trigger = dockControlTrigger;
+            const pop = dockControlPopover;
+            if (!panel.getClientRects().length) return;
+            if (!trigger.getClientRects().length) { closeDockControl(); return; }
+            const position = document.documentElement.dataset.smgDockPosition;
+            const dock = panel.getBoundingClientRect();
+            const wrapper = navWrapper.getBoundingClientRect();
+            const button = trigger.getBoundingClientRect();
+            const viewport = window.visualViewport;
+            const gap = 8;
+            const minX = (viewport?.offsetLeft || 0) + gap;
+            const minY = (viewport?.offsetTop || 0) + gap;
+            const maxX = minX + (viewport?.width ?? window.innerWidth) - 2 * gap;
+            const maxY = minY + (viewport?.height ?? window.innerHeight) - 2 * gap;
+            const leftRail = position === 'left';
+            const rightRail = position === 'right';
+            const bottom = leftRail || rightRail ? maxY : Math.min(dock.top - gap, maxY);
+            const availableWidth = leftRail ? maxX - dock.right - gap
+                : rightRail ? dock.left - minX - gap : maxX - minX;
+            pop.style.maxWidth = Math.max(0, availableWidth) + 'px';
+            pop.style.maxHeight = Math.max(0, bottom - minY) + 'px';
+            const { width, height } = pop.getBoundingClientRect();
+            const centeredX = button.left + (button.width - width) / 2;
+            const left = leftRail ? dock.right + gap : rightRail ? dock.left - width - gap
+                : Math.max(minX, Math.min(centeredX, maxX - width));
+            const centeredY = button.top + (button.height - height) / 2;
+            const top = leftRail || rightRail ? Math.max(minY, Math.min(centeredY, bottom - height)) : bottom - height;
+            pop.style.left = (left - wrapper.left) + 'px';
+            pop.style.top = (top - wrapper.top) + 'px';
+        }
+
+        function toggleDockControl(trigger, popover, focus) {
+            if (dockControlTrigger === trigger) { closeDockControl(true); return; }
+            closePopovers();
+            dockControlTrigger = trigger;
+            dockControlPopover = popover;
+            trigger.classList.add('smg-active');
+            trigger.setAttribute('aria-expanded', 'true');
+            popover.hidden = false;
+            popover.classList.add('open');
+            placeDockControl();
+            if (!dockControlPopover) return;
+            if (typeof ResizeObserver === 'function') {
+                dockControlObserver ||= new ResizeObserver(placeDockControl);
+                dockControlObserver.observe(panel);
+                dockControlObserver.observe(popover);
+            }
+            focus?.focus({ preventScroll: true });
+        }
+        window.addEventListener('resize', placeDockControl);
+        window.visualViewport?.addEventListener('resize', placeDockControl);
+        window.visualViewport?.addEventListener('scroll', placeDockControl);
+        panel.addEventListener('scroll', placeDockControl, { passive: true });
+
         function closePopovers(fromPop, keepModal) {
             if (!keepModal) smgModalClose(navWrapper, fromPop === true);
-            navWrapper.classList.remove('goto-open', 'settings-open', 'listfilter-open', 'listsort-open', 'smg-dock-show');
-            searchOverlay.classList.remove('open');
-            if (mobilePagePop) mobilePagePop.classList.remove('open');
-            if (btnMobilePageBtn) btnMobilePageBtn.classList.remove('smg-active');
+            navWrapper.classList.remove('listfilter-open', 'listsort-open');
+            closeDockControl(dockControlPopover?.contains(document.activeElement));
+            if (searchOverlay.classList.contains('open')) closeDockSearch();
+            closeThreadActions();
         }
-        // arrastar pra baixo fecha os sheets/modais mobile (settings · filtro · ordenação têm grip = bottom sheet; goto é popover pequeno → fora)
         const isMobileSheet = () => window.innerWidth <= 600;
-        // abre um popover da dock; no celular settings/filtro/ordenação são bottom sheets → modal único
+        // abre um popover da dock; no celular filtro e ordenação são bottom sheets → modal único
         // (trava do fundo + "voltar" fecha). Trocar de um sheet pro outro reaproveita o mesmo estado.
         function openDockPop(cls) {
             const wasModal = smgModalIsOpen(navWrapper);
             closePopovers(false, true);
             navWrapper.classList.add(cls);
-            const sheet = isMobileSheet() && cls !== 'goto-open';
-            if (sheet && !wasModal) smgModalOpen(navWrapper, () => closePopovers(true));
-            else if (!sheet && wasModal) smgModalClose(navWrapper);
+            if (isMobileSheet() && !wasModal) smgModalOpen(navWrapper, () => closePopovers(true));
+            else if (!isMobileSheet() && wasModal) smgModalClose(navWrapper);
         }
-        addSwipeClose(settingsPop, closePopovers, () => isMobileSheet() && navWrapper.classList.contains('settings-open'));
         if (listFilterPop) addSwipeClose(listFilterPop, closePopovers, () => isMobileSheet() && navWrapper.classList.contains('listfilter-open'));
         if (sortPop) addSwipeClose(sortPop, closePopovers, () => isMobileSheet() && navWrapper.classList.contains('listsort-open'));
-
-        function openGoto() {
-            if (!pageJump) return;
-            closePopovers();
-            gotoInput.max = pageJump.max || '';
-            gotoInput.value = pageJump.current;
-            gotoMax.textContent = pageJump.max ? 'of ' + pageJump.max + ' pages' : '';
-            navWrapper.classList.add('goto-open');
-            setTimeout(() => { gotoInput.focus(); gotoInput.select(); }, 0);
-        }
-
-        function doGoto() {
-            if (!pageJump) return;
-            dockGo(pageJump.tpl.replace('%page%', clampPage(parseInt(gotoInput.value, 10))));
-        }
-
-        btnGoto.addEventListener('click', e => {
-            e.stopPropagation();
-            if (navWrapper.classList.contains('goto-open')) closePopovers();
-            else openGoto();
-        });
-
-        // botões − / + (sempre visíveis)
-        gotoPop.querySelectorAll('.smg-goto-step').forEach(b => {
-            b.addEventListener('click', () => {
-                gotoInput.value = clampPage((parseInt(gotoInput.value, 10) || 1) + parseInt(b.dataset.dir, 10));
-            });
-        });
-
-        gotoInput.addEventListener('change', () => {
-            gotoInput.value = clampPage(parseInt(gotoInput.value, 10));
-        });
-
-        gotoGoBtn.addEventListener('click', doGoto);
-
-        gotoInput.addEventListener('keydown', e => {
-            if (e.key === 'Enter') { e.preventDefault(); doGoto(); }
-            else if (e.key === 'Escape') closePopovers();
-        });

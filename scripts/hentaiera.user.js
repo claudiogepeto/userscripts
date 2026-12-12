@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HentaiEra 2.0
 // @namespace    hentaiera-dark-gallery
-// @version      1.2.10
+// @version      1.3.0
 // @author       claudiogepeto
 // @description  Modern dark AMOLED theme, responsive gallery grid, infinite scroll, unified navigation, and multi-mode reader for HentaiEra
 // @match        https://hentaiera.com/*
@@ -21,6 +21,7 @@
     const KEY_READER_WIDTH = "he_reader_width";
     const KEY_READER_ORIENTATION = "he_reader_orientation";
     const KEY_MANHWA_MODE = "he_manhwa_mode";
+    const KEY_MINIMUM_SPACE = "he_minimum_space";
     const KEY_FULLSCREEN_LAYOUT = "he_fullscreen_layout";
     const KEY_FULLSCREEN_REVERSED = "he_fullscreen_reversed";
     const KEY_FULLSCREEN_ZOOM = "he_fullscreen_zoom";
@@ -121,6 +122,17 @@
         return getStored(KEY_MANHWA_MODE, "false") === "true";
     }
 
+    function getPreferredMinimumSpace() { return getStored(KEY_MINIMUM_SPACE, "false") === "true"; }
+
+    function setMinimumSpace(enabled) {
+        setStored(KEY_MINIMUM_SPACE, String(enabled));
+        if (enabled && !getPreferredManhwa()) setManhwa(true);
+        document.querySelector("#he-reader")?.classList.toggle("he-reader-minimum-space", enabled);
+        const button = document.querySelector("#he-fullscreen-controls [data-minimum-space]");
+        button?.setAttribute("aria-checked", String(enabled));
+        button?.classList.toggle("active", enabled);
+    }
+
     function getPreferredLayout() {
         return getStored(KEY_FULLSCREEN_LAYOUT, "single") === "double" ? "double" : "single";
     }
@@ -153,7 +165,11 @@
     }
 
     function isGalleryRoute(pathname = location.pathname) {
-        return /^\/gallery\/\d+(?:\/\d+)?\/?$/.test(pathname);
+        return !!galleryRouteId(pathname);
+    }
+
+    function galleryRouteId(pathname = location.pathname) {
+        return /^\/gallery\/(\d+)(?:\/\d+)?\/?$/.exec(pathname)?.[1];
     }
 
     function isListingRoute(pathname = location.pathname) {
@@ -1169,17 +1185,10 @@
         }
     }
 
+    const documentGalleryId = galleryRouteId();
     function extractGTh() {
-        try {
-            if (typeof unsafeWindow !== "undefined" && unsafeWindow.g_th) {
-                return typeof unsafeWindow.g_th === "string" ? JSON.parse(unsafeWindow.g_th) : unsafeWindow.g_th;
-            }
-        } catch (e) {}
-        try {
-            if (typeof window !== "undefined" && window.g_th) {
-                return typeof window.g_th === "string" ? JSON.parse(window.g_th) : window.g_th;
-            }
-        } catch (e) {}
+        // Inline metadata belongs to the document that was originally loaded.
+        if (galleryRouteId() !== documentGalleryId) return null;
         for (const s of document.querySelectorAll("script:not([src])")) {
             const text = s.textContent || "";
             if (text.includes("g_th")) {
@@ -1195,21 +1204,25 @@
 
     function extractGalleryMedia() {
         const readerNode = document.querySelector("#reader");
-        const thumbs = [...document.querySelectorAll("#append_thumbs img, #thumbs_gallery_div .gthumb img, .left_cover img")];
+        const thumbs = [...document.querySelectorAll("#append_thumbs img, #thumbs_gallery_div .gthumb img")];
         let structuredGallery = null;
-        try {
-            structuredGallery = [...document.querySelectorAll("script[type='application/ld+json']")]
-                .map((node) => JSON.parse(node.textContent || "{}"))
-                .find((data) => data?.["@type"] === "ImageGallery");
-        } catch (e) {}
+        if (documentGalleryId === galleryRouteId()) {
+            try {
+                structuredGallery = [...document.querySelectorAll("script[type='application/ld+json']")]
+                    .map((node) => JSON.parse(node.textContent || "{}"))
+                    .find((data) => data?.["@type"] === "ImageGallery");
+            } catch (e) {}
+        }
         const sources = [
             document.querySelector("#reader_img")?.getAttribute("src"),
             document.querySelector(".left_cover img")?.getAttribute("data-src"),
             document.querySelector(".left_cover img")?.getAttribute("src"),
-            document.querySelector("meta[property='og:image']")?.getAttribute("content"),
-            document.querySelector("meta[itemprop='image']")?.getAttribute("content"),
-            structuredGallery?.image,
             ...thumbs.flatMap((thumb) => [thumb.getAttribute("data-src"), thumb.getAttribute("src")]),
+            ...(documentGalleryId === galleryRouteId() ? [
+                document.querySelector("meta[property='og:image']")?.getAttribute("content"),
+                document.querySelector("meta[itemprop='image']")?.getAttribute("content"),
+                structuredGallery?.image,
+            ] : []),
         ];
         const source = sources.map(parseGalleryImageUrl).find(Boolean);
 
@@ -1237,7 +1250,7 @@
             || structuredGallery?.numberOfItems;
         let total = Number.parseInt(totalFromDom || "", 10);
         if (!total && gThKeys.length) total = gThKeys.length;
-        if (!total) {
+        if (!total && documentGalleryId === galleryRouteId()) {
             try {
                 const ld = [...document.querySelectorAll("script[type='application/ld+json']")]
                     .map((node) => JSON.parse(node.textContent || "{}"))
@@ -1262,7 +1275,7 @@
             const thumbSrc = thumb.getAttribute("data-src") || thumb.getAttribute("src") || "";
             const parsed = parseGalleryImageUrl(thumbSrc);
             const pageNum = parsed?.pageNumber || index + 1;
-            if (!pageExtensions.has(pageNum) && parsed?.extension) {
+            if (!pageExtensions.has(pageNum) && parsed?.base === base) {
                 pageExtensions.set(pageNum, parsed.extension);
             }
         });
@@ -1276,6 +1289,9 @@
     }
 
     function loadReaderPage(page) {
+        const reader = page.closest("#he-reader");
+        const isCurrent = () => page.isConnected && reader?.dataset.galleryId === galleryRouteId();
+        if (!isCurrent()) return;
         if (page.dataset.heLoading === "true" || page.classList.contains("is-done")) return;
         page.dataset.heLoading = "true";
         let candidates = [];
@@ -1283,6 +1299,7 @@
         const image = page.querySelector(".he-page-image");
         let index = 0;
         const tryNext = () => {
+            if (!isCurrent()) return;
             if (index >= candidates.length) {
                 page.classList.add("is-error");
                 page.dataset.heLoading = "false";
@@ -1291,6 +1308,7 @@
             const url = candidates[index++];
             const probe = new Image();
             probe.onload = () => {
+                if (!isCurrent()) return;
                 image.src = url;
                 image.alt = `Page ${page.dataset.page}`;
                 page.classList.add("is-done");
@@ -1312,6 +1330,7 @@
 
     function createReaderElement(media) {
         const reader = el("section", { id: "he-reader", className: "he-reader" });
+        reader.dataset.galleryId = galleryRouteId();
         const pages = el("div", { className: "he-reader-pages" });
         for (let pageNumber = 1; pageNumber <= media.total; pageNumber += 1) {
             const page = el("div", {
@@ -1319,7 +1338,7 @@
                 dataset: { page: String(pageNumber), candidates: JSON.stringify(pageCandidates(media, pageNumber)) },
             });
             page.innerHTML = `<span class="he-page-number">${pageNumber}</span><img class="he-page-image" alt="Page ${pageNumber}" loading="lazy">`;
-            page.querySelector(".he-page-image").addEventListener("click", () => cyclePageZoom(page));
+            page.querySelector(".he-page-image").addEventListener("click", () => { if (!reader.classList.contains("he-reader-fullscreen")) cyclePageZoom(page); });
             pages.appendChild(page);
         }
         reader.appendChild(pages);
@@ -1402,6 +1421,7 @@
         document.querySelectorAll("[data-he-manhwa], [data-he-fs-manhwa]").forEach((button) => {
             button.classList.toggle("active", enabled);
             button.setAttribute("aria-pressed", String(enabled));
+            if (button.getAttribute("role") === "switch") button.setAttribute("aria-checked", String(enabled));
         });
         const reader = document.querySelector("#he-reader");
         if (reader) {
@@ -1480,16 +1500,17 @@
                     <div class="he-control-group"><span>Direção</span><div class="he-segmented"><button type="button" class="he-seg" data-he-orientation="vertical">${ICON.vertical}<span>Vertical</span></button><button type="button" class="he-seg" data-he-orientation="horizontal">${ICON.horizontal}<span>Horizontal</span></button></div></div>
                     <div class="he-control-group"><span>Zoom padrão</span><div class="he-segmented">${FULLSCREEN_ZOOM_PRESETS.map((zoom) => `<button type="button" class="he-seg" data-he-fs-zoom="${zoom}">${Number(zoom) * 100}%</button>`).join("")}</div></div>
                     <div class="he-control-group"><span>Páginas</span><div class="he-segmented"><button type="button" class="he-seg" data-he-fs-layout="single">Única</button><button type="button" class="he-seg" data-he-fs-layout="double">Dupla</button></div></div>
-                    <button type="button" class="he-seg he-menu-action" data-he-fs-manhwa="true">${ICON.manhwa}<span>Manhwa</span></button>
+                    <button type="button" role="switch" aria-checked="false" class="he-seg he-menu-action" data-he-fs-manhwa="true">${ICON.manhwa}<span>Enable single page mode</span></button>
+                    <button type="button" role="switch" aria-checked="false" class="he-seg he-menu-action" data-minimum-space><span>Enable minimum space</span></button>
                     <button type="button" class="he-seg he-menu-action" data-he-fs-reversed="true">${ICON.refresh}<span>Invertido</span></button>
                     <button type="button" class="he-seg he-menu-action" data-he-fs-top="true">${ICON.arrowUp}<span>Voltar ao topo</span></button>
-                    <button type="button" class="he-seg he-menu-action" data-he-fs-exit="true">${ICON.close}<span>Sair da tela cheia</span></button>
                 </div>
-                <button type="button" class="he-reader-settings" aria-label="Reader settings" aria-expanded="false">${ICON.settings}</button>
+                <button type="button" class="he-fullscreen-close" data-he-fs-exit="true" aria-label="Close fullscreen">${ICON.close}</button>
+                <div class="he-reader-dock"><button type="button" class="he-reader-settings" data-he-dock-prev aria-label="Previous page">${ICON.arrowUp}</button><button type="button" class="he-reader-settings he-reader-menu-toggle" aria-label="Reader settings" aria-expanded="false">${ICON.settings}</button><button type="button" class="he-reader-settings" data-he-dock-next aria-label="Next page">${ICON.arrowDown}</button></div>
             `;
             document.body.appendChild(controls);
             const menu = controls.querySelector(".he-fullscreen-menu");
-            const toggle = controls.querySelector(".he-reader-settings");
+            const toggle = controls.querySelector(".he-reader-menu-toggle");
             toggle.addEventListener("click", (event) => {
                 event.stopPropagation();
                 menu.hidden = !menu.hidden;
@@ -1500,9 +1521,12 @@
             controls.querySelectorAll("[data-he-fs-zoom]").forEach((button) => button.addEventListener("click", () => setFullscreenZoom(button.dataset.heFsZoom)));
             controls.querySelectorAll("[data-he-fs-layout]").forEach((button) => button.addEventListener("click", () => setFullscreenLayout(button.dataset.heFsLayout)));
             controls.querySelector("[data-he-fs-manhwa]").addEventListener("click", () => setManhwa(!getPreferredManhwa()));
+            controls.querySelector("[data-minimum-space]").addEventListener("click", () => setMinimumSpace(!getPreferredMinimumSpace()));
             controls.querySelector("[data-he-fs-reversed]").addEventListener("click", () => setFullscreenReversed(!getPreferredReversed()));
             controls.querySelector("[data-he-fs-top]").addEventListener("click", scrollReaderStart);
             controls.querySelector("[data-he-fs-exit]").addEventListener("click", () => setMediaMode("continuous"));
+            controls.querySelector("[data-he-dock-prev]").addEventListener("click", () => navigateReader(-1));
+            controls.querySelector("[data-he-dock-next]").addEventListener("click", () => navigateReader(1));
         }
 
         let navigation = document.querySelector("#he-fullscreen-navigation");
@@ -1543,29 +1567,76 @@
         const double = controls.querySelector("[data-he-fs-layout='double']");
         if (double) double.disabled = manhwa;
         const manhwaButton = controls.querySelector("[data-he-fs-manhwa]");
+        const spacingButton = controls.querySelector("[data-minimum-space]");
+        spacingButton?.setAttribute("aria-checked", String(getPreferredMinimumSpace()));
+        spacingButton?.classList.toggle("active", getPreferredMinimumSpace());
         manhwaButton?.classList.toggle("active", manhwa);
         manhwaButton?.setAttribute("aria-pressed", String(manhwa));
+        manhwaButton?.setAttribute("aria-checked", String(manhwa));
         const reversedButton = controls.querySelector("[data-he-fs-reversed]");
         reversedButton?.classList.toggle("active", reversed);
         reversedButton?.setAttribute("aria-pressed", String(reversed));
     }
 
     function setMediaMode(value, save = true) {
+        if (!window.__heReaderScrollBound) {
+            window.__heReaderScrollBound = true;
+            document.addEventListener("keydown", event => {
+                if (event.key !== "Tab" || !document.body.classList.contains("he-reader-fullscreen-active")) return;
+                document.body.classList.remove("he-reader-ui-hidden");
+                document.querySelector("#he-fullscreen-controls")?.classList.remove("is-reader-hidden");
+            });
+            let lastWindow = window.scrollY || 0;
+            window.addEventListener("scroll", () => {
+                if (document.querySelector("#he-reader")?.classList.contains("he-reader-fullscreen")) return;
+                const current = window.scrollY || 0;
+                if (Math.abs(current - lastWindow) >= 3) {
+                    document.body.classList.toggle("he-page-numbers-hidden", current > lastWindow);
+                    lastWindow = current;
+                }
+            }, { passive: true });
+            document.addEventListener("scroll", (event) => {
+                const reader = document.querySelector("#he-reader");
+                if (!reader) return;
+                const pages = reader.querySelector(".he-reader-pages");
+                if (!reader.classList.contains("he-reader-fullscreen") || event.target !== pages) return;
+                const current = pages.scrollTop;
+                const previous = pages._hePageNumberScroll ?? 0;
+                if (Math.abs(current - previous) >= 3) {
+                    document.body.classList.toggle("he-page-numbers-hidden", current > previous);
+                    pages._hePageNumberScroll = current;
+                }
+            }, { capture: true, passive: true });
+        }
         const mode = value === "fullscreen" ? "fullscreen" : "continuous";
         if (save) setStored(KEY_MEDIA_MODE, mode);
         const toolbar = document.querySelector("#he-media-toolbar");
-        toolbar?.querySelectorAll("[data-he-media-mode]").forEach((button) => button.classList.toggle("active", button.dataset.heMediaMode === mode));
+        toolbar?.querySelectorAll("[data-he-media-mode]").forEach((button) => {
+            const active = button.dataset.heMediaMode === mode;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", String(active));
+        });
         toolbar?.querySelector(".he-toolbar-options")?.classList.toggle("is-hidden", mode !== "continuous");
 
         const reader = document.querySelector("#he-reader");
         const pages = reader?.querySelector(".he-reader-pages");
         if (!reader || !pages) return;
         const fullscreen = mode === "fullscreen";
+        if (fullscreen) pages._hePageNumberScroll = pages.scrollTop;
+        if (!reader.dataset.tapControlsBound) {
+            reader.dataset.tapControlsBound = "1";
+            reader.addEventListener("click", () => {
+                if (!reader.classList.contains("he-reader-fullscreen")) return;
+                document.body.classList.toggle("he-reader-ui-hidden");
+                document.querySelector("#he-fullscreen-controls")?.classList.toggle("is-reader-hidden");
+            });
+        }
         const manhwa = getPreferredManhwa();
         reader.style.display = "flex";
         reader.dataset.mode = mode;
         reader.classList.toggle("he-reader-fullscreen", fullscreen);
         reader.classList.toggle("he-reader-manhwa", manhwa);
+        reader.classList.toggle("he-reader-minimum-space", getPreferredMinimumSpace());
         reader.classList.toggle("he-reader-horizontal", fullscreen && getPreferredOrientation() === "horizontal");
         reader.classList.toggle("he-reader-vertical", fullscreen && getPreferredOrientation() === "vertical");
         reader.classList.toggle("he-reader-reversed", fullscreen && getPreferredReversed());
@@ -1574,8 +1645,14 @@
         reader.style.setProperty("--he-fullscreen-zoom", getPreferredFullscreenZoom());
         syncFullscreenSpread(reader, fullscreen && !manhwa && getPreferredLayout() === "double");
         document.body.classList.toggle("he-reader-fullscreen-active", fullscreen);
-        if (fullscreen) ensureFullscreenControls();
-        else syncFullscreenControls();
+        if (fullscreen) {
+            ensureFullscreenControls();
+            document.body.classList.add("he-reader-ui-hidden");
+            document.querySelector("#he-fullscreen-controls")?.classList.add("is-reader-hidden");
+        } else {
+            document.body.classList.remove("he-reader-ui-hidden");
+            syncFullscreenControls();
+        }
     }
 
     function setReaderWidth(value) {
@@ -1651,6 +1728,7 @@
         if (!coverLink || coverLink.dataset.heBound === "true") return;
         coverLink.dataset.heBound = "true";
         coverLink.addEventListener("click", (event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !document.querySelector("#he-reader")) return;
             event.preventDefault();
             const mode = getPreferredMediaMode();
             if (mode === "fullscreen") {
@@ -1797,21 +1875,29 @@
         }, 450);
     }
 
+    const gallerySourceOwners = new Map();
     function setupGalleryReader() {
-        if (!isGalleryRoute()) return;
-        organizeGalleryHero();
-        syncHeroCoverBackdrop();
-        bindCoverClick();
-        setupGalleryActions();
+        const galleryId = galleryRouteId();
+        if (!galleryId) return;
         const media = extractGalleryMedia();
         if (!media) {
             scheduleGalleryReaderSetup();
             return;
         }
+        const pageLinks = document.querySelectorAll(".gallery_first .left_cover a[href], #thumbs_gallery_div a[href]");
+        const nativeIds = Array.from(pageLinks, link => /^\/(?:view|gallery)\/(\d+)(?:\/\d+)?\/?$/.exec(link.pathname)?.[1]).filter(Boolean);
+        if (nativeIds.some(id => id !== galleryId)) return;
+        if (gallerySourceOwners.has(media.base) && gallerySourceOwners.get(media.base) !== galleryId) return;
+
+        organizeGalleryHero();
+        syncHeroCoverBackdrop();
+        bindCoverClick();
+        setupGalleryActions();
+        if (document.querySelector("#he-reader")) return;
+        gallerySourceOwners.set(media.base, galleryId);
         document.body.classList.add("he-has-reader");
         let toolbar = document.querySelector("#he-media-toolbar");
-        let reader = document.querySelector("#he-reader");
-        if (!reader) reader = createReaderElement(media);
+        const reader = createReaderElement(media);
 
         // The reader belongs immediately after the gallery header/details. The
         // native thumbnail block is kept as a fallback anchor, but ad slots or
@@ -1823,8 +1909,7 @@
         if (!toolbar) {
             toolbar = el("div", { id: "he-media-toolbar", className: "he-media-toolbar" });
             toolbar.innerHTML = `
-                <div class="he-toolbar-main"><div class="he-segmented"><button type="button" class="he-seg" data-he-media-mode="continuous">${ICON.book}<span>Contínuo</span></button><button type="button" class="he-seg" data-he-media-mode="fullscreen">${ICON.fullscreen}<span>Tela cheia</span></button></div><span class="he-page-stat">${ICON.book}<b>${media.total}</b> páginas</span></div>
-                <div class="he-toolbar-options"><div class="he-toolbar-control"><span>Largura:</span><div class="he-segmented">${READER_WIDTH_PRESETS.map((value) => `<button type="button" class="he-seg" data-he-width="${value}">${value === "viewport-height" ? "Altura" : value}</button>`).join("")}</div></div><button type="button" class="he-seg he-manhwa-button" data-he-manhwa="true" aria-pressed="false">${ICON.manhwa}<span>Manhwa</span></button></div>
+                <div class="he-toolbar-main"><button type="button" class="he-seg" data-he-media-mode="fullscreen">${ICON.fullscreen}<span>Tela cheia</span></button><button type="button" role="switch" aria-checked="false" class="he-seg he-manhwa-button" data-he-manhwa="true">${ICON.manhwa}<span>Enable single page mode</span></button></div>
             `;
             if (insertParent) {
                 if (insertBefore) insertParent.insertBefore(toolbar, insertBefore);
@@ -2578,9 +2663,12 @@
             kbd { padding: 3px 6px; border: 1px solid var(--he-border-light); border-radius: 4px; color: var(--he-muted); }
 
             /* Reader */
-            #he-media-toolbar { width: var(--he-content-width); margin: 18px auto 12px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px; border: 1px solid var(--he-border); border-radius: 11px; background: rgba(18,18,24,.95); }
-            .he-toolbar-main, .he-toolbar-options, .he-toolbar-control { display: flex; align-items: center; gap: 10px; }
+            #he-media-toolbar { width: var(--he-content-width); margin: 18px auto 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--he-border-light); border-radius: 14px; background: var(--he-elevated); }
+            .he-toolbar-main, .he-toolbar-options, .he-toolbar-control { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
             .he-toolbar-options.is-hidden { display: none; }
+            #he-media-toolbar .he-seg { min-height: 44px; }
+            :is(#he-media-toolbar, #he-fullscreen-controls, #he-bottom-nav, .he-gallery-actions) :is(a, button):focus-visible,
+            a.inner_thumb:focus-visible { outline: 2px solid var(--he-accent); outline-offset: -2px; }
             .he-page-stat { display: inline-flex; align-items: center; gap: 5px; color: var(--he-secondary); font-size: 12px; }
             .he-page-stat svg { width: 15px; height: 15px; }
             .he-toolbar-control > span { color: var(--he-muted); font-size: 12px; font-weight: 700; }
@@ -2605,7 +2693,7 @@
             .he-reader-manhwa { align-items: stretch; }
             .he-reader-manhwa .he-reader-pages { width: min(var(--he-reader-width, 100%), 98vw); margin: 0 auto; gap: 0; align-items: stretch; }
             .he-reader-manhwa .he-reader-page { width: 100%; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-            .he-reader-manhwa .he-page-number { display: none; }
+            .he-reader.he-reader-manhwa.he-reader-minimum-space .he-reader-pages { gap: 4px; }
             .he-reader-manhwa.he-reader-fit-height .he-reader-pages { width: 100%; }
             .he-reader-fullscreen { position: fixed !important; inset: 0; z-index: 10000; width: 100vw; height: 100dvh; margin: 0; padding: 0; background: #000; overflow: hidden; }
             body.he-reader-fullscreen-active { overflow: hidden !important; }
@@ -2622,12 +2710,20 @@
             .he-reader-fullscreen.he-reader-spread-mode .he-reader-page { flex: 1 1 50%; width: 50%; min-width: 0; margin: 0; border-radius: 0; scroll-snap-align: none; }
             .he-reader-fullscreen.he-reader-reversed.he-reader-spread-mode .he-reader-spread { flex-direction: row-reverse; }
             .he-reader-fullscreen.he-reader-spread-mode .he-reader-page:only-child { flex-basis: 100%; width: 100%; }
-            .he-reader-fullscreen.he-reader-manhwa .he-reader-pages { flex-direction: column; align-items: center; width: min(86vw, 900px); max-width: 100%; margin: 0 auto; overflow-x: hidden; overflow-y: auto; scroll-snap-type: none; direction: ltr; }
+            .he-reader-fullscreen.he-reader-manhwa .he-reader-pages { flex-direction: column; align-items: center; width: 100%; max-width: 100%; margin: 0 auto; overflow-x: hidden; overflow-y: auto; scroll-snap-type: none; direction: ltr; }
             .he-reader-fullscreen.he-reader-manhwa .he-reader-page { flex: 0 0 auto; width: 100%; height: auto; min-height: 0; overflow: auto; scroll-snap-align: none; }
             .he-reader-fullscreen.he-reader-manhwa .he-reader-page::before { display: block; }
             .he-reader-fullscreen.he-reader-manhwa .he-reader-page.is-done::before { display: none; }
             .he-reader-fullscreen.he-reader-manhwa .he-reader-page.is-done .he-page-image { position: static; width: 100%; height: auto; transform: scale(var(--he-page-zoom, var(--he-fullscreen-zoom, 1))); transform-origin: top center; }
             #he-fullscreen-controls { position: fixed; right: 20px; bottom: 20px; z-index: 10002; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+            #he-fullscreen-controls { left: 0; right: 0; bottom: max(12px, env(safe-area-inset-bottom)); align-items: center; }
+            #he-fullscreen-controls .he-fullscreen-close { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; border-radius: 50%; color: white; background: #15151a; border: 1px solid var(--he-border-light); cursor: pointer; }
+            #he-fullscreen-controls .he-fullscreen-close svg { width: 20px; height: 20px; }
+            #he-fullscreen-controls.is-reader-hidden, body.he-reader-ui-hidden #he-fullscreen-navigation, body.he-reader-ui-hidden .he-reader-fullscreen .he-page-number { visibility: hidden; pointer-events: none; }
+            .he-reader-dock { display: flex; gap: 8px; padding: 6px; border: 1px solid var(--he-border-light); border-radius: 999px; background: #15151a; }
+            :is(.he-fullscreen-menu, #he-media-toolbar) [role="switch"]::after { content: ""; flex: 0 0 32px; height: 18px; margin-left: auto; border-radius: 999px; background: radial-gradient(circle at 9px center, white 5px, transparent 6px) #555; }
+            :is(.he-fullscreen-menu, #he-media-toolbar) [role="switch"][aria-checked="true"]::after { background: radial-gradient(circle at 23px center, white 5px, transparent 6px) #078c9c; }
+            body.he-page-numbers-hidden .he-page-number { opacity: 0 !important; }
             .he-reader-settings { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--he-border-light); border-radius: 50%; color: var(--he-secondary); background: rgba(18,18,24,.92); box-shadow: 0 8px 24px rgba(0,0,0,.65); cursor: pointer; }
             .he-reader-settings:hover, .he-reader-settings[aria-expanded="true"] { color: #fff; border-color: var(--he-accent); }
             .he-reader-settings svg { width: 20px; height: 20px; }
@@ -2733,7 +2829,6 @@
                 .he-gallery-actions .he-action-secondary { gap: 3px; }
                 #he-media-toolbar { flex-direction: column; align-items: stretch; width: var(--he-content-width); }
                 .he-toolbar-main, .he-toolbar-options { justify-content: space-between; flex-wrap: wrap; }
-                .he-toolbar-options { display: none; }
                 #he-media-toolbar .he-toolbar-control, #he-media-toolbar [data-he-width] { display: none !important; }
                 .he-toolbar-main > .he-segmented { width: 100%; }
                 .he-toolbar-main > .he-segmented .he-seg { flex: 1; }
@@ -2745,7 +2840,7 @@
                 #he-reader:not(.he-reader-fullscreen).he-reader-fit-height .he-reader-page.is-done .he-page-image { position: static; width: 100%; height: auto; object-fit: contain; }
                 #he-reader:not(.he-reader-fullscreen).he-reader-manhwa .he-reader-pages { width: 100vw; max-width: none; }
                 #he-fullscreen-navigation { display: none !important; }
-                #he-fullscreen-controls { right: 10px; bottom: calc(70px + env(safe-area-inset-bottom)); }
+                #he-fullscreen-controls { right: 0; bottom: max(12px, env(safe-area-inset-bottom)); }
                 .he-fullscreen-menu { min-width: min(250px, calc(100vw - 20px)); }
             }
         `);
@@ -2813,9 +2908,9 @@
         document.querySelector("#he-fullscreen-navigation")?.remove();
         document.querySelectorAll("#thumbs_gallery_div, #show_more_row").forEach((node) => node.classList.remove("he-reader-source-hidden"));
         document.body.classList.remove("he-has-reader");
-        document.querySelectorAll(".gallery_first .left_cover a").forEach((link) => delete link.dataset.heBound);
+        document.querySelectorAll(".he-reader-native-hidden").forEach((node) => node.classList.remove("he-reader-native-hidden"));
         document.body.classList.remove("he-reader-fullscreen-active");
-        document.body.classList.remove("he-scroll-down");
+        document.body.classList.remove("he-scroll-down", "he-page-numbers-hidden");
         readerImageObserver?.disconnect();
         readerImageObserver = null;
         galleryActionsObserver?.disconnect();
@@ -2859,7 +2954,7 @@
         });
         window.addEventListener("popstate", () => window.dispatchEvent(new Event("he-route-change")));
         window.addEventListener("he-route-change", debounce(handleRouteChange, 80));
-        const observer = new MutationObserver(debounce(() => {
+        const refresh = debounce(() => {
             if (checkRouteRedirect()) return;
             if (location.href !== lastUrl) handleRouteChange();
             else {
@@ -2874,16 +2969,22 @@
                     }
                 }
                 if (isGalleryRoute()) {
-                    organizeGalleryHero();
-                    syncHeroCoverBackdrop();
-                    bindCoverClick();
-                    if (!document.querySelector("#he-media-toolbar") || !document.querySelector(".g_buttons.he-gallery-actions, #react_row.he-gallery-actions")) {
+                    if (!document.querySelector("#he-reader") || !document.querySelector(".g_buttons.he-gallery-actions, #react_row.he-gallery-actions")) {
                         setupGalleryReader();
                     }
                 }
             }
-        }, 180));
-        observer.observe(document.documentElement, { childList: true, subtree: true });
+        }, 180);
+        const observer = new MutationObserver((records) => {
+            const nativeGallery = ".gallery_first, #thumbs_gallery_div, #reader, #load_id, #load_server, #load_dir, #load_pages";
+            if (records.some(record => record.type === "childList" || record.target.closest(nativeGallery))) refresh();
+        });
+        observer.observe(document.documentElement, {
+            childList: true,
+            attributes: true,
+            attributeFilter: ["src", "data-src", "href", "value", "data-total"],
+            subtree: true,
+        });
     }
 
     function init() {

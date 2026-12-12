@@ -457,6 +457,10 @@
 
         .pdx-fail { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; color: #fff; background: rgba(0,0,0,.92); font: 14px Inter; }
         .pdx-failrow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+        .pdx-download-only { display: grid; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+        .pdx-download-only p { margin: 0; }
+        .pdx-download-only .pdx-mini { display: inline-flex; align-items: center; min-height: 44px; }
+        .pdx-vrow .pdx-mirror-wrap[hidden] { display: none !important; }
         .pdx-mini { padding: 6px 12px; border: 1px solid var(--pdx-line); border-radius: 7px; background: #0e0e0e; color: #fff; cursor: pointer; text-decoration: none; font: 600 12.5px Inter; }
         .pdx-mini:hover { background: #171717; border-color: var(--pdx-green); }
 

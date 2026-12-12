@@ -27,33 +27,12 @@
             .smg-home-skeleton-feed-head i,
             .smg-home-skeleton-feed-head span,
             .smg-home-skeleton-section-divider,
-            .smg-home-skeleton-section-title,
-            .smg-home-skeleton-notices-title,
-            .smg-home-skeleton-notices-badge,
-            .smg-home-skeleton-notices-line {
+            .smg-home-skeleton-section-title {
                 position: relative; overflow: hidden; background: var(--smg-w-10);
             }
             .smg-home-skeleton-main {
                 width: var(--smg-cw); margin: 0 auto; padding: var(--smg-sp-16) 0 44px;
             }
-            .smg-home-skeleton-notices {
-                margin-bottom: var(--smg-sp-24); border: 1px solid var(--smg-w-08); border-radius: var(--smg-r-16);
-                background: var(--smg-w-04); overflow: hidden;
-            }
-            .smg-home-skeleton-notices-head {
-                position: relative; display: flex; align-items: center; gap: var(--smg-sp-10); height: 48px;
-                padding: 0 var(--smg-sp-16); overflow: hidden;
-            }
-            .smg-home-skeleton-notices-head i { display: block; flex: 0 0 auto; width: 20px; height: 20px; border-radius: var(--smg-r-round); background: var(--smg-w-10); }
-            .smg-home-skeleton-notices-title { display: block; width: 82px; height: 13px; border-radius: var(--smg-r-6); background: var(--smg-w-10); }
-            .smg-home-skeleton-notices-badge { display: block; width: 20px; height: 18px; border-radius: var(--smg-r-10); background: var(--smg-w-10); }
-            .smg-home-skeleton-notices-actions { display: flex; align-items: center; gap: var(--smg-sp-8); margin-left: auto; }
-            .smg-home-skeleton-notices-actions i { width: 17px; height: 17px; }
-            .smg-home-skeleton-notices-actions i:last-child { width: 22px; height: 22px; }
-            .smg-home-skeleton-notices-body { display: grid; gap: var(--smg-sp-6); padding: var(--smg-sp-8) var(--smg-sp-12) var(--smg-sp-12); border-top: 1px solid var(--smg-w-08); }
-            .smg-home-skeleton-notices-line { display: block; width: 76%; height: 11px; border-radius: var(--smg-r-6); background: var(--smg-w-10); }
-            .smg-home-skeleton-notices-line.short { width: 48%; }
-            .smg-home-skeleton-notices:not(.is-expanded) .smg-home-skeleton-notices-body { display: none; }
             .smg-home-skeleton-feed {
                 position: relative; margin-bottom: 38px; padding: 0;
                 border: 0; border-radius: 0; background: transparent;
@@ -93,11 +72,13 @@
                 .smg-home-skeleton-main { width: 100%; max-width: none; padding-left: var(--smg-sp-16); padding-right: var(--smg-sp-16); }
             }
             @media (max-width: 600px) {
-                .smg-home-skeleton-main { width: 100%; padding: var(--smg-sp-12) var(--smg-sp-12) var(--smg-sp-32); }
+                html { --smg-home-gutter: clamp(16px, 5vw, 24px); }
+                html.smg-home .p-body-inner, .smg-home-skeleton-main {
+                    width: 100%; box-sizing: border-box;
+                    padding-inline: max(var(--smg-home-gutter), env(safe-area-inset-left)) max(var(--smg-home-gutter), env(safe-area-inset-right)) !important;
+                }
+                .smg-home-skeleton-main { padding-block: var(--smg-sp-12) var(--smg-sp-32); }
                 .smg-home-skeleton-main { padding-bottom: calc(32px + 54px + env(safe-area-inset-bottom)); }
-                .smg-home-skeleton-notices { margin-bottom: var(--smg-sp-16); border-radius: var(--smg-r-12); }
-                .smg-home-skeleton-notices-head { height: 42px; padding: 0 var(--smg-sp-12); }
-                .smg-home-skeleton-notices-body { padding: var(--smg-sp-8) var(--smg-sp-10) var(--smg-sp-10); }
                 .smg-home-skeleton-feed { margin-bottom: var(--smg-sp-28); }
                 .smg-home-skeleton-feed-head { margin-bottom: var(--smg-sp-12); }
                 .smg-home-skeleton-card { flex-basis: 210px; }

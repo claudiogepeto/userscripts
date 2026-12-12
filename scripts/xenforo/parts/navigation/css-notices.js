@@ -29,9 +29,14 @@
                 background: transparent !important;
                 transition: background var(--smg-dur-15) ease !important;
             }
-            .smg-notices-collapse-head:hover {
-                background: var(--smg-w-04) !important;
+            .smg-notices-toggle {
+                border: 0; background: transparent; color: inherit; cursor: pointer;
+                display: flex; justify-content: space-between; align-items: center;
+                gap: var(--smg-sp-8); flex: 1; min-width: 0; min-height: 32px;
+                border-radius: var(--smg-btn-r); padding: 0 var(--smg-sp-6); text-align: start;
             }
+            .smg-notices-toggle:hover { background: var(--smg-w-08); }
+            .smg-notices-collapse button:focus-visible { outline: 2px solid var(--smg-link); outline-offset: -2px; }
             .smg-notices-collapse-left {
                 display: flex !important;
                 align-items: center !important;
@@ -202,6 +207,29 @@
                     font-size: var(--smg-fs-12) !important;
                 }
             }
+
+            #smg-topbar-notices {
+                box-sizing: border-box; inset-inline: auto var(--smg-sp-8);
+                width: min(440px, calc(100vw - 16px)); min-width: 0; max-width: none;
+                margin: 0 !important; padding: 0;
+            }
+            @media (min-width: 801px) {
+                #smg-topbar-notices { inset-inline-end: max(var(--smg-sp-8), calc((100% - var(--smg-cw)) / 2)); }
+            }
+            #smg-topbar-notices .smg-notices-collapse-head { cursor: default !important; gap: var(--smg-sp-8); }
+            #smg-topbar-notices .smg-notices-collapse-body { max-height: 55dvh; overflow: auto; overscroll-behavior: contain; }
+            #smg-topbar-notices .smg-notices-item-content { display: block !important; overflow-wrap: anywhere; }
+            #smg-topbar-notices .smg-notices-collapse-badge {
+                background: var(--smg-w-10) !important; color: var(--smg-tx) !important;
+            }
+            #smg-topbar-notices .smg-notices-collapse-dismiss { min-width: 32px; min-height: 32px; }
+            .smg-tb-notices-btn[aria-expanded="true"] { color: var(--smg-link); background: var(--smg-link-soft); }
+            #smg-user-sheet .smg-user-options {
+                width: 100%; min-height: 44px; justify-content: flex-start;
+                border: 0; background: transparent; text-align: start;
+            }
+            #smg-user-sheet .smg-user-options:focus-visible { outline: 2px solid var(--smg-link); }
+            #smg-user-sheet .smg-user-options .smg-nav-ico svg { width: 18px; height: 18px; fill: none !important; }
 
             /* trava do fundo enquanto um sheet está aberto (ver smgSheetOpen). position:fixed no
                body, não overflow:hidden: no Safari iOS o overflow no html é ignorado quando já há

@@ -50,6 +50,7 @@
             safe(processUnfurlCardActions, roots);
             safe(autoExpandSpoilers, roots);
             safe(markG2wWrappers, roots);
+            if (isThread) safe(applyInlineGifPlayers, roots);
             if (FEATURES.autoFullImages) safe(buildPostGalleries, roots);
         }
 
@@ -60,9 +61,9 @@
             if (threadDirty && FEATURES.revealLikedPosts) safe(revealLikedPosts, roots);
 
             if (listDirty) safe(buildFilterBars, roots);
+            if (chromeDirty) safe(syncThreadDockActions);
             if (chromeDirty) {
                 safe(buildThreadHeader, roots);
-                safe(syncMobileThreadbar, roots);
             }
             if (threadDirty) {
                 safe(pauseOffscreenBanners, roots);
@@ -88,7 +89,10 @@
         // 3. Passes específicos da HOME (forum_list). A home é transmitida em partes e
         // pode receber mutações de widgets fora do conteúdo principal; não refaça toda a
         // organização por causa dessas mutações irrelevantes.
-        if (isHome && FEATURES.headerNotices) safe(setupHeaderNotices);
+        if (fullScan || rootTouches(roots, '.notices--block, .smg-notices-collapse', true)) {
+            if (FEATURES.headerNotices) safe(setupHeaderNotices);
+            safe(syncInlineNoticeSkeleton);
+        }
         const homeCandidate = isHome && (fullScan || rootTouches(roots, '.p-body-content, .p-body-pageContent, .block--category', true));
         // a assinatura (clone de cada header + todos os nós) só é refeita quando a mutação tocou uma
         // categoria ou um nó; o resto do miolo da home reaproveita a última.
@@ -265,6 +269,11 @@
     if (FEATURES.unwrapLinks) { bindProxyClick(); handleRedirectPage(); }   // liga o intercept de clique JÁ no document-start (antes do XF) + pula página de aviso
     safe(setupImageClickFeed);
     safe(setupNavigationTransition);
+    document.documentElement.dataset.smgDockLabels = String(FEATURES.dockLabels);
+    const storedDockSize = gmGet(DOCK_SIZE_KEY, 'standard');
+    document.documentElement.dataset.smgDockSize = DOCK_SIZES.includes(storedDockSize) ? storedDockSize : 'standard';
+    const storedDockPosition = gmGet(DOCK_POSITION_KEY, 'bottom');
+    document.documentElement.dataset.smgDockPosition = DOCK_POSITIONS.includes(storedDockPosition) ? storedDockPosition : 'bottom';
     injectStyles();                                       // CSS já vale enquanto o HTML é parseado
     ensurePageSkeleton();
     if (FEATURES.topBar) cls.add('smg-topbar-on');        // esconde o header nativo já (reserva o espaço)
@@ -381,7 +390,7 @@
         safe(setupImageClickFeed);
         safe(setupAlertsPopover);
         if (FEATURES.headerNotices) safe(setupHeaderNotices);
-        if (FEATURES.infiniteScroll) safe(setupInfiniteScroll);
+        safe(setupInfiniteScroll);
         safe(watchNativeBadges);
         safe(restoreNavMode);
 
@@ -633,6 +642,7 @@
             const curBody = curBodies.reduce((best, el) => bodySize(el) > bodySize(best) ? el : best);
             const freshBody = document.importNode(nextBody, true);
             curBodies.forEach(b => { releaseMediaIn(b); releaseObserversIn(b); });   // antes de sair do DOM: solta mídia e observers da página velha
+            document.querySelectorAll('#smg-topbar-notices, .smg-tb-notices-btn').forEach(node => node.remove());
             curBody.replaceWith(freshBody);
             softNavSwaps++;
             curBodies.forEach(el => { if (el.isConnected) el.remove(); });
@@ -672,10 +682,9 @@
             if (feedContext()) safe(setupFeedView);
             if (isBookmarksPage() && FEATURES.bookmarksFeed) safe(setupBookmarksFeed);
             if (FEATURES.headerNotices) safe(setupHeaderNotices);
-            if (FEATURES.infiniteScroll) safe(setupInfiniteScroll);
+            safe(setupInfiniteScroll);
             if (isThreadRoute()) safe(ingestCurrentThreadPageIfFollowed);
             safe(pinDeepLinkPost);
-            safe(syncMobileThreadbar);
             document.dispatchEvent(new CustomEvent('smg:page'));
             processAll([document.body]);
             observePageContent();

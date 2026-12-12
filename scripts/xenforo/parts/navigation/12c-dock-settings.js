@@ -3,46 +3,194 @@
     // closes setupPostNavigation opened in 12a.
     // Exposes: nothing top-level (local to setupPostNavigation).
     // Depends on: core/02-config (SETTINGS_META, FEATURES), feed/06b-feed-db, feed/22-feed-sync, navigation/12a-dock locals.
-        // ---- settings (engrenagem) ----
+        // Settings are a native modal opened by the dock, options sheet or floating button.
+        const settingsModal = document.createElement('dialog');
+        settingsModal.id = 'smg-settings-modal';
+        settingsModal.setAttribute('aria-labelledby', 'smg-settings-title');
+        const SET_ICONS = {
+            Threads: ICONS.list, Feed: ICONS.feed, Topics: ICONS.gallery, Homepage: ICONS.home,
+            Navigation: ICONS.sliders, Shortcuts: ICONS.keyboard, About: ICONS.info,
+        };
+        const SET_TUNABLES = [
+            { key: 'smg-feed-retention-days', label: i18n('Keep posts for (days)'), desc: i18n('Sets how long followed posts stay in the local feed.'), min: 7, max: 90, def: 30 },
+        ];
+        const qAttr = s => (s || '').toLowerCase().replace(/["<>]/g, '');
+        const setToggleRow = it =>
+            '<label class="smg-set-row" data-q="' + qAttr(i18n(it.label) + ' ' + ((it.desc && (IS_PT ? it.desc.pt : it.desc.en)) || '')) + '">' +
+                '<span class="smg-set-text">' +
+                    '<span class="smg-set-label">' + i18n(it.label) + '</span>' +
+                    (it.desc ? '<span class="smg-set-desc" id="smg-set-desc-' + it.key + '">' + (IS_PT ? it.desc.pt : it.desc.en) + '</span>' : '') +
+                '</span>' +
+                '<input type="checkbox" role="switch" aria-label="' + i18n(it.label) + '" aria-describedby="smg-set-desc-' + it.key + '" data-feat="' + it.key + '"' + (FEATURES[it.key] ? ' checked' : '') + '>' +
+                '<span class="smg-switch" aria-hidden="true"></span>' +
+            '</label>';
+        const setSliderRow = it => {
+            const v = parseInt(gmGet(it.key, ''), 10) || it.def;
+            return '<label class="smg-set-slider" data-q="' + qAttr(it.label + ' ' + it.desc) + '">' +
+                '<span class="smg-set-slidertop"><span class="smg-set-label">' + it.label + '</span><span class="smg-set-val" aria-hidden="true">' + v + '</span></span>' +
+                '<span class="smg-set-desc">' + it.desc + '</span>' +
+                '<input type="range" aria-label="' + it.label + '" data-tune="' + it.key + '" min="' + it.min + '" max="' + it.max + '" step="' + (it.step || 1) + '" value="' + v + '">' +
+            '</label>';
+        };
+        const dbActionsHtml = `
+            <div class="smg-set-action-card" data-q="limpar feed timeline reset posts clear database">
+                <div class="smg-set-text">
+                    <span class="smg-set-label">${IS_PT ? 'Limpar feed' : 'Clear feed'}</span>
+                    <span class="smg-set-desc">${IS_PT ? 'Remove todos os posts salvos localmente no feed e redefine as páginas salvas das threads.' : 'Removes all locally saved feed posts and resets thread saved pages.'}</span>
+                </div>
+                <button type="button" class="smg-set-btn-danger smg-btn-clear-timeline">${IS_PT ? 'Limpar feed' : 'Clear feed'}</button>
+            </div>
+            <div class="smg-set-action-card" data-q="limpar seguidos reset cache watched threads clear database">
+                <div class="smg-set-text">
+                    <span class="smg-set-label">${IS_PT ? 'Limpar Cache de Seguidos' : 'Clear Followed Cache'}</span>
+                    <span class="smg-set-desc">${IS_PT ? 'Limpa a tabela local de tópicos seguidos (apenas dados locais, não deixa de seguir nada no fórum).' : 'Clears local table of followed threads (local data only, does not unfollow anything on forum).'}</span>
+                </div>
+                <button type="button" class="smg-set-btn-danger smg-btn-clear-followed">${IS_PT ? 'Limpar Seguidos' : 'Clear Followed'}</button>
+            </div>`;
+        const versionHtml = '<dl class="smg-set-version" data-q="' + qAttr(i18n('About') + ' ' + i18n('Version')) + '">' +
+            '<dt class="smg-set-label">' + i18n('Version') + '</dt><dd class="smg-set-ver"></dd></dl>';
+        const SET_SECTIONS = SETTINGS_META.concat({ section: 'About', groups: [{ html: versionHtml }] });
+        const dockPositionHtml = '<label class="smg-set-row" data-q="' + qAttr(i18n('Dock position') + ' ' + i18n('Moves the floating dock on desktop and mobile.')) + '">' +
+            '<span class="smg-set-text"><span class="smg-set-label">' + i18n('Dock position') + '</span>' +
+            '<span class="smg-set-desc">' + i18n('Moves the floating dock on desktop and mobile.') + '</span></span>' +
+            '<select class="smg-set-position" aria-label="' + i18n('Dock position') + '">' + DOCK_POSITIONS.map(position =>
+                '<option value="' + position + '">' + i18n(position[0].toUpperCase() + position.slice(1)) + '</option>').join('') +
+            '</select></label>';
+        const dockSizeHtml = '<label class="smg-set-row" data-q="' + qAttr(i18n('Dock size') + ' ' + i18n('Changes the size of the floating dock.')) + '">' +
+            '<span class="smg-set-text"><span class="smg-set-label">' + i18n('Dock size') + '</span>' +
+            '<span class="smg-set-desc">' + i18n('Changes the size of the floating dock.') + '</span></span>' +
+            '<select class="smg-set-size" aria-label="' + i18n('Dock size') + '">' + DOCK_SIZES.map(size =>
+                '<option value="' + size + '">' + i18n(size[0].toUpperCase() + size.slice(1)) + '</option>').join('') +
+            '</select></label>';
+        const setRail = SET_SECTIONS.map((s, i) =>
+            '<button type="button" class="smg-set-tab' + (s.section === 'About' ? ' smg-set-tab--about' : '') + '" aria-pressed="' + (i === 0) + '" aria-controls="smg-settings-section-' + i + '">' +
+                '<span aria-hidden="true">' + (SET_ICONS[s.section] || ICONS.settings) + '</span>' + i18n(s.section) +
+            '</button>').join('');
+        const setGroup = g =>
+            '<div class="smg-set-sub">' +
+                (g.title ? '<h4 class="smg-set-subtitle">' + i18n(g.title) + '</h4>' : '') +
+                '<div class="smg-set-group">' +
+                (g.title === 'Dock' ? dockPositionHtml + dockSizeHtml +
+                    '<div class="smg-set-action-card" data-q="' + qAttr(i18n('Hide dock')) + '">' +
+                    '<button type="button" class="smg-set-reset smg-set-hide-dock">' + i18n('Hide dock') + '</button></div>' : '') +
+                (g.items ? g.items.map(setToggleRow).join('') : '') +
+                (g.title === 'Followed posts' ? SET_TUNABLES.map(setSliderRow).join('') : '') +
+                (g.html || '') +
+                '</div></div>';
+        const setContent = SET_SECTIONS.map((s, i) =>
+            '<section class="smg-set-sec" id="smg-settings-section-' + i + '"' + (i === 0 ? '' : ' hidden') + '>' +
+                '<h3 class="smg-set-sectitle">' + i18n(s.section) + '</h3>' +
+                s.groups.map(setGroup).join('') +
+                (s.section === 'Feed' ? setGroup({ title: 'Local data', html: dbActionsHtml }) : '') +
+            '</section>').join('');
+        settingsModal.innerHTML =
+            '<div class="smg-set-head"><h2 class="smg-set-title" id="smg-settings-title">' + i18n('Settings') + '</h2><button type="button" class="smg-set-x" autofocus aria-label="' + i18n('Close') + '">' + ICONS.close + '</button></div>' +
+            '<div class="smg-set-body">' +
+                '<div class="smg-set-rail" role="group" aria-label="' + i18n('Settings categories') + '">' + setRail + '</div>' +
+                '<div class="smg-set-main">' +
+                    '<div class="smg-set-search"><span class="smg-set-searchic" aria-hidden="true">' + ICONS.search + '</span><input type="search" class="smg-set-q" aria-label="' + i18n('Search settings') + '" placeholder="' + i18n('Search setting…') + '" spellcheck="false" autocomplete="off"></div>' +
+                    '<div class="smg-set-content">' + setContent + '<div class="smg-set-empty" role="status" hidden>' + i18n('No settings found') + '</div></div>' +
+                '</div>' +
+            '</div>' +
+            '<div class="smg-set-foot">' +
+                '<button type="button" class="smg-set-reset">' + i18n('Restore defaults') + '</button>' +
+                '<button type="button" class="smg-set-apply" title="' + i18n('Reload to apply settings') + '">' + i18n('Apply') + '</button>' +
+            '</div>';
+
+        document.body.appendChild(settingsModal);
+        const dockPositionSelect = settingsModal.querySelector('.smg-set-position');
+        dockPositionSelect.value = document.documentElement.dataset.smgDockPosition;
+        dockPositionSelect.addEventListener('change', () => {
+            const position = dockPositionSelect.value;
+            document.documentElement.dataset.smgDockPosition = position;
+            navWrapper.classList.remove('smg-nav-away');
+            gmSet(DOCK_POSITION_KEY, position);
+        });
+
+        const dockSizeSelect = settingsModal.querySelector('.smg-set-size');
+        dockSizeSelect.value = document.documentElement.dataset.smgDockSize;
+        dockSizeSelect.addEventListener('change', () => {
+            const size = dockSizeSelect.value;
+            document.documentElement.dataset.smgDockSize = size;
+            gmSet(DOCK_SIZE_KEY, size);
+        });
+
+        let settingsTrigger;
+        function hideSettings() {
+            settingsModal.close();
+            settingsTrigger?.focus({ preventScroll: true });
+            settingsTrigger = null;
+        }
+        function closeSettings() {
+            if (smgModalClose(settingsModal)) hideSettings();
+        }
+        function openSettings(trigger, sheet) {
+            if (settingsModal.open) return;
+            closePopovers();
+            settingsTrigger = trigger;
+            if (sheet) sheet.classList.remove('open');
+            settingsModal.showModal();
+            smgModalOpen(settingsModal, hideSettings, sheet);
+        }
+
         const setupSettings = () => {
-            btnSettings.addEventListener('click', e => {
-                e.stopPropagation();
-                if (navWrapper.classList.contains('settings-open')) closePopovers();
-                else openDockPop('settings-open');
+            btnSettings.setAttribute('aria-haspopup', 'dialog');
+            btnSettings.addEventListener('click', () => openSettings(btnSettings));
+            settingsModal.addEventListener('cancel', event => {
+                event.preventDefault();
+                closeSettings();
+            });
+            settingsModal.addEventListener('keydown', event => {
+                event.stopPropagation();
+                if (event.key !== 'Escape' || event.isComposing) return;
+                event.preventDefault();
+                closeSettings();
+            });
+            settingsModal.addEventListener('click', event => {
+                if (event.target !== settingsModal) return;
+                const bounds = settingsModal.getBoundingClientRect();
+                if (event.clientX < bounds.left || event.clientX > bounds.right ||
+                    event.clientY < bounds.top || event.clientY > bounds.bottom) closeSettings();
             });
             // toggles (FEATURES)
-            settingsPop.querySelectorAll('input[data-feat]').forEach(inp => {
+            settingsModal.querySelectorAll('input[data-feat]').forEach(inp => {
                 inp.addEventListener('change', () => {
                     const feat = inp.dataset.feat;
                     FEATURES[feat] = inp.checked;
                     saveFeatures();
+                    if (feat === 'dockLabels') document.documentElement.dataset.smgDockLabels = String(inp.checked);
                     if (feat === 'replaceThumbsWithFull') {
                         applyReplaceThumbsWithFull(inp.checked);
                     }
                 });
             });
             // sliders (tunables do feed → gmSet; aplicam na próxima abertura do feed)
-            settingsPop.querySelectorAll('input[data-tune]').forEach(inp => {
+            settingsModal.querySelectorAll('input[data-tune]').forEach(inp => {
                 inp.addEventListener('input', () => {
                     gmSet(inp.dataset.tune, String(inp.value));
                     const badge = inp.parentElement.querySelector('.smg-set-val'); if (badge) badge.textContent = inp.value;
                 });
             });
-            // versão (do gerenciador de userscript)
-            const verEl = settingsPop.querySelector('.smg-set-ver');
-            if (verEl) verEl.textContent = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? 'v' + GM_info.script.version : '';
-            // fechar (×) + recarregar
-            settingsPop.querySelector('.smg-set-x').addEventListener('click', e => { e.stopPropagation(); closePopovers(); });
-            settingsPop.querySelector('.smg-set-reload').addEventListener('click', () => location.reload());
+            const version = typeof GM_info !== 'undefined' ? GM_info.script?.version : null;
+            settingsModal.querySelector('.smg-set-ver').textContent = version ? 'v' + version : i18n('Unavailable');
+            // Settings persist as they change. Applying reloads features that initialize at startup.
+            settingsModal.querySelector('.smg-set-x').addEventListener('click', closeSettings);
+            settingsModal.querySelector('.smg-set-hide-dock').addEventListener('click', () => {
+                closeSettings();
+                hideDock();
+            });
+            settingsModal.querySelector('.smg-set-apply').addEventListener('click', () => location.reload());
             // restaurar padrões: zera FEATURES + tunables e recarrega
-            settingsPop.querySelector('.smg-set-reset').addEventListener('click', () => {
+            settingsModal.querySelector('.smg-set-foot .smg-set-reset').addEventListener('click', () => {
                 if (!confirm(i18n('Restore default settings?'))) return;
                 Object.assign(FEATURES, DEFAULT_FEATURES); saveFeatures();
+                gmSet(DOCK_POSITION_KEY, 'bottom');
+                gmSet(DOCK_SIZE_KEY, 'standard');
                 SET_TUNABLES.forEach(t => gmSet(t.key, ''));   // limpa → volta ao default no código
                 location.reload();
             });
             // limpeza do banco de dados (aba Feed)
-            const btnClearTimeline = settingsPop.querySelector('.smg-btn-clear-timeline');
+            const btnClearTimeline = settingsModal.querySelector('.smg-btn-clear-timeline');
             if (btnClearTimeline) {
                 btnClearTimeline.addEventListener('click', () => {
                     if (!confirm(IS_PT ? 'Limpar todos os posts salvos no feed e resetar páginas salvas?' : 'Clear all saved feed posts and reset saved pages?')) return;
@@ -51,7 +199,7 @@
                     });
                 });
             }
-            const btnClearFollowed = settingsPop.querySelector('.smg-btn-clear-followed');
+            const btnClearFollowed = settingsModal.querySelector('.smg-btn-clear-followed');
             if (btnClearFollowed) {
                 btnClearFollowed.addEventListener('click', () => {
                     if (!confirm(IS_PT ? 'Limpar a tabela local de tópicos seguidos? (Isso NÃO deixará de seguir nada no fórum)' : 'Clear local cache of followed threads? (This will NOT unfollow anything on the forum)')) return;
@@ -61,37 +209,41 @@
                 });
             }
             // rail de categorias + busca (filtra entre todas)
-            const setTabs = Array.prototype.slice.call(settingsPop.querySelectorAll('.smg-set-tab'));
-            const setSecs = Array.prototype.slice.call(settingsPop.querySelectorAll('.smg-set-sec'));
-            const setEmpty = settingsPop.querySelector('.smg-set-empty');
-            const setQ = settingsPop.querySelector('.smg-set-q');
-            const setContentEl = settingsPop.querySelector('.smg-set-content');
+            const setTabs = Array.prototype.slice.call(settingsModal.querySelectorAll('.smg-set-tab'));
+            const setSecs = Array.prototype.slice.call(settingsModal.querySelectorAll('.smg-set-sec'));
+            const setEmpty = settingsModal.querySelector('.smg-set-empty');
+            const setQ = settingsModal.querySelector('.smg-set-q');
+            const setContentEl = settingsModal.querySelector('.smg-set-content');
             let setActive = 0;
             function setShowTab(i) {
-                setActive = i; if (setQ) setQ.value = ''; settingsPop.classList.remove('searching'); if (setEmpty) setEmpty.hidden = true;
-                setSecs.forEach((s, j) => { s.hidden = j !== i; s.querySelectorAll('[data-q]').forEach(r => { r.style.display = ''; }); });
-                setTabs.forEach((t, j) => t.classList.toggle('active', j === i));
+                setActive = i;
+                setQ.value = '';
+                setEmpty.hidden = true;
+                setSecs.forEach((s, j) => { s.hidden = j !== i; s.querySelectorAll('.smg-set-sub, [data-q]').forEach(r => { r.hidden = false; }); });
+                setTabs.forEach((t, j) => t.setAttribute('aria-pressed', String(j === i)));
                 if (setContentEl) setContentEl.scrollTop = 0;
             }
             setTabs.forEach((t, i) => t.addEventListener('click', e => { e.stopPropagation(); setShowTab(i); }));
             if (setQ) {
-                setQ.addEventListener('keydown', e => e.stopPropagation());
                 setQ.addEventListener('input', () => {
                     const term = setQ.value.trim().toLowerCase();
                     if (!term) { setShowTab(setActive); return; }
-                    settingsPop.classList.add('searching'); setTabs.forEach(t => t.classList.remove('active'));
+                    setTabs.forEach(t => t.setAttribute('aria-pressed', 'false'));
+                    setContentEl.scrollTop = 0;
                     let any = false;
                     setSecs.forEach(s => {
-                        let vis = false;
-                        s.querySelectorAll('[data-q]').forEach(r => { const m = r.getAttribute('data-q').indexOf(term) !== -1; r.style.display = m ? '' : 'none'; if (m) { vis = true; any = true; } });
-                        s.hidden = !vis;
+                        s.querySelectorAll('.smg-set-sub').forEach(group => {
+                            const rows = Array.from(group.querySelectorAll('[data-q]'));
+                            rows.forEach(row => { row.hidden = !row.dataset.q.includes(term); });
+                            group.hidden = rows.every(row => row.hidden);
+                        });
+                        s.hidden = !s.querySelector('.smg-set-sub:not([hidden])');
+                        if (!s.hidden) any = true;
                     });
                     if (setEmpty) setEmpty.hidden = any;
                 });
             }
 
-            // FAB de configurações: nas páginas onde a dock fica escondida (baronly no desktop), garante
-            // acesso ao mod. Clique → revela a dock (só a engrenagem) + abre o settings. O closePopovers reseta.
             syncSettingsFab();
         };
         function syncSettingsFab() {
@@ -107,12 +259,8 @@
                 fab.title = i18n('Settings');
                 fab.setAttribute('aria-label', i18n('Settings'));
                 fab.innerHTML = '<span class="smg-nav-ico">' + ICONS.settings + '</span>';   // mesmo wrapper da dock (fill:none → outline, não blob)
-                fab.addEventListener('click', e => {
-                    e.stopPropagation();
-                    if (navWrapper.classList.contains('settings-open')) { closePopovers(); return; }
-                    closePopovers();
-                    navWrapper.classList.add('smg-dock-show', 'settings-open');
-                });
+                fab.setAttribute('aria-haspopup', 'dialog');
+                fab.addEventListener('click', () => openSettings(fab));
                 document.body.appendChild(fab);
             }
         }
@@ -777,13 +925,15 @@
         };
         setupListSortAndFilter();
 
-        // fecha os popovers da dock (goto/config/filtro de lista/ordenação) ao clicar fora — o search tem backdrop próprio
+        // The dock popovers share outside-click and Escape handling.
         smgPopover({
-            inside: t => [gotoPop, settingsPop, listFilterPop, sortPop, btnGoto, btnSettings, btnListFilter, btnListFilterM, btnListSort, btnListSortM]
+            inside: t => [mobilePagePop, postSortPop, listFilterPop, sortPop, ...pageTriggers, ...sortTriggers, btnListFilter, btnListFilterM, btnListSort, btnListSortM]
                 .some(el => el && el.contains(t))
+                || threadActions.contains(t) || btnThreadMore.contains(t) || btnThreadMoreM.contains(t)
                 || !!(t.closest && t.closest('.filterBar')),   // exceção: não fecha ao usar o loader nativo
-            isOpen: () => ['goto-open', 'settings-open', 'listfilter-open', 'listsort-open'].some(c => navWrapper.classList.contains(c)),
+            isOpen: () => !threadActions.hidden || !!dockControlPopover || ['listfilter-open', 'listsort-open'].some(c => navWrapper.classList.contains(c)),
             close: () => closePopovers(),
+            place: () => { placeThreadActions(); placeDockControl(); },
         });
 
         // ---- helpers de post ----
@@ -794,14 +944,6 @@
             lastScanHeight = h;
             const p = queryDockPosts();
             if (p.length > posts.length) posts = p;
-        }
-        // estado dos botões prev/next/goto: depende só de constantes capturadas no mount → seta 1× (não no scroll)
-        function updatePostButtonsState() {
-            btnPageFirst.disabled = !pageJump || pageJump.current <= 1;
-            btnPagePrev.disabled = !pageJump || pageJump.current <= 1;
-            btnPageNext.disabled = !pageJump || pageJump.current >= pageJump.max;
-            btnPageLast.disabled = !pageJump || pageJump.current >= pageJump.max;
-            btnGoto.disabled = !pageJump;
         }
         // sondagem "cheguei no fim da lista?" (scroll infinito anexou posts) — throttled 800ms.
         // O estado dos botões é constante; o scroll só verifica quando o último post
@@ -822,7 +964,7 @@
 
         // ---- watch thread ----
         function getWatchButton() {
-            return document.querySelector('.buttonGroup a[data-sk-watch][data-sk-unwatch]');
+            return document.querySelector('.p-body :is(.buttonGroup, .p-title-pageAction) [data-sk-watch][data-sk-unwatch]');
         }
 
         const paintWatch = on => {
@@ -857,40 +999,41 @@
         updateWatchIcon();
 
         // ---- paginação ----
-        btnPageFirst.addEventListener('click', () => { if (pageJump) dockGo(jumpUrl(1)); });
-        btnPagePrev.addEventListener('click', () => { if (pageJump && pageJump.current > 1) dockGo(jumpUrl(pageJump.current - 1)); });
-        btnPageNext.addEventListener('click', () => { if (pageJump && pageJump.current < pageJump.max) dockGo(jumpUrl(pageJump.current + 1)); });
-        btnPageLast.addEventListener('click', () => { if (pageJump) dockGo(jumpUrl(pageJump.max)); });
-
         // ---- sort ----
         function updateSortIcon() {
-            const sortTip = sortIsDate
-                ? (IS_PT ? 'Ordenação atual: por data. Clique para ordenar por reações' : 'Current sort: by date. Click to sort by reactions')
-                : (IS_PT ? 'Ordenação atual: por reações. Clique para ordenar por data' : 'Current sort: by reactions. Click to sort by date');
-            [btnSort, btnSortM].filter(Boolean).forEach(b => {
-                setBtnIcon(b, sortIsDate ? ICONS.sort : (ICONS.heart || ICONS.sort));
-                setBtnLabel(b, sortTip);
-                const t = b.querySelector('.smg-nav-btn-text');
-                if (t) t.textContent = i18n(sortIsDate ? 'Date' : 'Reactions');
-                b.classList.toggle('smg-active', !sortIsDate && !b.classList.contains('smg-sort-seg'));
-                setSortSegments(b, sortIsDate);
+            const label = i18n('Sort by') + ' · ' + i18n(sortIsDate ? 'Date' : 'Reactions');
+            sortTriggers.forEach(trigger => {
+                setBtnIcon(trigger, sortIsDate ? ICONS.sortDate : ICONS.flame);
+                setBtnLabel(trigger, label);
+            });
+            const selected = sortIsDate ? 'date' : 'reactions';
+            postSortPop.querySelectorAll('button').forEach(option => {
+                option.setAttribute('aria-pressed', String(option.dataset.sort === selected));
             });
         }
 
-        btnSort.addEventListener('click', e => {
-            if (sortSegClickIsNoop(e, sortIsDate)) return;   // clicou na ordenação que já está valendo
-            sortIsDate = !sortIsDate;
+        function choosePostSort(wantDate) {
+            if (wantDate === sortIsDate) return;
+            const targetUrl = getSortHref(wantDate);
+            if (!targetUrl) return;
+            sortIsDate = wantDate;
             updateSortIcon();
-            const targetUrl = getSortHref(sortIsDate);
-            if (targetUrl) {
-                dockGo(targetUrl);
-            }
+            dockGo(targetUrl);
+        }
+
+        sortTriggers.forEach(trigger => trigger.addEventListener('click', () => {
+            if (isThread) toggleDockControl(trigger, postSortPop, postSortPop.querySelector('[aria-pressed="true"]'));
+        }));
+        postSortPop.querySelectorAll('button').forEach(option => {
+            option.addEventListener('click', () => {
+                closeDockControl(true);
+                choosePostSort(option.dataset.sort === 'date');
+            });
         });
 
         updateSortIcon();
 
         // ---- estado inicial dos botões (1×) + sondagem de fim-de-lista no scroll ----
-        updatePostButtonsState();
 
         onScrollRaf(pollEndOfList);
     }

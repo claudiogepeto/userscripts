@@ -4,8 +4,16 @@
     // Depends on: --smg-* tokens from styles/01-base.js; composed by core/05-styles.js (order matters).
     // ── CSS: listing filter and sort popovers ──
     const CSS_LISTING_CONTROLS = `
-            /* ---- settings / filtro por autor / filtro da listagem: popovers (padrão do search) ---- */
-            #smg-settings-pop, #smg-listfilter-pop, #smg-listsort-pop {
+            .smg-dock-backdrop {
+                position: fixed; inset: 0; z-index: var(--smg-z-15);
+                background: var(--smg-scrim);
+                -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+                opacity: 0; visibility: hidden; pointer-events: none;
+                transition: opacity var(--smg-dur-20) ease, visibility var(--smg-dur-20);
+            }
+
+            /* ---- filtro por autor / filtro da listagem: popovers (padrão do search) ---- */
+            #smg-listfilter-pop, #smg-listsort-pop {
                 position: absolute;
                 bottom: calc(100% + 12px);
                 left: 50%;
@@ -29,7 +37,6 @@
                 transition: opacity var(--smg-dur-20) ease, transform var(--smg-dur-20) ease, visibility var(--smg-dur-20);
                 z-index: var(--smg-z-pop);
             }
-            #smg-post-nav-wrapper.settings-open #smg-settings-pop,
             #smg-post-nav-wrapper.listfilter-open #smg-listfilter-pop,
             #smg-post-nav-wrapper.listsort-open #smg-listsort-pop {
                 visibility: visible;

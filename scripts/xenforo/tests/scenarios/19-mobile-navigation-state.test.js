@@ -32,16 +32,16 @@ async function go(page, href) {
     await page.settle(100);
 }
 
-scenario('soft link to another thread refreshes the mobile dock and threadbar exactly once', async t => {
+scenario('soft link to another thread refreshes the mobile dock and thread title exactly once', async t => {
     const page = await t.open({ url: SMG + THREAD + 'page-2', html: threadPage({ posts: [{ id: 2 }], page: 2, of: 3 }), routes: routes(), width: 400, coarse: true });
     await page.settle(80);
     await go(page, OTHER);
     assert.equal(page.window.location.pathname, OTHER);
-    assert.match(page.$('#smg-mobile-threadbar-title').textContent, /Other Thread/);
+    assert.match(page.$('.smg-thead-title-text').textContent, /Other Thread/);
     assert.equal(page.$$('#smg-post-nav-wrapper').length, 1, 'the dock exists once');
     assert.equal(page.$$('#smg-mobile-page-pop').length, 1, 'the mobile pager popover exists once');
     assert.equal(page.$$('#smg-mobile-page-pop .smg-mp-next').length, 1, 'the mobile next control exists once');
-    assert.equal(page.$('#smg-mobile-page-btn .smg-nav-btn-text').textContent.trim(), '1 / 9', 'dock page state resets for the destination thread');
+    assert.equal(page.$('#smg-mobile-page-btn .smg-dock-page-count').textContent.trim(), '1/9', 'dock page state resets for the destination thread');
 });
 
 scenario('Back and Forward each restore one page through a soft swap', async t => {
@@ -119,4 +119,25 @@ scenario('mobile bell after a soft navigation opens alerts without following its
     assert.ok(page.$('#smg-alpop')?.classList.contains('open'), 'alerts drawer opened');
     assert.equal(page.window.location.href, current, 'bell did not navigate to the alerts page');
     assert.equal(page.requested(/\/account\/alerts(?:\?|$)/).filter(f => !/[?&]_xfResponseType=json(?:&|$)/.test(f.url)).length, 0, 'bell did not request the alerts page for a soft navigation');
+});
+
+scenario('a signed-in phone opens Options through the account sheet and keeps one history entry', async t => {
+    const page = await t.open({ url: SMG + THREAD, html: threadPage({ posts: [{ id: 1 }] }), width: 393, coarse: true,
+        before(window) {
+            window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+            window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new window.Event('close')); };
+        },
+    });
+    assert.equal(page.$('#smg-post-nav-panel #smg-dock-sheet-btn'), null);
+    page.click('#smg-nav-user');
+    assert.ok(page.$('#smg-user-sheet.open'));
+    const historyLength = page.window.history.length;
+    page.click('#smg-user-sheet #smg-dock-sheet-btn');
+    assert.equal(page.$('#smg-user-sheet.open'), null);
+    assert.ok(page.$('#smg-sheet.open'));
+    assert.equal(page.window.history.length, historyLength);
+    page.click('#smg-sheet button[aria-haspopup="dialog"]');
+    assert.ok(page.$('#smg-settings-modal').open);
+    page.key('Escape', page.$('#smg-settings-modal'));
+    assert.equal(page.document.activeElement.id, 'smg-nav-user');
 });

@@ -116,6 +116,8 @@
             .smg-bar-pop input { width: 66px; height: 34px; box-sizing: border-box; text-align: center; border-radius: var(--smg-r-8); border: 1px solid var(--smg-bd2); background: var(--smg-s1); color: #fff; font-size: var(--smg-fs-14); font-weight: 600; }
             .smg-bar-go { height: 34px; padding: 0 var(--smg-sp-14); border-radius: var(--smg-btn-r); border: 0; background: #fff; color: #141414; font-weight: 700; cursor: pointer; }
             .smg-bar-poprow { display: flex; align-items: center; gap: var(--smg-sp-8); height: 36px; padding: 0 var(--smg-sp-10); border-radius: var(--smg-r-8); border: 0; background: transparent; color: var(--smg-w-85); font-size: var(--smg-fs-14); font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; white-space: nowrap; }
+            .smg-bar-poprow:focus-visible,
+            .smg-bar-pop:focus-within :is(input, .smg-bar-go):focus-visible { outline: 2px solid var(--smg-link); outline-offset: -2px; }
             .smg-bar-poprow:hover { background: var(--smg-s3); color: #fff; }
             /* mobile: barra full-width · números viram compacto cur/max · ações à direita
                rola na horizontal se não couber (não clipa botão em tela estreita) */

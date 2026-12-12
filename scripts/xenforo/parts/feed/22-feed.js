@@ -383,7 +383,7 @@
             near: 1200,
             fill: true,   // render local = barato: enche até passar a viewport
             // scroll da PÁGINA → obedece o master switch e o toggle do Feed (o botão "Load more" não)
-            enabled: () => FEATURES.infiniteScroll && FEATURES.infiniteScrollTimeline && !riverDry && !!riverMoreEl && riverMoreEl.isConnected,
+            enabled: () => FEATURES.infiniteScrollTimeline && !riverDry && !!riverMoreEl && riverMoreEl.isConnected,
             onState: kind => { if (kind === 'end') removeRiverSentinel(); },
         });
         return riverPagerInst;

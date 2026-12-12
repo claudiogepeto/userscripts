@@ -69,7 +69,7 @@
         const title = ((titleA && titleA.textContent) || '').replace(/\s+/g, ' ').trim();
 
         // thumbnail
-        const thumb = threadThumbUrl(it) || thumbCacheGet(path, title) || '';   // só a da THREAD (nunca o avatar)
+        const thumb = threadThumbUrl(it) || thumbCacheGet(path) || '';   // só a da THREAD (nunca o avatar)
 
         const domUnread = it.classList.contains('is-unread') || it.classList.contains('structItem--unread');
 
@@ -130,6 +130,7 @@
             return Promise.resolve(0);
         }
 
+        harvestThreadThumbs(doc.documentElement || doc);
         const run = dbFollowedGetAll().then(existingList => {
             const existingMap = new Map();
             (existingList || []).forEach(e => { if (e && e.path) existingMap.set(e.path, e); });
@@ -165,10 +166,7 @@
                 followedSet.add(path);
             });
 
-            return itemsToUpsert.length ? dbFollowedBulkUpsert(itemsToUpsert).then(() => {
-                indexFollowedThumbs(itemsToUpsert);
-                return itemsToUpsert.length;
-            }) : Promise.resolve(0);
+            return itemsToUpsert.length ? dbFollowedBulkUpsert(itemsToUpsert).then(() => itemsToUpsert.length) : 0;
         }).catch(err => {
             console.error('[SMG] Erro em ingestWatchedPageToFollowed:', err);
             return 0;

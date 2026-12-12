@@ -136,15 +136,14 @@
             html.smg-threadlist .block-outer-opposite .button:hover { background: var(--smg-s2) !important; border-color: var(--smg-bd2) !important; }
             @media (max-width: 600px) {
                 /* scrim aparece quando um popover do dock está aberto */
-                #smg-post-nav-wrapper.settings-open .smg-dock-backdrop,
                 #smg-post-nav-wrapper.listfilter-open .smg-dock-backdrop,
                 #smg-post-nav-wrapper.listsort-open .smg-dock-backdrop {
                     opacity: 1; visibility: visible; pointer-events: auto;
                 }
 
-                /* config / filtro por autor / filtro da listagem: ancorados embaixo, full-width.
+                /* filtro por autor / filtro da listagem: ancorados embaixo, full-width.
                    opacity fixa em 1 → slide puro (sem fade ao fechar); show/hide via transform + pointer-events */
-                #smg-settings-pop, #smg-listfilter-pop, #smg-listsort-pop {
+                #smg-listfilter-pop, #smg-listsort-pop {
                     position: fixed; left: 0; right: 0; bottom: 0; top: auto;
                     width: 100%; max-width: 100%; max-height: 86vh; max-height: 86dvh; z-index: var(--smg-z-20);
                     border: none; border-top: 1px solid var(--smg-w-10);
@@ -155,8 +154,6 @@
                     transition: transform var(--smg-dur-30) cubic-bezier(.2,.85,.25,1);
                     box-shadow: var(--smg-sheet-shadow);
                 }
-                #smg-settings-pop { height: 82vh; height: 82dvh; }   /* sheet de altura fixa: não pula de tamanho entre as abas */
-                #smg-post-nav-wrapper.settings-open #smg-settings-pop,
                 #smg-post-nav-wrapper.listfilter-open #smg-listfilter-pop,
                 #smg-post-nav-wrapper.listsort-open #smg-listsort-pop {
                     transform: translateY(0);
@@ -330,9 +327,17 @@
                     overflow-y: auto !important;
                 }
                 #smg-search-pop .smg-search-result { padding: var(--smg-sp-10) var(--smg-sp-6); gap: var(--smg-sp-10); border-radius: var(--smg-r-12); }
-                #smg-search-pop .smg-search-result-fig { flex-basis: 78px; width: 78px; height: 58px; }
-                #smg-search-pop .smg-search-result-title { font-size: var(--smg-fs-14); }
-                #smg-search-pop .smg-search-result-snippet { font-size: var(--smg-fs-13); }
+                #smg-search-pop .smg-search-result-fig { flex-basis: clamp(56px, 18vw, 78px); width: clamp(56px, 18vw, 78px); height: 58px; }
+                #smg-search-pop .smg-search-result-title,
+                #smg-search-pop .smg-search-result-meta {
+                    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+                    white-space: normal; overflow-wrap: anywhere; overflow: hidden;
+                }
+                #smg-search-pop .smg-search-result-title { flex: 1 1 100%; font-size: var(--smg-fs-14); }
+                #smg-search-pop .smg-search-result-titlerow :is(.label, .prefix, .labelLink) {
+                    flex: 0 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden !important; text-overflow: ellipsis;
+                }
+                #smg-search-pop .smg-search-result-snippet { font-size: var(--smg-fs-13); overflow-wrap: anywhere; }
                 #smg-search-pop .smg-search-result-meta { font-size: var(--smg-fs-11); }
                 /* histórico: a LISTA é quem rola (o scroll dela carrega os lotes), então ela ocupa a
                    altura toda do sheet; o teto de 46vh do desktop cortava as buscas no meio da tela */
@@ -341,8 +346,8 @@
                 #smg-search-pop .smg-search-hist-head { padding: 0 var(--smg-sp-4); }
                 #smg-search-pop .smg-search-hist-item { min-height: 44px; padding: var(--smg-sp-8) var(--smg-sp-6); }
 
-                /* grip (puxador) no topo dos demais sheets (settings, filtro, ordenar) */
-                #smg-settings-pop::before, #smg-listfilter-pop::before, #smg-listsort-pop::before {
+                /* grip (puxador) no topo dos demais sheets (filtro, ordenar) */
+                #smg-listfilter-pop::before, #smg-listsort-pop::before {
                     content: ''; flex: 0 0 auto; width: 40px; height: 5px;
                     border-radius: var(--smg-r-pill); background: var(--smg-w-22);
                     margin: var(--smg-sp-2) auto var(--smg-sp-10);

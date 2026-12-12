@@ -41,8 +41,7 @@
             #smg-search-pop .smg-search-results,
             #smg-search-pop .smg-search-history {
                 flex: 1 1 auto !important;
-                /* min-height:0 fazia o flex item colapsar com overflow:auto e a 1ª linha
-                   (chips + prefixos do resultado) nascia cortada na base */
+                /* Keep the first result from collapsing inside the scrollable flex item. */
                 min-height: min(240px, 36vh) !important;
                 max-height: min(62vh, 560px) !important;
                 overflow-y: auto !important;
@@ -59,24 +58,15 @@
                 min-height: 48px !important;
                 box-sizing: border-box !important;
             }
-            .smg-search-sentinel .smg-loading {
-                position: static !important;
-                inset: auto !important;
-                display: none !important;
-                width: auto !important;
-                height: auto !important;
-                z-index: var(--smg-z-1) !important;
+            .smg-search-sentinel button {
+                min-height: 44px; padding: 0 var(--smg-sp-12); border-radius: var(--smg-chip-r);
+                border: 1px solid var(--smg-w-10); background: var(--smg-w-06);
+                color: var(--smg-tx); font-size: var(--smg-fs-12); font-weight: 600; cursor: pointer;
             }
-            .smg-search-sentinel.is-loading .smg-loading {
-                display: flex !important;
-            }
-            .smg-search-sentinel .smg-loading::after {
-                width: 22px !important;
-                height: 22px !important;
-                border-width: 2.5px !important;
-                border-color: var(--smg-w-14) !important;
-                border-top-color: var(--smg-link) !important;
-            }
+            .smg-search-sentinel button:hover { background: var(--smg-w-12); border-color: var(--smg-w-22); }
+            .smg-search-sentinel button:focus-visible { outline: 2px solid var(--smg-link); outline-offset: 2px; }
+            .smg-search-sentinel button[aria-disabled="true"] { cursor: progress; }
+            .smg-search-filtered-out { display: none !important; }
             .smg-search-results[hidden],
             .smg-search-empty[hidden],
             .smg-search-history[hidden],
@@ -351,6 +341,15 @@
                 width: 12px;
                 height: 12px;
                 opacity: 0.7;
+            }
+            #smg-search-pop .smg-multiselect-pop {
+                left: auto; right: 0; max-height: min(340px, 55dvh);
+            }
+            @media (max-width: 600px) {
+                #smg-search-pop .smg-search-global-toolbar { position: relative; }
+                #smg-search-pop .smg-multiselect-container { position: static; }
+                #smg-search-pop .smg-multiselect-pop { inset-inline: 0; width: auto; max-width: 100%; }
+                #smg-search-pop .smg-multiselect-item { min-height: 44px; box-sizing: border-box; }
             }
             .smg-search-global-toolbar .smg-multiselect-btn {
                 height: 32px;
@@ -785,8 +784,16 @@
                 background: transparent; color: #fff; transition: background var(--smg-dur-12) ease;
             }
             .smg-search-hist-item:hover { background: var(--smg-w-06); }
+            .smg-search-hist-query {
+                display: flex; align-items: center; gap: var(--smg-sp-6); flex: 1 1 auto;
+                min-width: 0; min-height: 36px; border: 0; padding: 0;
+                background: transparent; color: inherit; cursor: pointer; text-align: start;
+            }
+            .smg-search-hist-query:focus-visible {
+                outline: 2px solid var(--smg-link); outline-offset: -2px; border-radius: var(--smg-r-8);
+            }
             .smg-search-hist-q { flex: 1 1 auto; min-width: 0; font-size: var(--smg-fs-14); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-            .smg-search-hist-meta { flex: 0 1 auto; font-size: var(--smg-fs-12); color: var(--smg-w-40); white-space: nowrap; }
+            .smg-search-hist-meta { flex: 0 1 auto; min-width: 0; font-size: var(--smg-fs-12); color: var(--smg-w-40); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             .smg-search-hist-titles { flex: 0 0 auto; padding: var(--smg-sp-2) var(--smg-sp-6); border-radius: var(--smg-chip-r); background: var(--smg-w-06); color: var(--smg-w-50); font-size: var(--smg-fs-10); font-weight: 600; white-space: nowrap; }
             .smg-search-hist-remove {
                 flex: 0 0 auto; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
@@ -810,34 +817,8 @@
             /* resultados da busca INLINE (mostrados no próprio dropdown) */
             .smg-search-results { display: flex; flex-direction: column; gap: var(--smg-sp-2); }
             .smg-search-results-list { display: flex; flex-direction: column; gap: var(--smg-sp-2); width: 100%; }
-            .smg-search-chips-row {
-                display: flex; flex-wrap: nowrap; align-items: center; gap: var(--smg-sp-6);
-                flex: 0 0 auto; min-height: 44px; box-sizing: border-box;
-                overflow-x: auto; overflow-y: hidden; padding: var(--smg-sp-8) var(--smg-sp-6);
-                margin-bottom: var(--smg-sp-4);
-                border-bottom: 1px solid var(--smg-w-06);
-                scrollbar-width: none; -webkit-overflow-scrolling: touch;
-            }
-            .smg-search-chips-row::-webkit-scrollbar { display: none; }
-            .smg-search-result-chip {
-                flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--smg-sp-6);
-                height: 28px; padding: 0 var(--smg-sp-10); border-radius: var(--smg-chip-r);
-                border: 1px solid var(--smg-w-10); background: var(--smg-w-06);
-                color: var(--smg-w-72); font-size: var(--smg-fs-12); font-weight: 600;
-                cursor: pointer; white-space: nowrap; transition: all var(--smg-dur-15) ease;
-            }
-            .smg-search-result-chip:hover { background: var(--smg-w-12); color: #fff; border-color: var(--smg-w-22); }
-            .smg-search-result-chip.is-active {
-                background: var(--smg-link); color: #fff;
-                border-color: var(--smg-link); font-weight: 700;
-                box-shadow: 0 2px 8px rgba(255,119,178,0.3);
-            }
-            .smg-search-result-chip .smg-chip-count {
-                padding: var(--smg-sp-2) var(--smg-sp-6); border-radius: var(--smg-badge-r);
-                background: var(--smg-k-25); font-size: var(--smg-fs-11); font-weight: 700; line-height: 1;
-            }
-            .smg-search-result-chip.is-active .smg-chip-count { background: var(--smg-w-22); color: #fff; }
-            .smg-search-rloading { display: flex; align-items: center; justify-content: center; padding: var(--smg-sp-28) 0; }
+            .smg-search-rloading { display: flex; flex-direction: column; gap: var(--smg-sp-12); padding: var(--smg-sp-12) 0; }
+            .smg-search-skeleton { display: block; height: 64px; border-radius: var(--smg-r-8); background: var(--smg-s2); }
             .smg-search-noresults { padding: var(--smg-sp-18) var(--smg-sp-4); text-align: center; font-size: var(--smg-fs-14); color: var(--smg-w-50); }
             .smg-search-result {
                 display: flex; flex-direction: row; align-items: flex-start; gap: var(--smg-sp-12);
@@ -898,13 +879,14 @@
                 .smg-search-global-toolbar { gap: var(--smg-sp-6); }
                 .smg-search-tb-row { gap: var(--smg-sp-6); }
                 .smg-search-tb-spacer { display: none; }
-                .smg-search-hist-item { flex-wrap: wrap; min-height: 36px; row-gap: var(--smg-sp-4); }
-                .smg-search-hist-q { flex-basis: calc(100% - 88px); }
-                .smg-search-hist-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-                .smg-search-hist-acts,
-                .smg-search-hist-act,
-                .smg-search-hist-remove { opacity: 1; }
-                .smg-search-hist-act,
-                .smg-search-hist-remove { width: 28px; height: 28px; }
+                .smg-search-hist-item {
+                    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+                    align-items: center; gap: var(--smg-sp-4);
+                }
+                .smg-search-hist-query { display: grid; gap: var(--smg-sp-4); min-height: 44px; }
+                .smg-search-hist-q, .smg-search-hist-meta { width: 100%; }
+                .smg-search-hist-titles { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+                .smg-search-hist-acts { gap: 0; }
+                .smg-search-hist-act { width: 44px; height: 44px; opacity: 1; }
             }
 `;

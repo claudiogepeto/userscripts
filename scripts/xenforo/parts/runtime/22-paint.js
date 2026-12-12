@@ -91,13 +91,7 @@
             const sectionGrid = '<section><div class="smg-home-skeleton-section-head">'
                 + '<i class="smg-home-skeleton-section-title smg-skeleton-shimmer"></i><span class="smg-home-skeleton-section-divider smg-skeleton-shimmer"></span><span class="smg-home-skeleton-section-badge"></span>'
                 + '</div><div class="smg-home-skeleton-grid">' + categoryTiles + '</div></section>';
-            const noticesExpanded = gmGet('smg-notices-expanded', '0') === '1';
-            const notices = '<div class="smg-home-skeleton-notices' + (noticesExpanded ? ' is-expanded' : '') + '">'
-                + '<div class="smg-home-skeleton-notices-head"><i class="smg-skeleton-shimmer"></i><i class="smg-home-skeleton-notices-title smg-skeleton-shimmer"></i>'
-                + '<i class="smg-home-skeleton-notices-badge smg-skeleton-shimmer"></i><span class="smg-home-skeleton-notices-actions"><i class="smg-skeleton-shimmer"></i><i class="smg-skeleton-shimmer"></i></span></div>'
-                + '<div class="smg-home-skeleton-notices-body"><i class="smg-home-skeleton-notices-line smg-skeleton-shimmer"></i>'
-                + '<i class="smg-home-skeleton-notices-line short smg-skeleton-shimmer"></i></div></div>';
-            return chrome + '<main class="smg-home-skeleton-main">' + notices
+            return chrome + '<main class="smg-home-skeleton-main">'
                 + '<section class="smg-home-skeleton-feed"><div class="smg-home-skeleton-feed-head"><i class="smg-skeleton-shimmer"></i><i class="smg-skeleton-shimmer"></i><span class="smg-skeleton-shimmer"></span></div>'
                 + '<div class="smg-home-skeleton-feed-cards">' + feedCards + '</div></section>'
                 + '<div class="smg-home-skeleton-sections">' + sectionList + sectionGrid + sectionGrid + '</div></main>'
@@ -129,7 +123,8 @@
         const row = '<div class="smg-page-skeleton-row"><i class="smg-page-skeleton-row-thumb smg-skeleton-shimmer"></i>'
             + '<div class="smg-page-skeleton-row-copy">' + line() + line() + '</div>'
             + '<i class="smg-page-skeleton-row-action smg-skeleton-shimmer"></i></div>';
-        let body = filter + '<div class="smg-page-skeleton-posts">' + post.repeat(6) + '</div>';
+        const threadToolbar = kind === PAINT_PAGE_KINDS.THREAD && localStorage.getItem(DOCK_HIDDEN_KEY) === '1' ? filter : '';
+        let body = threadToolbar + '<div class="smg-page-skeleton-posts">' + post.repeat(6) + '</div>';
         if (kind === PAINT_PAGE_KINDS.LISTING || kind === PAINT_PAGE_KINDS.FOLLOWING) {
             body = filter + '<div class="smg-page-skeleton-list">' + row.repeat(12) + '</div>';
         } else if (kind === PAINT_PAGE_KINDS.TIMELINE || kind === PAINT_PAGE_KINDS.BOOKMARKS) {
@@ -175,6 +170,30 @@
             if (shell && shell.parentNode) shell.remove();
             root.classList.remove('smg-skeleton-fade-out');
         }, 120);
+    }
+
+    // Only reserve space for a notice that actually participates in the document
+    // flow. The topbar dropdown and dismissed notices do not affect page layout.
+    function syncInlineNoticeSkeleton() {
+        if (!document.documentElement.classList.contains('smg-page-pending')) return;
+        const main = document.querySelector('#smg-page-skeleton main');
+        if (!main) return;
+        const selector = FEATURES.headerNotices
+            ? '.smg-notices-collapse:not(.smg-tb-pop--notices)'
+            : '.notices--block';
+        let height = 0;
+        document.querySelectorAll(selector).forEach(block => {
+            const bounds = block.getBoundingClientRect();
+            if (!bounds.height) return;
+            const style = getComputedStyle(block);
+            height += bounds.height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+        });
+        const placeholder = main.querySelector('.smg-page-skeleton-inline-notices');
+        if (!height) { placeholder?.remove(); return; }
+        const row = placeholder || document.createElement('div');
+        row.className = 'smg-page-skeleton-inline-notices smg-skeleton-shimmer';
+        row.style.height = height + 'px';
+        if (!placeholder) main.prepend(row);
     }
 
     function homeNoticesAreReady() {
@@ -300,6 +319,7 @@
         if (FEATURES.headerNotices && typeof setupHeaderNotices === 'function') {
             try { setupHeaderNotices(); } catch (e) {}
         }
+        syncInlineNoticeSkeleton();
         const root = document.documentElement;
         root.classList.remove('smg-content-loading', 'smg-content-pending');
         root.classList.add('smg-content-ready');
@@ -520,7 +540,8 @@
         if (!postsReady) return false;
 
         const grids = Array.from(content.querySelectorAll('.auto-image-grid'));
-        const gridsReady = grids.every(g => g.dataset.smgCols && (g.dataset.smgRelayoutDone === '1' || g.style.getPropertyValue('--smg-mcols')));
+        // A hidden spoiler has no width to lay out until it opens.
+        const gridsReady = grids.every(g => g.dataset.smgRelayoutDone === '1' || !g.clientWidth);
         if (!gridsReady) return false;
 
         if (!threadMediaTreeIsReady(content)) return false;

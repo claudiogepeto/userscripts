@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         E-Hentai 2.0
 // @namespace    ehentai-dark-gallery
-// @version      3.54.0
+// @version      3.55.0
 // @author       claudiogepeto
 // @description  Modern dark theme, full-width masonry/list gallery, infinite scroll, fixed icon topbar, floating dock, fullscreen viewer with filmstrip and max-quality downloads for E-Hentai / ExHentai
 // @match        https://e-hentai.org/*
@@ -50,7 +50,7 @@
             const u = new URL(location.href);
             if (v) u.searchParams.set(k, v);
             else u.searchParams.delete(k);
-            history.replaceState(null, "", u.href);
+            history.replaceState(history.state, "", u.href);
         } catch (e) {}
     };
     const el = (tag, props = {}, html) => {
@@ -132,24 +132,69 @@
         ].sort((a, b) => a.label.localeCompare(b.label));
 
     // ---- shared image-page parsing ----
-    const RE_ORIGINAL = /<a href="((?:https?:\/\/[^\/]*)?\/fullimg[^"\\]*)">/;
-    const RE_NORMAL = /<img id="img" src="(.*?)"/;
     const RE_NL = /<a\s+href="#"\s+id="loadfail"\s+onclick="return\s+nl\('(.*?)'\)"/;
     const fatal = (msg) => Object.assign(new Error(msg), { fatal: true });
 
-    const urlCache = new Map();
-    async function resolveUrl(href, original) {
-        const key = (original ? "o:" : "r:") + href;
-        if (urlCache.has(key)) return urlCache.get(key);
-        const html = (await gmGet(href)).responseText;
-        let url = null;
-        if (original) url = RE_ORIGINAL.exec(html)?.[1]?.replace(/&amp;/g, "&") || null;
-        if (!url) url = RE_NORMAL.exec(html)?.[1] || null;
-        urlCache.set(key, url);
-        return url;
+    function parseImageVariants(html, href) {
+        const page = new DOMParser().parseFromString(html, "text/html");
+        const absolute = (value) => {
+            if (!value) return null;
+            try {
+                const url = new URL(value, href);
+                return /^https?:$/.test(url.protocol) ? url : null;
+            } catch {
+                return null;
+            }
+        };
+        const medium = absolute(page.querySelector("img#img[src]")?.getAttribute("src"))?.href || null;
+        const origin = new URL(href).origin;
+        let heavy = null;
+        for (const link of page.querySelectorAll('a[href*="fullimg.php"]')) {
+            const url = absolute(link.getAttribute("href"));
+            if (url?.origin === origin && url.pathname === "/fullimg.php" && url.href !== medium) {
+                heavy = url.href;
+                break;
+            }
+        }
+        return { medium, heavy };
     }
 
-    let listPromise = null;
+    const urlCache = new Map();
+    function resolveImageVariants(href) {
+        if (!urlCache.has(href)) {
+            const job = gmGet(href).then(({ responseText }) => {
+                const variants = parseImageVariants(responseText, href);
+                if (!variants.medium && !variants.heavy) urlCache.delete(href);
+                return variants;
+            }).catch(error => {
+                urlCache.delete(href);
+                throw error;
+            });
+            urlCache.set(href, job);
+        }
+        return urlCache.get(href);
+    }
+
+    async function resolveUrl(href) {
+        return (await resolveImageVariants(href)).medium;
+    }
+
+    function galleryKey(href) {
+        const url = new URL(href, location.href);
+        const match = /^\/g\/(\d+)\/[^/]+(?:\/|$)/.exec(url.pathname);
+        return match ? url.origin + match[0].replace(/\/$/, "") : "";
+    }
+
+    function galleryImageLink(href, galleryHref) {
+        if (!href) return "";
+        let url;
+        try { url = new URL(href, galleryHref); } catch { return ""; }
+        const gallery = new URL(galleryHref);
+        const pageId = /^\/s\/[^/]+\/(\d+)-\d+\/?$/.exec(url.pathname)?.[1];
+        return url.origin === gallery.origin && pageId === gallery.pathname.split("/")[2] ? url.href : "";
+    }
+
+    const fullLists = new Map();
     let searchOpener = null; // set in init() from buildSearch; lets the Search CTA / bottom-nav open the modal
     let accountOpener = null; // set in init() from buildAccountMenu; opens the avatar popover / mobile sheet
     let listingResort = null; // set by the listing toolbar; re-applied after each infinite-scroll batch
@@ -248,12 +293,19 @@
         const cmp = cmps[key] || cmps.default;
         cards.sort(cmp).forEach((c) => grid.appendChild(c));
     }
-    function ensureFullList() {
-        if (!listPromise) listPromise = discoverImagePages(readGpc(), () => {});
-        return listPromise;
+    function ensureFullList(galleryHref, gpc) {
+        const key = galleryKey(galleryHref);
+        if (!fullLists.has(key)) {
+            fullLists.set(key, discoverImagePages(gpc, null, galleryHref).catch(error => {
+                fullLists.delete(key);
+                throw error;
+            }));
+        }
+        return fullLists.get(key);
     }
-    async function discoverImagePages(gpc, onProgress) {
-        const base = new URL(location.href);
+
+    async function discoverImagePages(gpc, onProgress, galleryHref = location.href) {
+        const base = new URL(galleryHref);
         base.searchParams.delete("p");
         const last = Number.isFinite(gpc.pages) ? gpc.pages : 1;
         const out = [];
@@ -263,11 +315,14 @@
             onProgress && onProgress(`Listing… ${p + 1}/${last}`);
             const res = await gmGet(u.href);
             const doc = new DOMParser().parseFromString(res.responseText, "text/html");
+            const previousCount = out.length;
             for (const a of doc.querySelectorAll("#gdt > a")) {
                 const div = a.querySelector("div[title]");
                 const title = (div?.getAttribute("title") || "").replace(/^Page\s+\d+:\s*/i, "").trim();
-                out.push({ href: a.href, title, thumb: div ? div.outerHTML : "" });
+                const href = galleryImageLink(a.getAttribute("href"), u.href);
+                if (href) out.push({ href, title, thumb: div ? div.outerHTML : "" });
             }
+            if (out.length === previousCount) throw new Error("Gallery image links unavailable");
         }
         return out;
     }
@@ -297,7 +352,7 @@
         async function upgrade(a) {
             a.classList.add("ig-hq-loading");
             try {
-                const url = await resolveUrl(a.href, false); // resampled — no GP
+                const url = await resolveUrl(a.href); // resampled — no GP
                 if (!url) return;
                 await new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = url; });
                 const div = a.querySelector("div");
@@ -372,7 +427,7 @@
 
         const onUpload = /^upload\./.test(location.host);   // upload.e-hentai.org (My Uploads / upload forms)
         const gdt = document.getElementById("gdt");
-        const isGallery = !!(gdt && gdt.classList.contains("gt200"));
+        const isGallery = !!(galleryKey(location.href) && gdt?.classList.contains("gt200"));
 
         let masonry = null;
         let listView = null;
@@ -1597,6 +1652,7 @@
     //  Masonry grid                                                         //
     // ===================================================================== //
     function createMasonry(gdt) {
+        const galleryHref = location.href;
         const tiles = [];
         let root = null;
         let metrics = null;
@@ -1677,6 +1733,7 @@
             },
             add(newTiles) {
                 for (const a of newTiles) {
+                    if (!galleryImageLink(a.href, galleryHref)) continue;
                     // capture native height + original sprite thumb BEFORE any HQ upgrade
                     const t = { a, h: nativeHeight(a), thumb: a.querySelector("div")?.outerHTML || "" };
                     tiles.push(t);
@@ -1721,7 +1778,8 @@
         gdt.after(status);
         gdt.after(sentinel);
 
-        let page = +(new URL(location.href).searchParams.get("p") || "0");
+        const galleryHref = location.href;
+        let page = +(new URL(galleryHref).searchParams.get("p") || "0");
         const lastPage = gpc.pages - 1;
         let loading = false;
         let done = false;
@@ -1739,13 +1797,19 @@
             }
             page += 1;
             status.textContent = "Loading…";
-            const url = new URL(location.href);
+            const url = new URL(galleryHref);
             url.searchParams.set("p", page);
             try {
                 const res = await fetch(url.href, { credentials: "include" });
                 if (!res.ok) throw new Error(res.status);
                 const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-                const t = Array.from(doc.querySelectorAll("#gdt > a")).map((a) => document.importNode(a, true));
+                const t = Array.from(doc.querySelectorAll("#gdt > a")).flatMap(a => {
+                    const href = galleryImageLink(a.getAttribute("href"), url.href);
+                    if (!href) return [];
+                    const tile = document.importNode(a, true);
+                    tile.href = href;
+                    return [tile];
+                });
                 if (!t.length) {
                     finish("— end of gallery —");
                     return false;
@@ -1776,9 +1840,11 @@
     }
 
     // ===================================================================== //
-    //  List view — vertical reader, full-size, original quality, lazy       //
+    //  List view — vertical reader with lazy-loading images                //
     // ===================================================================== //
     function createListView(gdt) {
+        const galleryHref = location.href;
+        const gpc = readGpc();
         const list = el("div", { id: "ig-list" });
         gdt.after(list);
         let built = false;
@@ -1790,7 +1856,7 @@
             const href = item.dataset.href;
             const img = item.querySelector("img");
             try {
-                const url = await resolveUrl(href, false); // resampled — fast, loads directly, no quota burn
+                const url = await resolveUrl(href); // resampled — fast, loads directly, no quota burn
                 if (!url) throw new Error("no url");
                 img.onerror = async () => {
                     img.onerror = null;
@@ -1813,15 +1879,22 @@
             async ensure() {
                 if (built) return;
                 built = true;
-                const all = await ensureFullList();
+                let all;
+                try {
+                    all = await ensureFullList(galleryHref, gpc);
+                } catch {
+                    built = false;
+                    return;
+                }
                 io = new IntersectionObserver(
                     (entries) => {
                         for (const e of entries) if (e.isIntersecting) loadItem(e.target);
                     },
                     { rootMargin: "1200px 0px" },
                 );
-                for (const it of all) {
-                    const row = el("div", { className: "ig-list-item" });
+                for (const [index, it] of all.entries()) {
+                    const row = el("button", { type: "button", className: "ig-list-item" });
+                    row.setAttribute("aria-label", `Open page ${index + 1}`);
                     row.dataset.href = it.href;
                     row.append(el("img", { alt: "", loading: "lazy" }));
                     list.appendChild(row);
@@ -1838,8 +1911,30 @@
         let items = [];
         let idx = 0;
         let open = false;
-        let expanded = false;                  // whether the full image list has been fetched
-        const gpcTotal = readGpc().total;      // total images in the gallery (0 if unknown)
+        let expanded = false;
+        let session = 0;
+        let imageRequest = 0;
+        let returnFocus = null;
+        let objectUrl = null;
+        let previewProbe = null;
+        let continuous = false;
+        let continuousObserver = null;
+        const galleryHref = location.href;
+        const gpc = readGpc();
+        const gpcTotal = gpc.total;
+        const closeIfNavigated = () => {
+            if (galleryKey(location.href) !== galleryKey(galleryHref)) close(false);
+        };
+        const isGalleryCurrent = () => gdt.isConnected && galleryKey(location.href) === galleryKey(galleryHref);
+        const qualityLabels = { light: "Light · thumbnail preview", medium: "Medium · site image", heavy: "Heavy · original" };
+        const qualityKey = "ig-image-quality";
+        const preferredQuality = () => {
+            try {
+                const mode = localStorage.getItem(qualityKey);
+                if (Object.hasOwn(qualityLabels, mode)) return mode;
+            } catch {}
+            return "medium";
+        };
 
         // resume reading: remember the last page viewed in this gallery
         const gid = (location.pathname.match(/\/g\/(\d+)\//) || [])[1] || "";
@@ -1854,23 +1949,44 @@
         };
 
         const modal = el("div", { id: "ig-modal" });
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.setAttribute("aria-label", "Gallery image viewer");
+        modal.tabIndex = -1;
         modal.innerHTML =
-            `<div class="ig-modal-counter"></div>` +
+            `<div class="ig-modal-meta"><div class="ig-modal-counter"></div>` +
+            `<label class="ig-modal-quality" hidden>Image quality <select></select></label></div>` +
             `<button class="ig-modal-close" type="button" aria-label="Close">${ICON.close}</button>` +
             `<button class="ig-modal-stripbtn" type="button" aria-label="Toggle thumbnails">${ICON.film}</button>` +
             `<a class="ig-modal-open" target="_blank" rel="noopener" aria-label="Open image page in a new tab">${ICON.external}</a>` +
             `<button class="ig-modal-nav ig-modal-prev" type="button" aria-label="Previous">${ICON.up}</button>` +
             `<button class="ig-modal-nav ig-modal-next" type="button" aria-label="Next">${ICON.down}</button>` +
-            `<div class="ig-modal-stage"><div class="ig-modal-spinner"></div><img class="ig-modal-img" alt=""><div class="ig-modal-res"></div></div>` +
+            `<div class="ig-reader-dock"><button type="button" class="ig-reader-switch" role="switch" aria-checked="false">Enable single page mode</button><button type="button" class="ig-reader-switch" role="switch" data-minimum-space aria-checked="false">Enable minimum space</button></div>` +
+            `<div class="ig-modal-stage"><div class="ig-modal-spinner" aria-hidden="true"></div><img class="ig-modal-img" alt=""><div class="ig-modal-res"></div><div class="ig-modal-status" role="status"></div></div>` +
             `<div class="ig-modal-strip"></div>`;
         document.body.appendChild(modal);
 
-        const imgEl = modal.querySelector(".ig-modal-img");
+        let imgEl = modal.querySelector(".ig-modal-img");
+        const quality = modal.querySelector(".ig-modal-quality");
+        const select = quality.querySelector("select");
+        const status = modal.querySelector(".ig-modal-status");
+        const closeButton = modal.querySelector(".ig-modal-close");
         const counter = modal.querySelector(".ig-modal-counter");
         const resLabel = modal.querySelector(".ig-modal-res");
         const stage = modal.querySelector(".ig-modal-stage");
         const strip = modal.querySelector(".ig-modal-strip");
         const openLink = modal.querySelector(".ig-modal-open");
+        const continuousSwitch = modal.querySelector(".ig-reader-switch");
+        const spacingSwitch = modal.querySelector("[data-minimum-space]");
+        const preferredMinimumSpace = () => {
+            try { return localStorage.getItem('ig-minimum-space') === 'true'; } catch (e) { return false; }
+        };
+        const syncMinimumSpace = () => {
+            const enabled = preferredMinimumSpace();
+            spacingSwitch.setAttribute('aria-checked', String(enabled));
+            modal.classList.toggle('ig-minimum-space', enabled);
+        };
+        syncMinimumSpace();
 
         const buildStrip = () => {
             strip.textContent = "";
@@ -1895,61 +2011,223 @@
             if (active) active.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
         };
 
-        const preload = async (i) => {
-            if (i < 0 || i >= items.length) return;
+        function clearImage() {
+            modal.querySelector(".ig-modal-thumb")?.remove();
+            if (previewProbe) {
+                previewProbe.onload = previewProbe.onerror = null;
+                previewProbe.removeAttribute("src");
+                previewProbe = null;
+            }
+            imgEl.onload = imgEl.onerror = null;
+            imgEl.removeAttribute("src");
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+        }
+
+        function clearContinuous() {
+            continuousObserver?.disconnect();
+            continuousObserver = null;
+            modal.querySelector('.ig-continuous')?.remove();
+        }
+
+        function renderContinuous() {
+            if (!continuous || !open) return;
+            let list = stage.querySelector('.ig-continuous');
+            if (!list) {
+                list = el('div', { className: 'ig-continuous' });
+                stage.appendChild(list);
+                const loadEntries = entries => entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    const slot = entry.target;
+                    continuousObserver?.unobserve(slot);
+                    const item = items[Number(slot.dataset.index)];
+                    if (!item) return;
+                    const opening = session;
+                    resolveImageVariants(item.href).then(variants => {
+                        if (!open || !continuous || session !== opening || !slot.isConnected) return;
+                        const preferred = preferredQuality() === 'heavy' ? variants.heavy : variants.medium;
+                        const source = preferred || variants.medium;
+                        if (!source) { slot.textContent = 'Image unavailable'; return; }
+                        const image = el('img', { alt: `Page ${Number(slot.dataset.index) + 1}` });
+                        image.loading = 'lazy';
+                        image.onerror = () => {
+                            if (variants.medium && image.src !== variants.medium) image.src = variants.medium;
+                            else { image.remove(); slot.textContent = 'Image unavailable'; }
+                        };
+                        image.src = source;
+                        slot.appendChild(image);
+                    }).catch(() => { if (slot.isConnected) slot.textContent = 'Image unavailable'; });
+                });
+                continuousObserver = typeof IntersectionObserver === 'function'
+                    ? new IntersectionObserver(loadEntries, { root: stage, rootMargin: '1200px 0px' })
+                    : { observe: slot => loadEntries([{ target: slot, isIntersecting: true }]), unobserve() {}, disconnect() {} };
+            }
+            for (let i = list.children.length; i < items.length; i++) {
+                const slot = el('div', { className: 'ig-continuous-page' });
+                slot.dataset.index = String(i);
+                list.appendChild(slot);
+                continuousObserver.observe(slot);
+            }
+        }
+
+        function setContinuous(value) {
+            continuous = Boolean(value);
+            continuousSwitch.setAttribute('aria-checked', String(continuous));
+            modal.classList.toggle('ig-continuous-active', continuous);
+            imageRequest++;
+            if (continuous) {
+                clearImage();
+                modal.classList.remove('loading');
+                renderContinuous();
+                if (gpcTotal && items.length < gpcTotal) expandOnce();
+                stage.querySelectorAll('.ig-continuous-page')[idx]?.scrollIntoView({ block: 'start' });
+            } else {
+                clearContinuous();
+                show(idx);
+            }
+        }
+        continuousSwitch.addEventListener('click', () => setContinuous(!continuous));
+        spacingSwitch.addEventListener('click', () => {
+            const enabled = !preferredMinimumSpace();
+            try { localStorage.setItem('ig-minimum-space', String(enabled)); } catch (e) {}
+            syncMinimumSpace();
+            if (enabled && !continuous) setContinuous(true);
+        });
+
+        function lightPreview(item) {
+            if (!item.thumb) return null;
+            const template = el("template", {}, item.thumb);
+            const style = template.content.firstElementChild?.style;
+            const sprite = /url\(["']?([^"'()]+)["']?\)/.exec(style?.backgroundImage || "")?.[1];
+            if (!sprite) return null;
             try {
-                const u = await resolveUrl(items[i].href, false);
-                if (u) new Image().src = u;
-            } catch (e) {}
-        };
+                const url = new URL(sprite, item.href);
+                if (!/^https?:$/.test(url.protocol) || !style.width || !style.height) return null;
+                const crop = el("div");
+                crop.style.width = style.width;
+                crop.style.height = style.height;
+                crop.style.backgroundImage = `url(${JSON.stringify(url.href)})`;
+                crop.style.backgroundPosition = style.backgroundPosition;
+                crop.style.backgroundSize = style.backgroundSize;
+                crop.style.backgroundRepeat = "no-repeat";
+                const preview = el("figure", { className: "ig-modal-thumb" });
+                preview.append(crop, el("figcaption", { textContent: "Thumbnail preview" }));
+                return { preview, url: url.href };
+            } catch {
+                return null;
+            }
+        }
+
         async function show(i) {
-            if (!items.length) return;
+            if (!items.length || !isGalleryCurrent()) return;
+            const request = ++imageRequest;
+            const active = () => open && request === imageRequest && isGalleryCurrent();
             idx = (i + items.length) % items.length;
-            if (!expanded && gpcTotal && items.length < gpcTotal && idx >= items.length - 3) expandOnce();
-            openLink.href = items[idx].href;
+            const item = items[idx];
+            openLink.href = item.href;
             counter.textContent = `${idx + 1} / ${gpcTotal || items.length}`;
             resLabel.textContent = "";
+            status.textContent = "";
             saveResume(idx);
             hideResumePill();
             markStrip();
+            clearImage();
             modal.classList.add("loading");
-            imgEl.style.opacity = "0";
-            const href = items[idx].href;
-            let url;
-            try {
-                url = await resolveUrl(href, false);
-            } catch (e) {}
-            if (!open || items[idx].href !== href) return;
-            if (!url) {
-                modal.classList.remove("loading");
-                return;
+            select.disabled = true;
+
+            if (!expanded && gpcTotal && items.length < gpcTotal && idx >= items.length - 3) expandOnce();
+
+            const variants = await resolveImageVariants(item.href).catch(() => ({}));
+            if (!active()) return;
+            const light = lightPreview(item);
+            const sources = { light: light?.url, ...variants };
+            const modes = Object.keys(qualityLabels).filter(mode => sources[mode]);
+            const preferred = preferredQuality();
+            const fallbackOrder = preferred === "medium" ? ["medium"] : [preferred, "medium"];
+            const ordered = fallbackOrder.filter(mode => sources[mode]);
+            select.disabled = false;
+            quality.hidden = modes.length < 2;
+            if (modes.join() !== Array.from(select.options, option => option.value).join()) {
+                select.replaceChildren(...modes.map(mode => el("option", { value: mode, textContent: qualityLabels[mode] })));
             }
-            imgEl.onload = () => {
-                modal.classList.remove("loading");
-                imgEl.style.opacity = "1";
-                if (imgEl.naturalWidth) resLabel.textContent = `${imgEl.naturalWidth} × ${imgEl.naturalHeight}`;
-            };
-            imgEl.onerror = async () => {
-                imgEl.onerror = null;
-                try {
-                    const blob = (await gmGet(url, "blob", { Referer: href })).response;
-                    imgEl.src = URL.createObjectURL(blob);
-                } catch (e) {
+
+            const advance = (index = 0) => {
+                if (!active()) return;
+                clearImage();
+                const mode = ordered[index];
+                if (!mode) {
                     modal.classList.remove("loading");
+                    status.textContent = "Image unavailable. Open the image page to try again.";
+                    return;
                 }
+                select.value = mode;
+                const next = () => advance(index + 1);
+                if (mode === "light") {
+                    previewProbe = new Image();
+                    previewProbe.onload = () => {
+                        if (!active()) return;
+                        modal.classList.remove("loading");
+                        stage.append(light.preview);
+                    };
+                    previewProbe.onerror = next;
+                    previewProbe.src = light.url;
+                    return;
+                }
+                const image = el("img", { className: "ig-modal-img", alt: `Page ${idx + 1}` });
+                imgEl.replaceWith(image);
+                imgEl = image;
+                image.onload = () => {
+                    if (!active()) return;
+                    modal.classList.remove("loading");
+                    image.style.opacity = "1";
+                    if (image.naturalWidth) resLabel.textContent = `${image.naturalWidth} × ${image.naturalHeight}`;
+                    status.textContent = mode !== preferred
+                        ? `Preferred quality unavailable. Showing ${qualityLabels[mode]}.` : "";
+                };
+                image.onerror = mode === "medium" ? async () => {
+                    image.onerror = next;
+                    try {
+                        const blob = (await gmGet(sources[mode], "blob", { Referer: item.href })).response;
+                        if (!active()) return;
+                        objectUrl = URL.createObjectURL(blob);
+                        image.src = objectUrl;
+                    } catch {
+                        next();
+                    }
+                } : next;
+                image.src = sources[mode];
             };
-            imgEl.src = url;
-            preload(idx + 1);
+            advance();
         }
-        const step = (d) => show(idx + d);
-        const close = () => {
+
+        select.addEventListener("change", () => {
+            try { localStorage.setItem(qualityKey, select.value); } catch {}
+            if (continuous) { clearContinuous(); renderContinuous(); }
+            else show(idx);
+        });
+        const step = (d) => {
+            if (!continuous) { show(idx + d); return; }
+            idx = Math.max(0, Math.min(items.length - 1, idx + d));
+            stage.querySelectorAll('.ig-continuous-page')[idx]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
+        const close = (restoreFocus = true) => {
+            if (!open) return;
             open = false;
-            modal.classList.remove("open");
+            session += 1;
+            imageRequest += 1;
+            modal.classList.remove("open", "loading");
+            clearContinuous();
+            continuous = false;
+            continuousSwitch.setAttribute('aria-checked', 'false');
+            modal.classList.remove('ig-continuous-active', 'ig-ui-hidden');
             document.documentElement.style.overflow = "";
-            imgEl.removeAttribute("src");
+            clearImage();
+            if (restoreFocus && returnFocus?.isConnected) returnFocus.focus();
         };
 
-        modal.querySelector(".ig-modal-close").addEventListener("click", close);
+        closeButton.addEventListener("click", () => close());
+        window.addEventListener("pagehide", () => close(false));
+        window.addEventListener("popstate", closeIfNavigated);
         modal.querySelector(".ig-modal-prev").addEventListener("click", () => step(-1));
         modal.querySelector(".ig-modal-next").addEventListener("click", () => step(1));
 
@@ -1964,17 +2242,34 @@
         stripBtn.addEventListener("click", () => setStrip(modal.classList.contains("ig-nostrip")));
         setStrip((() => { try { return localStorage.getItem("ig-modal-strip") !== "0"; } catch (e) { return true; } })());
         stage.addEventListener("click", (e) => {
-            if (e.target === stage) close();
+            modal.classList.toggle('ig-ui-hidden');
         });
         strip.addEventListener("click", (e) => {
             const cell = e.target.closest(".ig-strip-item");
-            if (cell) show(+cell.dataset.i);
+            if (cell) { if (continuous) step(+cell.dataset.i - idx); else show(+cell.dataset.i); }
         });
+
+        let lastContinuousScroll = 0;
+        stage.addEventListener('scroll', () => {
+            if (!continuous) return;
+            const current = stage.scrollTop;
+            if (Math.abs(current - lastContinuousScroll) < 3) return;
+            lastContinuousScroll = current;
+            const pages = [...stage.querySelectorAll('.ig-continuous-page')];
+            const visible = pages.findIndex(page => page.getBoundingClientRect().bottom > stage.getBoundingClientRect().top + 10);
+            if (visible >= 0 && visible !== idx) {
+                idx = visible;
+                counter.textContent = `${idx + 1} / ${gpcTotal || items.length}`;
+                saveResume(idx);
+                markStrip();
+            }
+        }, { passive: true });
 
         // wheel = vertical paging (down → next, up → prev), with a short cooldown so a
         // single trackpad gesture advances one image
         let wheelLock = false;
         stage.addEventListener("wheel", (e) => {
+            if (continuous) return;
             if (Math.abs(e.deltaY) < 4) return;
             e.preventDefault();
             if (wheelLock) return;
@@ -1989,6 +2284,7 @@
             if (e.touches.length === 1) { tsx = e.touches[0].clientX; tsy = e.touches[0].clientY; }
         }, { passive: true });
         stage.addEventListener("touchend", (e) => {
+            if (continuous) return;
             const t = e.changedTouches[0];
             const dx = t.clientX - tsx, dy = t.clientY - tsy;
             if (Math.abs(dy) > 45 && Math.abs(dy) > Math.abs(dx) * 1.3) step(dy < 0 ? 1 : -1);
@@ -2003,7 +2299,17 @@
 
         document.addEventListener("keydown", (e) => {
             if (!open) return;
-            if (e.key === "Escape") close();
+            if (e.key === "Tab") {
+                modal.classList.remove('ig-ui-hidden');
+                const controls = Array.from(modal.querySelectorAll("button, a[href], select"))
+                    .filter(control => !control.closest("[hidden]") && getComputedStyle(control).display !== "none");
+                const boundary = e.shiftKey ? controls[0] : controls.at(-1);
+                if (document.activeElement === boundary) {
+                    e.preventDefault();
+                    (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+                }
+            } else if (e.key === "Escape") close();
+            else if (e.target.closest("select")) return;
             else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
                 e.preventDefault();
                 step(1);
@@ -2018,42 +2324,61 @@
         function expandOnce() {
             if (expanded) return;
             expanded = true;
-            ensureFullList().then((full) => {
-                if (!open || !full.length) return;
+            const opening = session;
+            ensureFullList(galleryHref, gpc).then((full) => {
+                if (!open || session !== opening || !isGalleryCurrent() || !full.length) return;
                 const cur = items[idx]?.href;
                 items = full;
                 const ni = full.findIndex((x) => x.href === cur);
                 if (ni >= 0) idx = ni;
                 buildStrip();
+                renderContinuous();
                 counter.textContent = `${idx + 1} / ${items.length}`;
                 markStrip();
+            }).catch(() => {
+                if (session === opening) expanded = false;
             });
         }
 
-        const openFrom = (href) => {
-            items = masonry.items();
-            idx = Math.max(0, items.findIndex((x) => x.href === href));
+        const beginSession = () => {
+            if (!isGalleryCurrent()) return false;
+            session += 1;
+            expanded = false;
+            returnFocus = document.activeElement;
             open = true;
             modal.classList.add("open");
+            modal.classList.add('ig-ui-hidden');
             document.documentElement.style.overflow = "hidden";
+            modal.focus();
+            return true;
+        };
+
+        const openFrom = (href) => {
+            const pages = masonry.items().filter(item => galleryImageLink(item.href, galleryHref));
+            if (!pages.length) return;
+            if (!beginSession()) return;
+            items = pages;
+            idx = Math.max(0, items.findIndex((x) => x.href === href));
             buildStrip();
             show(idx);
         };
 
         // open straight at a page index (used by the "continue reading" pill)
         const openAt = (pageIndex) => {
-            open = true;
-            expanded = true;   // resume jumps to an arbitrary page → needs the full list now
-            modal.classList.add("open");
-            document.documentElement.style.overflow = "hidden";
-            items = masonry.items();
+            if (!beginSession()) return;
+            expanded = true;
+            items = masonry.items().filter(item => galleryImageLink(item.href, galleryHref));
             buildStrip();
             show(Math.min(pageIndex, Math.max(0, items.length - 1)));
-            ensureFullList().then((full) => {
-                if (!open || !full.length) return;
+            const opening = session;
+            ensureFullList(galleryHref, gpc).then((full) => {
+                if (!open || session !== opening || !isGalleryCurrent() || !full.length) return;
                 items = full;
                 buildStrip();
-                show(Math.min(pageIndex, items.length - 1));
+                if (continuous) renderContinuous();
+                else show(Math.min(pageIndex, items.length - 1));
+            }).catch(() => {
+                if (session === opening) expanded = false;
             });
         };
 
@@ -2072,7 +2397,7 @@
 
         gdt.addEventListener("click", (e) => {
             const a = e.target.closest("a");
-            if (!a || !/\/s\//.test(a.href)) return;
+            if (!a || !galleryImageLink(a.href, galleryHref) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !isGalleryCurrent()) return;
             e.preventDefault();
             openFrom(a.href);
         });
@@ -2091,12 +2416,11 @@
         if (attempt > 0 && nlState.token) pageUrl += (pageUrl.includes("?") ? "&" : "?") + "nl=" + nlState.token;
         const html = (await gmGet(pageUrl)).responseText;
         nlState.token = RE_NL.exec(html)?.[1] || nlState.token;
-        let src = null;
-        if (original) {
-            src = RE_ORIGINAL.exec(html)?.[1]?.replace(/&amp;/g, "&");
-            if (src && pageUrl.includes("?")) src += (src.includes("?") ? "&" : "?") + pageUrl.split("?").pop();
+        const { medium, heavy } = parseImageVariants(html, pageUrl);
+        let src = original && heavy ? heavy : medium;
+        if (original && heavy && pageUrl.includes("?")) {
+            src += (src.includes("?") ? "&" : "?") + pageUrl.split("?").pop();
         }
-        if (!src) src = RE_NORMAL.exec(html)?.[1];
         if (!src) throw new Error("no image URL");
         if (src.endsWith("509.gif")) throw fatal("509 — image/bandwidth quota exceeded. Reset your quota and retry.");
         const blob = (await gmGet(src, "blob", { Referer: pageUrl })).response;
@@ -3079,7 +3403,7 @@
             #ig-list { display: none; width: min(1400px, 92vw); margin: 0 auto; padding: 0 0 80px; flex-direction: column; gap: 8px; }
             html.ig-listmode #ig-list { display: flex; }
             html.ig-listmode #gdt.gt200, html.ig-listmode #ig-status, html.ig-listmode #ig-sentinel { display: none !important; }
-            .ig-list-item { min-height: 320px; display: flex; align-items: center; justify-content: center; border-radius: 8px; overflow: hidden; }
+            .ig-list-item { min-height: 320px; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; background: transparent; border-radius: 8px; overflow: hidden; cursor: pointer; }
             .ig-list-item:not(.ig-list-ok) { background: linear-gradient(100deg, #161620 30%, #20202c 50%, #161620 70%); background-size: 200% 100%; animation: ig-shimmer 1.3s ease-in-out infinite; }
             .ig-list-item img { width: 100%; height: auto; display: block; border-radius: 8px; }
             .ig-list-item.ig-list-err { background: #161620; }
@@ -3253,8 +3577,29 @@
             /* ---------------- fullscreen viewer ---------------- */
             #ig-modal { position: fixed; inset: 0; z-index: 2147483601; display: none; background: rgba(0,0,0,.97); }
             #ig-modal.open { display: block; }
-            .ig-modal-stage { position: absolute; inset: 0 0 78px; display: flex; align-items: center; justify-content: center; }
+            .ig-modal-meta { position: absolute; z-index: 5; top: 18px; left: 20px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+            .ig-modal-stage { position: absolute; inset: 76px 0 78px; display: flex; align-items: center; justify-content: center; }
+            #ig-modal .ig-modal-stage { inset: 0; }
+            .ig-reader-dock { position: absolute; z-index: 6; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; max-width: 96vw; padding: 8px; border-radius: 20px; background: rgba(20,20,24,.9); }
+            .ig-reader-switch { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px; color: white; border: 0; border-radius: 999px; background: transparent; cursor: pointer; }
+            .ig-reader-switch::after { content: ''; width: 32px; height: 18px; border-radius: 999px; background: radial-gradient(circle at 9px center, white 5px, transparent 6px) #555; }
+            .ig-reader-switch[aria-checked="true"]::after { background: radial-gradient(circle at 23px center, white 5px, transparent 6px) #078c9c; }
+            #ig-modal.ig-continuous-active .ig-modal-stage { display: block; overflow: auto; overscroll-behavior: contain; }
+            #ig-modal.ig-continuous-active .ig-modal-stage > .ig-modal-img { display: none; }
+            .ig-continuous { width: 100%; }
+            #ig-modal.ig-minimum-space .ig-continuous { display: flex; flex-direction: column; gap: 4px; }
+            .ig-continuous-page { width: 100%; min-height: 30vh; color: white; text-align: center; }
+            .ig-continuous-page img { display: block; width: 100%; height: auto; }
+            #ig-modal.ig-ui-hidden :is(.ig-reader-dock, .ig-modal-close, .ig-modal-meta, .ig-modal-nav, .ig-modal-strip, .ig-modal-stripbtn, .ig-modal-open) { visibility: hidden; pointer-events: none; }
             .ig-modal-img { max-width: 98vw; max-height: 100%; object-fit: contain; border-radius: 6px; opacity: 0; transition: opacity .2s ease; user-select: none; -webkit-user-drag: none; }
+            .ig-modal-thumb { flex: 0 0 auto; margin: 0; text-align: center; color: #f0f0f4; font: 600 13px system-ui, sans-serif; }
+            .ig-modal-thumb > div { margin: 0 auto 8px; border-radius: 6px; }
+            .ig-modal-quality { display: inline-flex; align-items: center; gap: 8px; color: #f0f0f4; font: 600 13px system-ui, sans-serif; }
+            .ig-modal-quality[hidden] { display: none; }
+            .ig-modal-quality select { min-height: 44px; color: inherit; background: #202028; border: 1px solid #5e5e6c; border-radius: 9px; padding: 0 8px; font: inherit; }
+            .ig-modal-status { position: absolute; bottom: 12px; left: 50%; translate: -50% 0; width: max-content; max-width: 90vw; padding: 8px 12px; background: #202028; color: #f0f0f4; border-radius: 8px; text-align: center; pointer-events: none; }
+            .ig-modal-status:empty { display: none; }
+            #ig-modal :is(button, a, select):focus-visible, :is(.ig-lstretch, .ig-list-item):focus-visible { outline: 2px solid var(--ig-accent); outline-offset: -2px; }
             .ig-modal-nav, .ig-modal-close, .ig-modal-stripbtn, .ig-modal-open {
                 position: absolute; z-index: 5; display: flex; align-items: center; justify-content: center; border-radius: 50%; cursor: pointer; color: #fff;
                 border: 1px solid rgba(255,255,255,.15); background: rgba(20,20,24,.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease;
@@ -3267,7 +3612,7 @@
             .ig-modal-open svg { width: 22px; height: 22px; }
             .ig-modal-open:hover { background: rgba(42,42,50,.85); color: var(--ig-accent); }
             #ig-modal.ig-nostrip .ig-modal-strip { display: none; }
-            #ig-modal.ig-nostrip .ig-modal-stage { inset: 0; }
+            #ig-modal.ig-nostrip .ig-modal-stage { bottom: 0; }
             /* vertical paging — stacked on the right */
             .ig-modal-nav { width: 50px; height: 50px; right: 22px; left: auto; }
             .ig-modal-nav:hover { background: rgba(42,42,50,.85); }
@@ -3281,7 +3626,7 @@
                 background: rgba(20,20,24,.6); border: 1px solid rgba(255,255,255,.12); color: #fff; font: 600 13px system-ui, sans-serif;
                 backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
             }
-            .ig-modal-counter { top: 22px; left: 20px; }
+            .ig-modal-counter { position: static; }
             /* resolution indicator: bottom of the image, only on hover */
             .ig-modal-res { bottom: 16px; left: 50%; transform: translateX(-50%); color: #dcdce2; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
             .ig-modal-stage:hover .ig-modal-res { opacity: 1; }
@@ -3379,6 +3724,9 @@
                 .ig-modal-close { width: 44px; height: 44px; top: 12px; right: 12px; }
                 .ig-modal-stripbtn { width: 44px; height: 44px; top: 12px; right: 66px; }
                 .ig-modal-open { width: 44px; height: 44px; top: 12px; right: 120px; }
+                .ig-modal-meta { top: 14px; left: 12px; flex-direction: column; align-items: flex-start; }
+                .ig-modal-quality { margin-top: 12px; }
+                .ig-modal-stage { top: 112px; }
                 .ig-modal-img { max-width: 98vw; }
                 .ig-pop { min-width: 0; }
 
@@ -3387,6 +3735,9 @@
                 .ig-search-box { width: 100%; max-width: none; max-height: 90vh; border-radius: 20px 20px 0 0; animation: ig-sheet-up .24s cubic-bezier(.2,.8,.3,1); }
                 .ig-tagpick-box { width: 100%; max-width: none; max-height: 80vh; border-radius: 20px 20px 0 0; animation: ig-sheet-up .24s cubic-bezier(.2,.8,.3,1); }
                 .ig-search-foot { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                #ig-modal .ig-modal-img, .ig-lcard { transition: none; }
             }
         `);
     }

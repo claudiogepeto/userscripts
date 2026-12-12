@@ -234,6 +234,52 @@ scenario('gallery mode opens the post media in the overlay Feed at this player',
     assert.equal(root.dataset.view, 'feed');
     const thumbs = Array.from(root.querySelectorAll('#smg-feed .smg-feed-thumb'));
     assert.equal(thumbs.length, 3, 'the post media: image, player, image');
-    assert.equal(thumbs.findIndex(th => th.classList.contains('active')), 1, 'the feed starts at the player, not at the first image');
+    assert.equal(thumbs.findIndex(th => th.getAttribute('aria-current') === 'true'), 1, 'the feed starts at the player, not at the first image');
     assert.equal(root.querySelector('#smg-feed .smg-feed-counter').textContent, '2 / 3');
+});
+
+scenario('ImagePond viewer starts actually muted, synchronizes both controls and remembers an explicit sound choice', async t => {
+    const pond = 'https://imagepond.net/videos/sample-clip';
+    const mp4 = 'https://media.imagepond.net/media/videos/sample.mp4';
+    const page = await playerPage(t, '<iframe src="' + pond + '"></iframe>' + REDGIFS, {
+        gmRoutes: [[/imagepond\.net\/videos\//, '<video src="' + mp4 + '"></video>'], [/redgifs\.com/, NEVER]],
+        gm: { 'smg-player': JSON.stringify({ v: 0.4, m: false }) },
+    });
+    const slot = page.$('.smg-turbo-slot');
+    page.intersect(slot);
+    await page.settle(30);
+    const launch = slot.querySelector('.smg-rgc-over');
+    assert.ok(launch);
+    page.click(launch);
+    await page.settle(30);
+    const active = () => page.$('#smg-feed .smg-feed-embed video');
+    const mute = page.$('#smg-feed .smg-feed-mute');
+    assert.equal(active()?.muted, true);
+    assert.equal(active()?.defaultMuted, true);
+    assert.equal(active()?.volume, 0.4);
+    assert.equal(mute.getAttribute('aria-label'), 'Unmute');
+
+    const video = active();
+    page.click(mute);
+    await page.settle(20);
+    assert.equal(active(), video, 'muting does not reload the player');
+    assert.equal(video.muted, false);
+    assert.equal(video.volume, 0.4);
+    assert.equal(mute.getAttribute('aria-label'), 'Mute');
+    assert.equal(page.$('#smg-feed .smg-rgc-mute').getAttribute('aria-label'), 'Mute');
+
+    page.click('#smg-feed .smg-feed-next');
+    await page.settle(30);
+    assert.equal(active()?.dataset.rgid, 'abcclip');
+    assert.equal(active()?.muted, false);
+    page.click('#smg-media-close');
+    page.click(launch);
+    await page.settle(30);
+    assert.equal(active()?.muted, false, 'explicit sound preference survives reopening');
+
+    page.click('#smg-feed .smg-rgc-mute');
+    await page.settle(20);
+    assert.equal(active()?.muted, true);
+    assert.equal(mute.getAttribute('aria-label'), 'Unmute');
+    assert.equal(page.gm['smg-feed-muted'], '1');
 });
