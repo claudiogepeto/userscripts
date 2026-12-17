@@ -3,6 +3,28 @@
     // Exposes: cleanAlertList, cleanAlertRow, groupAlerts, markAlertRead, repaintAlertThumbs, fitAlertTags.
     // Depends on: core/06-helpers, alerts/19-alerts-popover.
     // =========================================================
+    const alertTitleEvidence = new WeakMap();
+    const alertTitleThumbnails = new WeakMap();
+    let alertTitleThumbnailGeneration = '';
+    function setAlertTitleThumbnail(icon, url, generation) {
+        if (!icon || !url || !generation) return;
+        alertTitleThumbnailGeneration = generation;
+        alertTitleThumbnails.set(icon, { url, generation });
+    }
+    function clearAlertTitleThumbnails(root) {
+        alertTitleThumbnailGeneration = '';
+        if (!root) return;
+        root.querySelectorAll('.smg-al-icon').forEach(icon => {
+            if (!alertTitleThumbnails.has(icon)) return;
+            alertTitleThumbnails.delete(icon);
+            icon.querySelector('img')?.remove();
+            icon.classList.remove('smg-al-icon--thumb');
+            delete icon.dataset.smgThumbed;
+            delete icon.dataset.smgThumbAttempted;
+            if (icon.firstElementChild) icon.firstElementChild.hidden = false;
+        });
+    }
+
     // FEATURE: alertas "Limpo" — tira ruído do HTML nativo do XF
     // nativo: "<autor> postou no/replied to <chips> <título>. Podem haver/There may be… · hora · marcar-lido"
     // limpo : 3 linhas → (1) tags coloridas  (2) nome do tópico  (3) publicado por @autor · data + botão marcar-lido
@@ -66,7 +88,9 @@
     }
     // Notification thumbnails use exact thread or post identities supplied by XenForo.
     function paintAlertThumb(ico) {
-        const url = thumbCacheGet(ico.dataset.smgThread);
+        const titleThumbnail = alertTitleThumbnails.get(ico);
+        const url = titleThumbnail && titleThumbnail.generation === alertTitleThumbnailGeneration
+            ? titleThumbnail.url : thumbCacheGet(ico.dataset.smgThread);
         if (!url || ico.dataset.smgThumbed === url || ico.dataset.failedThumb === url) return false;
         const img = document.createElement('img');
         img.src = url;
@@ -80,6 +104,7 @@
             ico.firstElementChild.hidden = false;
             ico.dataset.failedThumb = url;
             delete ico.dataset.smgThumbed;
+            delete ico.dataset.smgThumbAttempted;
             refreshAlertThumbs();
         }, { once: true });
         ico.querySelector('img')?.remove();
@@ -158,6 +183,22 @@
         main.dataset.smgAlert = '1';                                    // marca ANTES do guard → alerta sem tópico não é re-escaneado a cada refresh
         if (!title) return;                                             // tipo de alerta sem tópico: deixa nativo (só i18n)
         const isComment = !!main.querySelector('a[href*="/comments/"]');
+        const chips = Array.from(main.querySelectorAll('.label, .prefix'));
+        const titleClone = title.cloneNode(true);
+        titleClone.querySelectorAll('.label, .prefix').forEach(node => node.remove());
+        const titleEvidence = {
+            title: (titleClone.textContent || '').replace(/\s+/g, ' ').trim(),
+            tags: chips.map(chip => (chip.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean),
+            forums: Array.from(main.querySelectorAll('a[href]')).map(link => {
+                try {
+                    const target = new URL(link.getAttribute('href'), location.href);
+                    if (target.origin !== location.origin || !target.pathname.includes('/forums/')) return '';
+                    const tail = target.pathname.replace(/\/+$/, '').split('/').pop() || '';
+                    const id = tail.split('.').pop();
+                    return /^\d+$/.test(id) ? id : '';
+                } catch { return ''; }
+            }).filter(Boolean),
+        };
         // ícone de tipo à ESQUERDA (comentário vs publicação) — diferencia rápido, no lugar da foto removida.
         // Se a THREAD já tiver thumb no cache (colhida de alguma listagem — ver thumbCacheGet), a foto dela
         // entra no lugar do glifo. Zero request extra: ou já sabemos a URL, ou fica o ícone.
@@ -167,12 +208,12 @@
             ico.className = 'smg-al-icon' + (isComment ? ' smg-al-icon--comment' : '');
             ico.innerHTML = '<span aria-hidden="true">' + (isComment ? ICONS.comment : ICONS.newPost) + '</span>';
             ico.dataset.smgThread = title.getAttribute('href') || '';
+            alertTitleEvidence.set(ico, titleEvidence);
             paintAlertThumb(ico);
             row.insertBefore(ico, row.firstChild);
         }
 
         const minor = main.querySelector('.contentRow-minor');
-        const chips = Array.from(main.querySelectorAll('.label, .prefix'));   // Simp = .label · SMG = .prefix
         const userLink = main.querySelector('a.username, a[href*="/members/"]');
 
         // linha 3 — tags: move os chips nativos (com a cor da plataforma) pra fora do título

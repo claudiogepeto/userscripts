@@ -712,6 +712,7 @@
                 if (path) {
                     dbFollowedDelete(path);
                     followedSet.delete(path);
+                    if (typeof invalidateWatchedIndexSnapshot === 'function') invalidateWatchedIndexSnapshot();
                 }
                 toast((IS_PT ? 'Deixou de seguir: ' : 'Unfollowed: ') + (title || (IS_PT ? 'Tópico' : 'Thread')));
                 if (opts.onUnfollowed) opts.onUnfollowed();
@@ -727,6 +728,7 @@
                         return dbFollowedUpsert(rec);
                     });
                     followedSet.add(path);
+                    if (typeof invalidateWatchedIndexSnapshot === 'function') invalidateWatchedIndexSnapshot();
                 }
                 toast((IS_PT ? 'Seguindo: ' : 'Following: ') + title);
             }

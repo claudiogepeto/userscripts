@@ -143,6 +143,10 @@ async function openPage(opts) {
     const dom = new JSDOM(html, { url, runScripts: 'dangerously', virtualConsole, pretendToBeVisual: false });
     const window = dom.window;
     const document = window.document;
+    if (window.HTMLDialogElement && !window.HTMLDialogElement.prototype.showModal) {
+        window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+        window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+    }
     page.dom = dom;
     page.window = window;
     page.document = document;

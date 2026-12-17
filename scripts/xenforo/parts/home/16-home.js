@@ -65,6 +65,7 @@
         /^asmr\b/i,
         /^cam\s*girls?\b/i,
         /^celebrit(y|ies)\b/i,
+        /^femboys?\b/i,
         /^foot\s*fetish\b/i,
         /^hotwives?\b/i,
         /^male\b/i,
@@ -242,6 +243,18 @@
             else if (bucket === 'discussions') discussionsNodes.push(node);
             else categoriesNodes.push(node);
         });
+
+        // Femboy is a prefix in SimpCity's Trans Requests forum, not a native node.
+        // Add its verified native filter URL to this forum's category hub only.
+        if (document.documentElement.classList.contains('smg-sc')) {
+            let femboyNode = document.querySelector('.smg-home-femboy');
+            if (!femboyNode) {
+                femboyNode = document.createElement('div');
+                femboyNode.className = 'node node--forum smg-home-femboy';
+                femboyNode.innerHTML = '<div class="node-body"><span class="node-icon" aria-hidden="true"></span><div class="node-main"><h3 class="node-title"><a href="/forums/trans-requests.39/?prefix_id[0]=53">Femboy</a></h3></div></div>';
+            }
+            categoriesNodes.push(femboyNode);
+        }
 
         const keyOf = n => ((n.querySelector('.node-title') || {}).textContent || '').trim().toLowerCase();
         const sortAlpha = arr => arr.sort((a, b) => keyOf(a).localeCompare(keyOf(b), 'pt', { numeric: true, sensitivity: 'base' }));

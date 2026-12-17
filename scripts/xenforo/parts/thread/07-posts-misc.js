@@ -160,11 +160,21 @@
         function drain(max) {
             let pages = 0;
             const step = () => {
-                if (disposed || cursor == null || (max && pages >= max)) return { complete: !failed };
+                if (disposed) return { complete: false };
+                if (cursor == null) return { complete: !failed };
+                if (max && pages >= max) return { complete: false };
+                if (busy) return new Promise(resolve => {
+                    const wait = () => {
+                        if (disposed) resolve({ complete: false, pages });
+                        else if (!busy) resolve(step());
+                        else setTimeout(wait, 40);
+                    };
+                    wait();
+                });
                 pages++;
                 return more().then(step);
             };
-            return Promise.resolve().then(step);
+            return Promise.resolve().then(step).then(result => ({ complete: result.complete, pages }));
         }
         function dispose() {
             disposed = true;
@@ -389,6 +399,11 @@
         // página SEM paginação não ganha uma depois do load: marca como "resolvido" senão a detecção
         // inteira (querySelectors + readPageJump) re-roda TODO frame de processAll, pra sempre
         const settle = () => { if (document.readyState === 'complete') infScrollBound = true; };
+        if (/\/watched\/threads(?:\/|$)/.test(location.pathname)) {
+            infScrollBound = true;
+            hideWatchedPagination();
+            return;
+        }
 
         // contexto detectado por DOM (URLs de fórum do socialmediagirls não têm /forums/, ex.: /youtubers/)
         let container, itemSelector, fetchScope, keyOf = null;   // keyOf: dedup por thread (article view repete sticky por página)
@@ -409,12 +424,6 @@
             container = pick(document);
             itemSelector = '.structItem--thread';
             fetchScope = doc => pick(doc) || doc;
-            if (/\/watched\/threads(?:\/|$)/.test(location.pathname)) {
-                // seguidas: mesma lista, + ingestão de cada página no followed e a decoração própria das linhas
-                keyOf = el => { const a = el.querySelector('.structItem-title a[href*="/threads/"]'); return a ? a.getAttribute('href').replace(/\/(unread|latest|page-\d+|post-\d+).*$/, '').replace(/\/$/, '') : null; };
-                onPage = doc => ingestWatchedPageToFollowed(doc);
-                decorate = decorateWatchedThreadRow;
-            }
         } else if (document.querySelector('.smg-article-grid')) {
             // article view (forum_view_type_article): cards já movidos pro nosso grid; anexa os da próxima página nele
             container = document.querySelector('.smg-article-grid');
@@ -493,6 +502,12 @@
             const items = fetchScope(doc).querySelectorAll(itemSelector);
             if (!items.length) return { next: null, added: 0 };
             const num = pageNumOf(url) || (lastNum + 1);
+            if (onWatchedPage() && keyOf) {
+                container.querySelectorAll(itemSelector).forEach(existingItem => {
+                    const existingKey = keyOf(existingItem);
+                    if (existingKey) seen.add(existingKey);
+                });
+            }
 
             // separador como <li> se o container for lista (ol/ul), senão <div>
             const sep = document.createElement(/^(OL|UL)$/.test(container.tagName) ? 'li' : 'div');
@@ -538,7 +553,6 @@
             enabled,
             listen: false,
         });
-
         // ---- sincroniza o paginador com o que está na tela (URL + número da dock + "X of Y") ----
         const syncPage = makePagerSync(startPage, originalUrl);
 

@@ -192,6 +192,7 @@
         // a carga pode chegar depois de o cache já ter enchido → repinta sempre, e só então decide o warm
         repaintAlertThumbs(alertsList(tab));
         warmAlertThumbs();
+        refreshAlertThumbs();
         alpopSyncCount();
         alpopStatus(tab, '');
     }
@@ -228,6 +229,7 @@
         return alertsHardFlight;
     }
     document.addEventListener('smg:page', () => {
+        clearAlertTitleThumbnails(alertsList('alerts'));
         if (!alertsNeedRefresh) return;
         alertsNeedRefresh = false;
         refreshAlerts('alerts');
@@ -267,11 +269,146 @@
     // todas elas. Quando sobra alerta sem foto e essa lista ainda está vazia, busca /watched/threads
     // UMA vez (a ingestão indexa as fotos e repinta o popover sozinha). Nunca uma requisição por item.
     let alertsWarmDone = false;
-    let alertsRefreshRequested = false;
+    let alertsRefreshFlight = null;
+    let alertsWatchSyncRetry = false;
+    let alertsWatchSnapshotPending = false;
     function refreshAlertThumbs() {
-        if (alertsRefreshRequested) return;
-        alertsRefreshRequested = true;
-        fetchAndIngestFollowed().catch(() => {});
+        if (alertsRefreshFlight) return alertsRefreshFlight;
+        const list = alertsList('alerts');
+        const icons = list
+            ? Array.from(list.querySelectorAll('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed]):not([data-smg-thumb-attempted])'))
+            : [];
+        if (!icons.length) return Promise.resolve();
+        icons.forEach(icon => { icon.dataset.smgThumbAttempted = '1'; });
+        const alertHrefs = icons.map(icon => icon.dataset.smgThread);
+        const postAlerts = new Map();
+        const threadTargets = new Set();
+        icons.forEach(icon => {
+            const href = icon.dataset.smgThread;
+            const target = sameSiteThumbTarget(href);
+            if (!target) return;
+            const threadId = thumbThreadKey(target);
+            if (threadId) threadTargets.add(href);
+            else {
+                const postKey = thumbPostKey(target);
+                if (postKey) {
+                    const postId = postKey.slice(2);
+                    if (!postAlerts.has(postId)) postAlerts.set(postId, { hrefs: [], signals: [], icons: [] });
+                    const entry = postAlerts.get(postId);
+                    entry.hrefs.push(href);
+                    entry.signals.push(alertTitleEvidence.get(icon) || { title: '', tags: [], forums: [] });
+                    entry.icons.push(icon);
+                }
+            }
+        });
+
+        alertsRefreshFlight = dbTimelineGetByPostIds(Array.from(postAlerts.keys()))
+            .then(rows => dbFollowedGetAll().then(followed => {
+                const timelineCandidates = new Map();
+                (rows || []).forEach(row => {
+                    const key = String(row.post_id);
+                    const target = sameSiteThumbTarget(row.thread_path);
+                    const path = target && thumbThreadKey(target) ? canonicalThreadPath(target.href) : '';
+                    if (!path) return;
+                    if (!timelineCandidates.has(key)) timelineCandidates.set(key, new Map());
+                    timelineCandidates.get(key).set(path, row);
+                });
+                const timelines = new Map();
+                timelineCandidates.forEach((candidates, postId) => {
+                    // Old or inconsistent local rows must not choose an arbitrary thread for a post.
+                    if (candidates.size === 1) timelines.set(postId, candidates.values().next().value);
+                });
+                const followedByPath = new Map((followed || []).map(row => [canonicalThreadPath(row.path), row]));
+                return watchedSnapshotRowsForPosts(Array.from(postAlerts.keys())).then(watchedLookup => {
+                    const watchedRows = watchedLookup.rows;
+                    const watchedCandidates = new Map();
+                    (watchedRows || []).forEach(row => {
+                        const path = canonicalThreadPath(row.path);
+                        if (!path) return;
+                        const id = String(row.latest_post_id || '');
+                        if (!watchedCandidates.has(id)) watchedCandidates.set(id, new Map());
+                        watchedCandidates.get(id).set(path, row);
+                    });
+                    const exactPosts = new Map();
+                    const blockedPosts = new Set();
+                    postAlerts.forEach((alertEntry, postId) => {
+                        const timeline = timelines.get(postId);
+                        const watchedMatches = watchedCandidates.get(postId);
+                        const timelineTarget = timeline && sameSiteThumbTarget(timeline.thread_path);
+                        const timelinePath = timelineTarget && thumbThreadKey(timelineTarget) ? canonicalThreadPath(timelineTarget.href) : '';
+                        const watchedMatch = watchedMatches && watchedMatches.size === 1 ? watchedMatches.values().next().value : null;
+                        const watchedPath = watchedMatch && canonicalThreadPath(watchedMatch.path);
+                        // Conflicting exact sources make the relation ambiguous; leave the placeholder intact.
+                        if ((timelinePath && watchedMatches && watchedMatches.size && (!watchedPath || watchedPath !== timelinePath))
+                            || (!timelinePath && watchedMatches && watchedMatches.size > 1)) {
+                            blockedPosts.add(postId);
+                            return;
+                        }
+                        const path = timelinePath || watchedPath;
+                        if (path) exactPosts.set(postId, { path, timeline, watchedMatch });
+                    });
+
+                    const titleEntries = Array.from(postAlerts, ([id, entry]) => ({ id, signals: entry.signals }));
+                    return watchedSnapshotResolveAlertTitles(titleEntries).then(titleLookup => {
+                        const joinedPosts = [];
+                        const titleMatchedWithoutThumb = [];
+                        const unresolvedPostIds = [];
+                        postAlerts.forEach((alertEntry, postId) => {
+                            if (blockedPosts.has(postId)) return;
+                            const exact = exactPosts.get(postId);
+                            const titleCandidate = titleLookup.matches.get(postId);
+                            if (exact && titleCandidate && canonicalThreadPath(titleCandidate.path) !== exact.path) {
+                                // A unique-title hint must not override or contradict a post-ID join.
+                                return;
+                            }
+                            if (exact) {
+                                const stored = followedByPath.get(exact.path);
+                                const thumb = (stored && stored.thumbnail_url)
+                                    || (exact.watchedMatch && exact.watchedMatch.thumbnail_url)
+                                    || (exact.timeline && exact.timeline.thread_thumb) || '';
+                                if (thumb) alertEntry.hrefs.forEach(href => thumbCachePut(exact.path, thumb, 'listing', href));
+                                threadTargets.add(exact.path);
+                                joinedPosts.push({ alertHrefs: alertEntry.hrefs, path: exact.path });
+                                return;
+                            }
+                            if (titleCandidate) {
+                                const stored = followedByPath.get(titleCandidate.path);
+                                const thumb = titleCandidate.thumbnail_url || (stored && stored.thumbnail_url) || thumbCacheGet(titleCandidate.path);
+                                const failed = thumb && alertEntry.icons.some(icon => icon.dataset.failedThumb === thumb);
+                                if (thumb && !failed) alertEntry.icons.forEach(icon => setAlertTitleThumbnail(icon, thumb, titleLookup.generation));
+                                else {
+                                    threadTargets.add(titleCandidate.path);
+                                    titleMatchedWithoutThumb.push({ icons: alertEntry.icons, path: titleCandidate.path, generation: titleLookup.generation });
+                                }
+                                return;
+                            }
+                            if (!watchedLookup.complete) unresolvedPostIds.push(postId);
+                        });
+                        return fetchFollowedThreadThumbsForTargets(Array.from(threadTargets), unresolvedPostIds, watchedLookup.complete).then(() => {
+                            joinedPosts.forEach(({ alertHrefs, path }) => {
+                                const thumb = thumbCacheGet(path);
+                                if (thumb) alertHrefs.forEach(href => thumbCachePut(path, thumb, 'listing', href));
+                            });
+                            titleMatchedWithoutThumb.forEach(({ icons, path, generation }) => {
+                                const thumb = thumbCacheGet(path);
+                                if (thumb) icons.forEach(icon => setAlertTitleThumbnail(icon, thumb, generation));
+                            });
+                        });
+                    });
+                });
+            }))
+            .then(() => repaintAlertThumbs(alertsList('alerts')))
+            .catch(() => {})
+            .then(() => {
+                alertsRefreshFlight = null;
+                if (alertsWatchSyncRetry) {
+                    alertsWatchSyncRetry = false;
+                    return refreshAlertThumbs();
+                }
+                if (alertsList('alerts')?.querySelector('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed]):not([data-smg-thumb-attempted])')) {
+                    return refreshAlertThumbs();
+                }
+            });
     }
     function warmAlertThumbs() {
         if (alertsWarmDone) return;
@@ -290,6 +427,39 @@
             }
         }).catch(() => {});
     }
+
+    document.addEventListener('smg:watched-sync', event => {
+        if (!event.detail || event.detail.state !== 'complete') return;
+        clearAlertTitleThumbnails(alertsList('alerts'));
+        if (!alpopOpen()) alertsWatchSnapshotPending = true;
+        const list = alertsList('alerts');
+        if (!list) {
+            alertsWatchSnapshotPending = true;
+            return;
+        }
+        const retry = () => {
+            if (alertsRefreshFlight) {
+                alertsWatchSyncRetry = true;
+                const activeRefresh = alertsRefreshFlight;
+                activeRefresh.then(() => {
+                    if (!alertsWatchSyncRetry) return;
+                    alertsWatchSyncRetry = false;
+                    retry();
+                });
+                return;
+            }
+            const current = alertsList('alerts');
+            if (!current) return;
+            current.querySelectorAll('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed])').forEach(icon => {
+                delete icon.dataset.smgThumbAttempted;
+            });
+            refreshAlertThumbs();
+        };
+        retry();
+        // A complete marker and its rows commit together; one deferred retry also covers a read
+        // already queued against an older IndexedDB transaction in another tab.
+        setTimeout(retry, 200);
+    });
 
     // fim da lista: próxima página do histórico (rolagem infinita)
     function moreAlerts(tab) {
@@ -315,6 +485,12 @@
     function activateAlertsPopover() {
         if (!alpop) return;
         const st = alpopState.alerts;
+        if (alertsWatchSnapshotPending) {
+            alertsWatchSnapshotPending = false;
+            alertsList('alerts')?.querySelectorAll('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed])').forEach(icon => {
+                delete icon.dataset.smgThumbAttempted;
+            });
+        }
         alpopSyncCount();
         st.autoFill = 0;
         refreshAlertsIncremental('alerts', !st.loaded).then(() => { alpopStatus('alerts', ''); fillAlertsViewport('alerts'); });

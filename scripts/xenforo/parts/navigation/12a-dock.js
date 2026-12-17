@@ -156,6 +156,29 @@
         let listSortTxt = null, listSortTxtM = null;
         const btnGoto = makeDockButton({ id: 'smg-post-goto', icon: ICONS.layers, label: 'Page navigation' });
         const btnMobilePageBtn = makeDockButton({ id: 'smg-mobile-page-btn', icon: ICONS.layers, label: 'Page navigation' });
+        const btnPagePrev = makeDockLink({ id: 'smg-dock-page-prev', icon: ICONS.pagePrev, label: 'Prev page', href: location.href });
+        const btnPageNext = makeDockLink({ id: 'smg-dock-page-next', icon: ICONS.pageNext, label: 'Next page', href: location.href });
+        const btnPagePrevM = makeDockLink({ id: 'smg-dock-page-prev-m', icon: ICONS.pagePrev, label: 'Prev page', href: location.href });
+        const btnPageNextM = makeDockLink({ id: 'smg-dock-page-next-m', icon: ICONS.pageNext, label: 'Next page', href: location.href });
+        const pageArrowLinks = [btnPagePrev, btnPageNext, btnPagePrevM, btnPageNextM];
+        pageArrowLinks.forEach(link => link.classList.add('smg-dock-page-arrow'));
+        const desktopPageArrows = document.createElement('div');
+        desktopPageArrows.className = 'smg-dock-page-arrows';
+        desktopPageArrows.append(btnPagePrev, btnPageNext);
+        const desktopPagerStack = document.createElement('div');
+        desktopPagerStack.className = 'smg-dock-pager-stack';
+        desktopPagerStack.append(btnGoto, desktopPageArrows);
+        const mobilePageArrows = document.createElement('div');
+        mobilePageArrows.className = 'smg-dock-page-arrows';
+        mobilePageArrows.append(btnPagePrevM, btnPageNextM);
+        const mobilePagerStack = document.createElement('div');
+        mobilePagerStack.className = 'smg-dock-pager-stack smg-dock-pager-stack--mobile';
+        mobilePagerStack.append(btnMobilePageBtn, mobilePageArrows);
+        pageArrowLinks.forEach(link => link.addEventListener('click', event => {
+            if (!link.hasAttribute('href') || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            dockGo(link.href);
+        }));
         const pageTriggers = [btnGoto, btnMobilePageBtn];
         pageTriggers.forEach(trigger => {
             trigger.classList.add('smg-dock-page-trigger');
@@ -224,6 +247,18 @@
         }
 
         function paintDockPager() {
+            desktopPagerStack.hidden = !pageJump;
+            mobilePagerStack.hidden = !pageJump;
+            pageArrowLinks.forEach((link, index) => {
+                const isPrev = index % 2 === 0;
+                const n = pageJump && (isPrev ? pageJump.current - 1 : pageJump.current + 1);
+                const url = n && n >= 1 && n <= pageJump.max ? jumpUrl(n) : '';
+                if (url) link.setAttribute('href', url);
+                else link.removeAttribute('href');
+                link.hidden = !pageJump;
+                link.setAttribute('aria-disabled', String(!url));
+                link.tabIndex = url ? 0 : -1;
+            });
             pageTriggers.forEach(trigger => {
                 trigger.hidden = !pageJump;
                 trigger.disabled = !pageJump;
@@ -512,7 +547,7 @@
         });
         const contextBar = document.createElement('div');
         contextBar.className = 'smg-dock-thread-bar';
-        contextBar.append(btnUpM, btnDownM, btnMobilePageBtn, btnPostSortPopM, btnListSortM, btnListFilterM, btnViewToggleM, btnMediaM, btnWatchM, btnThreadMoreM);
+        contextBar.append(btnUpM, btnDownM, btnPostSortPopM, btnListSortM, btnListFilterM, btnViewToggleM, btnMediaM, btnWatchM, btnThreadMoreM, mobilePagerStack);
 
         const dockCaptions = [
             [btnSheet, 'Options'], [btnHome, 'Home'], [btnTimeline, 'Feed'],
@@ -521,6 +556,8 @@
             [btnPostSortPop, 'Sort'], [btnPostSortPopM, 'Sort'], [btnListFilter, 'Filter'], [btnListFilterM, 'Filter'],
             [btnListSort, 'Sort'], [btnListSortM, 'Sort'], [btnViewToggle, 'View'], [btnViewToggleM, 'View'],
             [btnThreadMore, 'More'], [btnThreadMoreM, 'More'],
+            [btnPagePrev, 'Prev page'], [btnPageNext, 'Next page'],
+            [btnPagePrevM, 'Prev page'], [btnPageNextM, 'Next page'],
         ];
         dockCaptions.forEach(([button, label]) => {
             if (!button) return;
@@ -539,7 +576,7 @@
                 // seguir + mídia (galeria/feed) — a mídia saiu do cabeçalho fixo do tópico e mora aqui
                 const actionsGroup = makeGroup(btnWatch, btnMedia, btnThreadMore);
                 actionsGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-thread-actions';
-                const pagenavGroup = makeGroup(btnPostSortPop, btnGoto);
+                const pagenavGroup = makeGroup(btnPostSortPop, desktopPagerStack);
                 pagenavGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-page-controls';
                 const scrollGroup = makeGroup(btnUp, btnDown);
                 scrollGroup.className = 'smg-nav-group smg-side--desktop-only';
@@ -553,7 +590,7 @@
                     scrollGroup
                 );
             } else {
-                const listBtns = [btnGoto, btnListFilter, btnListSort, btnViewToggle];
+                const listBtns = [desktopPagerStack, btnListFilter, btnListSort, btnViewToggle];
                 const listGroup = makeGroup(...listBtns.filter(Boolean));
                 listGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-page-controls';
                 panel.replaceChildren(btnSettings, makeDivider(), contextBar, centralGroup, makeDivider(), listGroup);

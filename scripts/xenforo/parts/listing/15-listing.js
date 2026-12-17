@@ -37,6 +37,16 @@
         });
     }
 
+    // The home already identifies these XenForo ad units. Mark only their non-category
+    // listing wrapper so asynchronously inserted ads cannot leave a blank block.
+    function markForumAdBlocks() {
+        if (!document.documentElement.classList.contains('smg-threadlist')) return;
+        document.querySelectorAll('.block:not(.block--category):not(.smg-ad-block)').forEach(block => {
+            const directAd = block.querySelector(':scope > .block-container > .block-body > .samCodeUnit, :scope > .block-container > .block-body > .samLinkUnit, :scope > .block-container > .samCodeUnit, :scope > .block-container > .samLinkUnit');
+            if (directAd) block.classList.add('smg-ad-block');
+        });
+    }
+
     // ===== badges REATIVOS: topbar + dock acompanham o contador nativo do XF (alertas) AO VIVO =====
     // o XF muda data-badge em .p-navgroup-link--alerts ao marcar lido / chegar alerta; observamos e re-sincronizamos
     // os badges da topbar e da dock — sem precisar de F5.

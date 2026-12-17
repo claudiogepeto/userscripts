@@ -1,6 +1,5 @@
 'use strict';
-// Infinite loader: threads, forum listings and the watched list grow at the bottom with the next
-// real page (following its Next link), behind a "Page N" separator, one page at a time.
+// Infinite loader: threads and forum listings grow page by page; /watched/threads builds a complete list.
 const assert = require('node:assert/strict');
 const { scenario } = require('../harness');
 const { threadPage, listingPage, THREAD, FORUM } = require('../lib');
@@ -65,18 +64,21 @@ scenario('a forum listing appends the next page of threads, decorated like the f
     assert.ok(rows.every(r => r.querySelector('.smg-thread-unwatch-btn')), 'appended rows get the follow button too');
 });
 
-scenario('the watched list appends its next page, skips repeated threads and records them as followed', async t => {
+scenario('the watched list builds one complete page-free list, skips repeats and records every thread', async t => {
     const watched = (rows, n) => listingPage({ rows, page: n, of: 2, base: '/watched/threads/' }).replace(/forum_view/g, 'watched_threads_list');
     const page = await t.open({
         url: SMG + '/watched/threads/',
         html: watched([{ id: 1 }, { id: 2 }], 1),
         routes: [[/\/watched\/threads\/page-2/, () => watched([{ id: 2 }, { id: 3 }], 2)]],
     });
-    await page.settle(150);
+    assert.ok(await page.waitFor(() => page.$$('.structItem--thread .structItem-title a').length === 3, 2000));
     const titles = page.$$('.structItem--thread .structItem-title a').map(a => a.textContent);
     assert.deepEqual(titles, ['Thread 1', 'Thread 2', 'Thread 3'], 'thread 2 is not repeated');
     const followed = page.idbRows('followed').map(r => r.path).sort();
     assert.deepEqual(followed, ['/threads/thread-1.1/', '/threads/thread-2.2/', '/threads/thread-3.3/']);
+    assert.ok(await page.waitFor(() => page.$('#smg-watched-sync-modal #smg-watched-sync-message')?.textContent.includes('All followed pages are loaded.'), 2000),
+        `status=${page.text('#smg-watched-sync-modal #smg-watched-sync-message')}; rows=${page.$$('.structItem--thread').length}; requests=${page.requested(/watched\/threads/).length}`);
+    assert.equal(page.$('.pageNavWrapper').style.display, 'none', 'native server pages do not become visible interface pagination');
 });
 
 scenario('turning infinite scroll off for threads stops the loader at once', async t => {

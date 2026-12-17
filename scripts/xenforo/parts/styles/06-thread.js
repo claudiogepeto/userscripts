@@ -1247,4 +1247,22 @@
                 overflow: hidden !important;
                 background: var(--smg-s2) !important;
                 min-height: 160px;
+            }
+            .smg-watched-sync-status {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: var(--smg-sp-8);
+                padding: var(--smg-sp-10) var(--smg-sp-14);
+                color: var(--smg-w-70);
+                font-size: var(--smg-fs-12);
+            }
+            .smg-watched-sync-status.is-error { color: var(--smg-link); }
+            .smg-watched-sync-status button {
+                border: 0;
+                padding: var(--smg-sp-4) var(--smg-sp-8);
+                border-radius: var(--smg-r-6);
+                color: var(--smg-link);
+                background: var(--smg-w-06);
+                cursor: pointer;
             }`;

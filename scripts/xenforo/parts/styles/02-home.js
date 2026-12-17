@@ -462,6 +462,11 @@
             html.smg-home .block.smg-ad-block { display: none !important; }
             html.smg-home .samLinkUnit, html.smg-home .samCodeUnit { display: none !important; }
 
+            /* The listing pass marks only wrappers containing XenForo's known ad units. */
+            html.smg-threadlist .block.smg-ad-block,
+            html.smg-threadlist .samLinkUnit,
+            html.smg-threadlist .samCodeUnit { display: none !important; }
+
             /* daily login streak (SMG): o bloco é REMOVIDO pelo JS (layoutHomeSidebar) — as regras
                :has(.streakStats) que estilizavam o flash pré-boot foram deletadas (custavam invalidação
                por mutação na home inteira p/ um bloco que some no DOMContentLoaded). */

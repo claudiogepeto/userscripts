@@ -6,6 +6,8 @@
     const CSS_DOCK_MOBILE = `
             /* ---- mobile: a dock vira uma navbar full-width colada embaixo ---- */
             @media (max-width: 600px) {
+                html { --smg-dock-arrow-shift: 17px; }
+                html[data-smg-dock-size="large"] { --smg-dock-arrow-shift: 17px; }
                 .smg-side--desktop-only { display: none !important; }
                 html {
                     --smg-navh: calc(var(--smg-dock-mobile-row) + var(--smg-sp-2));
@@ -18,6 +20,9 @@
                 html.smg-thread, html.smg-threadlist {
                     --smg-navh: calc(var(--smg-dock-mobile-row) + var(--smg-dock-context-row) + var(--smg-sp-8));
                     --smg-dock-reserve: 138px;
+                }
+                html:is(.smg-thread, .smg-threadlist):has(.smg-dock-pager-stack--mobile:not([hidden])) {
+                    --smg-dock-reserve: calc(var(--smg-dock-context-row) + var(--smg-dock-context-row) + var(--smg-dock-mobile-target) + var(--smg-dock-mobile-row) + 32px);
                 }
                 #smg-post-nav-wrapper {
                     left: 0;
@@ -204,6 +209,24 @@
                     stroke-width: 1.9 !important;
                     display: block !important;
                 }
+                .smg-dock-thread-bar:has(> .smg-dock-pager-stack--mobile:not([hidden])) {
+                    height: auto !important; min-height: 0 !important; flex-wrap: wrap;
+                }
+                .smg-dock-thread-bar > .smg-dock-pager-stack--mobile {
+                    flex: 0 0 100% !important; width: 100%; align-items: center; padding-block: var(--smg-sp-2);
+                }
+                .smg-dock-thread-bar .smg-dock-pager-stack--mobile .smg-dock-page-arrows { width: max-content; }
+                .smg-dock-thread-bar .smg-dock-pager-stack--mobile .smg-dock-page-arrows .smg-nav-btn {
+                    flex: 0 0 var(--smg-dock-mobile-target) !important;
+                    width: var(--smg-dock-mobile-target) !important;
+                    height: var(--smg-dock-mobile-target) !important;
+                }
+                html:not([data-smg-dock-labels="true"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:first-child .smg-nav-ico {
+                    transform: translateX(var(--smg-dock-arrow-shift));
+                }
+                html:not([data-smg-dock-labels="true"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:last-child .smg-nav-ico {
+                    transform: translateX(calc(0px - var(--smg-dock-arrow-shift)));
+                }
                 html[data-smg-dock-position="bottom"] #smg-post-nav-panel #smg-mobile-page-btn {
                     flex-basis: auto !important; min-width: max-content !important;
                     padding-inline: calc(min(var(--smg-sp-4) + var(--smg-dock-page-space),
@@ -280,10 +303,24 @@
                     display: flex !important; flex-direction: column; width: 100%;
                 }
                 html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-controls
-                    > :not(#smg-post-goto, #smg-post-sort-pop-trigger) { display: none !important; }
+                    > :not(.smg-dock-pager-stack, #smg-post-sort-pop-trigger) { display: none !important; }
                 html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-controls .smg-nav-btn {
                     flex: 0 0 auto; width: 100% !important; min-width: 0 !important;
                     height: var(--smg-dock-mobile-target) !important;
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-pager-stack { width: 100%; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-arrows { width: max-content; align-self: center; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-arrows .smg-nav-btn {
+                    flex: 0 0 var(--smg-dock-mobile-target) !important; width: var(--smg-dock-mobile-target) !important;
+                }
+                html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-arrows .smg-nav-btn {
+                    height: auto !important; min-height: calc(var(--smg-dock-mobile-target) + 4px) !important;
+                }
+                html:not([data-smg-dock-labels="true"]):is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:first-child .smg-nav-ico {
+                    transform: translateX(var(--smg-dock-arrow-shift));
+                }
+                html:not([data-smg-dock-labels="true"]):is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:last-child .smg-nav-ico {
+                    transform: translateX(calc(0px - var(--smg-dock-arrow-shift)));
                 }
                 html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel > .smg-nav-center {
                     flex-direction: column !important;

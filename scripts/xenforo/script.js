@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimpCity & SocialMediaGirls — Full Redesign
 // @namespace    http://tampermonkey.net/
-// @version      4.12.0
+// @version      4.13.0
 // @author       claudiogepeto
 // @description  Topbar + dock + filter bar redesign · grid/list thread view w/ placeholders · full images + portrait grid · redgifs embeds · pixeldrain/bunkr link cards · auto-expand spoilers · media feed · skip link warning · reveal like-gated posts
 // @match        https://simpcity.cr/*
@@ -413,6 +413,22 @@
         'Started by': 'Iniciado por', 'Last updated': 'Última atualização', 'Sort by': 'Ordenar por',
         // estados
         'Loading…': 'Carregando…',
+        'Loading all followed pages…': 'Carregando todas as páginas seguidas…',
+        'All followed pages are loaded.': 'Todas as páginas seguidas foram carregadas.',
+        'Partial list: some followed pages may not be loaded.': 'Lista parcial: algumas páginas seguidas podem não ter sido carregadas.',
+        'Sync failed; the last complete saved list is shown.': 'A sincronização falhou; a última lista completa salva continua exibida.',
+        'Sync paused; cached results are shown.': 'Sincronização pausada; os resultados em cache continuam exibidos.',
+        'Updating saved followed threads…': 'Atualizando os tópicos seguidos salvos…',
+        'Retry sync': 'Tentar sincronizar de novo', 'Cancel sync': 'Cancelar sincronização',
+        'Syncing followed threads': 'Sincronizando tópicos seguidos', 'Followed threads sync': 'Sincronização de tópicos seguidos',
+        'Continue in background': 'Continuar em segundo plano', 'Sync now': 'Sincronizar agora', 'Syncing…': 'Sincronizando…',
+        'Sync incomplete; retry to resume.': 'Sincronização incompleta; tente novamente para retomar.',
+        'Complete saved list': 'Lista completa salva', 'Last complete sync': 'Última sincronização completa',
+        'No complete sync is saved yet.': 'Ainda não há uma sincronização completa salva.',
+        'Sync status unavailable.': 'Status da sincronização indisponível.', 'Not synced yet': 'Ainda não sincronizado',
+        'Followed list': 'Tópicos seguidos', 'Show saved sync status and update the complete followed list.': 'Veja o status salvo e atualize a lista completa de tópicos seguidos.',
+        'Sync has not run yet.': 'A sincronização ainda não foi executada.',
+        'Search all followed threads': 'Buscar em todos os tópicos seguidos',
         // topbar — Explore
         'Threads': 'Tópicos', 'Community': 'Comunidade',
         'Trending': 'Em alta', 'Threads with the most reactions right now': 'Tópicos com mais reações neste momento',
@@ -2887,6 +2903,11 @@
             html.smg-home .block.smg-ad-block { display: none !important; }
             html.smg-home .samLinkUnit, html.smg-home .samCodeUnit { display: none !important; }
 
+            /* The listing pass marks only wrappers containing XenForo's known ad units. */
+            html.smg-threadlist .block.smg-ad-block,
+            html.smg-threadlist .samLinkUnit,
+            html.smg-threadlist .samCodeUnit { display: none !important; }
+
             /* daily login streak (SMG): o bloco é REMOVIDO pelo JS (layoutHomeSidebar) — as regras
                :has(.streakStats) que estilizavam o flash pré-boot foram deletadas (custavam invalidação
                por mutação na home inteira p/ um bloco que some no DOMContentLoaded). */
@@ -4076,6 +4097,7 @@
                 --smg-dock-page-space: clamp(6px, calc(var(--smg-dock-unit) / 5), 12px);
                 --smg-dock-page-label-space: 0px;
                 --smg-dock-page-min-height: var(--smg-dock-unit);
+                --smg-dock-arrow-shift: 10px;
             }
             html[data-smg-dock-labels="true"] { --smg-dock-page-label-space: var(--smg-sp-2); }
             html[data-smg-dock-size="compact"] {
@@ -4086,6 +4108,7 @@
                 --smg-dock-mobile-target: 44px;
                 --smg-dock-mobile-row: 46px;
                 --smg-dock-context-row: 48px;
+                --smg-dock-arrow-shift: 10px;
             }
             html[data-smg-dock-size="large"] {
                 --smg-dock-unit: 54px;
@@ -4095,6 +4118,7 @@
                 --smg-dock-mobile-target: 58px;
                 --smg-dock-mobile-row: 64px;
                 --smg-dock-context-row: 62px;
+                --smg-dock-arrow-shift: 18px;
             }
 
             /* ---- dock: container ---- */
@@ -4436,6 +4460,20 @@
                 outline-offset: -2px;
             }
             .smg-dock-page-trigger[hidden], .smg-dock-control-pop[hidden] { display: none !important; }
+            .smg-dock-pager-stack[hidden] { display: none !important; }
+            #smg-post-nav-panel .smg-dock-page-arrow[aria-disabled="true"] { opacity: 0.28; pointer-events: none; }
+            #smg-post-nav-panel .smg-dock-pager-stack { display: flex; flex-direction: column; align-items: center; gap: var(--smg-sp-2); }
+            #smg-post-nav-panel .smg-dock-page-arrows {
+                display: flex; width: max-content; align-self: center;
+                align-items: center; justify-content: center; gap: 0;
+            }
+            #smg-post-nav-panel .smg-dock-page-arrows .smg-nav-ico { transition: none; }
+            html:not([data-smg-dock-labels="true"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:first-child .smg-nav-ico {
+                transform: translateX(var(--smg-dock-arrow-shift));
+            }
+            html:not([data-smg-dock-labels="true"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:last-child .smg-nav-ico {
+                transform: translateX(calc(0px - var(--smg-dock-arrow-shift)));
+            }
             #smg-post-nav-panel .smg-dock-page-trigger { gap: var(--smg-sp-4); }
             html[data-smg-dock-position="bottom"] #smg-post-nav-panel .smg-dock-page-trigger {
                 padding-inline: calc(var(--smg-sp-4) + var(--smg-dock-page-space) + var(--smg-dock-page-label-space));
@@ -4451,6 +4489,13 @@
                 flex-direction: column; gap: var(--smg-sp-4);
                 height: auto !important; min-height: var(--smg-dock-page-min-height);
                 padding-block: calc(var(--smg-dock-page-space) + var(--smg-dock-page-label-space));
+            }
+            html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-pager-stack { width: 100%; }
+            html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-page-arrows {
+                width: 100%; flex-direction: column; align-self: stretch;
+            }
+            html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow {
+                width: 100% !important; min-width: 0 !important;
             }
 
             #smg-post-nav-panel { border-color: var(--smg-bd2); }
@@ -5816,6 +5861,8 @@
     const CSS_DOCK_MOBILE = `
             /* ---- mobile: a dock vira uma navbar full-width colada embaixo ---- */
             @media (max-width: 600px) {
+                html { --smg-dock-arrow-shift: 17px; }
+                html[data-smg-dock-size="large"] { --smg-dock-arrow-shift: 17px; }
                 .smg-side--desktop-only { display: none !important; }
                 html {
                     --smg-navh: calc(var(--smg-dock-mobile-row) + var(--smg-sp-2));
@@ -5828,6 +5875,9 @@
                 html.smg-thread, html.smg-threadlist {
                     --smg-navh: calc(var(--smg-dock-mobile-row) + var(--smg-dock-context-row) + var(--smg-sp-8));
                     --smg-dock-reserve: 138px;
+                }
+                html:is(.smg-thread, .smg-threadlist):has(.smg-dock-pager-stack--mobile:not([hidden])) {
+                    --smg-dock-reserve: calc(var(--smg-dock-context-row) + var(--smg-dock-context-row) + var(--smg-dock-mobile-target) + var(--smg-dock-mobile-row) + 32px);
                 }
                 #smg-post-nav-wrapper {
                     left: 0;
@@ -6014,6 +6064,24 @@
                     stroke-width: 1.9 !important;
                     display: block !important;
                 }
+                .smg-dock-thread-bar:has(> .smg-dock-pager-stack--mobile:not([hidden])) {
+                    height: auto !important; min-height: 0 !important; flex-wrap: wrap;
+                }
+                .smg-dock-thread-bar > .smg-dock-pager-stack--mobile {
+                    flex: 0 0 100% !important; width: 100%; align-items: center; padding-block: var(--smg-sp-2);
+                }
+                .smg-dock-thread-bar .smg-dock-pager-stack--mobile .smg-dock-page-arrows { width: max-content; }
+                .smg-dock-thread-bar .smg-dock-pager-stack--mobile .smg-dock-page-arrows .smg-nav-btn {
+                    flex: 0 0 var(--smg-dock-mobile-target) !important;
+                    width: var(--smg-dock-mobile-target) !important;
+                    height: var(--smg-dock-mobile-target) !important;
+                }
+                html:not([data-smg-dock-labels="true"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:first-child .smg-nav-ico {
+                    transform: translateX(var(--smg-dock-arrow-shift));
+                }
+                html:not([data-smg-dock-labels="true"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:last-child .smg-nav-ico {
+                    transform: translateX(calc(0px - var(--smg-dock-arrow-shift)));
+                }
                 html[data-smg-dock-position="bottom"] #smg-post-nav-panel #smg-mobile-page-btn {
                     flex-basis: auto !important; min-width: max-content !important;
                     padding-inline: calc(min(var(--smg-sp-4) + var(--smg-dock-page-space),
@@ -6090,10 +6158,24 @@
                     display: flex !important; flex-direction: column; width: 100%;
                 }
                 html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-controls
-                    > :not(#smg-post-goto, #smg-post-sort-pop-trigger) { display: none !important; }
+                    > :not(.smg-dock-pager-stack, #smg-post-sort-pop-trigger) { display: none !important; }
                 html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-controls .smg-nav-btn {
                     flex: 0 0 auto; width: 100% !important; min-width: 0 !important;
                     height: var(--smg-dock-mobile-target) !important;
+                }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-pager-stack { width: 100%; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-arrows { width: max-content; align-self: center; }
+                html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-arrows .smg-nav-btn {
+                    flex: 0 0 var(--smg-dock-mobile-target) !important; width: var(--smg-dock-mobile-target) !important;
+                }
+                html[data-smg-dock-labels="true"]:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) .smg-dock-page-arrows .smg-nav-btn {
+                    height: auto !important; min-height: calc(var(--smg-dock-mobile-target) + 4px) !important;
+                }
+                html:not([data-smg-dock-labels="true"]):is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:first-child .smg-nav-ico {
+                    transform: translateX(var(--smg-dock-arrow-shift));
+                }
+                html:not([data-smg-dock-labels="true"]):is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel .smg-dock-page-arrows .smg-dock-page-arrow:last-child .smg-nav-ico {
+                    transform: translateX(calc(0px - var(--smg-dock-arrow-shift)));
                 }
                 html:is([data-smg-dock-position="left"], [data-smg-dock-position="right"]) #smg-post-nav-panel > .smg-nav-center {
                     flex-direction: column !important;
@@ -6540,6 +6622,51 @@
                 font-size: var(--smg-fs-12);
                 font-variant-numeric: tabular-nums;
             }
+            #smg-watched-sync-modal {
+                position: fixed;
+                inset: 0;
+                margin: auto;
+                box-sizing: border-box;
+                width: min(520px, calc(100% - var(--smg-sp-24)));
+                max-width: none;
+                max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--smg-sp-32));
+                padding: 0;
+                overflow: auto;
+                border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-sheet-r);
+                background: var(--smg-s1);
+                color: var(--smg-tx);
+                color-scheme: dark;
+                box-shadow: var(--smg-pop-shadow);
+            }
+            #smg-watched-sync-modal[open] { display: flex; flex-direction: column; }
+            #smg-watched-sync-modal::backdrop { background: var(--smg-scrim); }
+            .smg-wsync-head { display: flex; align-items: center; justify-content: space-between; gap: var(--smg-sp-12); padding: var(--smg-sp-14) var(--smg-sp-16); border-bottom: 1px solid var(--smg-bd); }
+            .smg-wsync-head h2 { margin: 0; font-size: var(--smg-fs-18); font-weight: 750; }
+            .smg-wsync-close { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--smg-btn-r); background: transparent; color: var(--smg-w-72); cursor: pointer; }
+            .smg-wsync-close:hover { background: var(--smg-w-08); color: var(--smg-tx); }
+            .smg-wsync-close svg { width: 18px; height: 18px; fill: none !important; }
+            .smg-wsync-body { display: grid; gap: var(--smg-sp-16); padding: var(--smg-sp-20) var(--smg-sp-16); }
+            .smg-wsync-body p { margin: 0; color: var(--smg-w-85); line-height: 1.5; }
+            .smg-wsync-progress { width: 100%; height: 6px; accent-color: var(--smg-link); }
+            .smg-wsync-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--smg-sp-8); padding: var(--smg-sp-12) var(--smg-sp-16); border-top: 1px solid var(--smg-bd); }
+            .smg-wsync-actions button, .smg-set-watched-actions button {
+                min-height: 40px;
+                padding: var(--smg-sp-6) var(--smg-sp-12);
+                border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-btn-r);
+                background: var(--smg-s2);
+                color: var(--smg-tx);
+                font: inherit;
+                cursor: pointer;
+            }
+            .smg-wsync-actions .smg-wsync-cancel, .smg-set-watched-actions .smg-set-watched-cancel { color: var(--smg-link); }
+            .smg-wsync-actions button:focus-visible, .smg-set-watched-actions button:focus-visible, .smg-wsync-close:focus-visible { outline: 2px solid var(--smg-link); outline-offset: 2px; }
+            .smg-set-watched-sync { padding: var(--smg-sp-14); }
+            .smg-set-watched-sync p { margin: 0; color: var(--smg-w-72); font-size: var(--smg-fs-13); line-height: 1.5; }
+            .smg-set-watched-date { margin-top: var(--smg-sp-6) !important; font-size: var(--smg-fs-12) !important; }
+            .smg-set-watched-actions { display: flex; flex-wrap: wrap; gap: var(--smg-sp-8); margin-top: var(--smg-sp-12); }
+            .smg-wsync-actions button[hidden], .smg-set-watched-actions button[hidden] { display: none; }
 
             @media (max-width: 600px) {
                 .smg-set-body { flex-direction: column; }
@@ -6550,6 +6677,9 @@
                 .smg-set-foot { flex-wrap: wrap; padding-inline: var(--smg-sp-10); }
                 .smg-set-q { font-size: var(--smg-fs-16); }
                 .smg-set-action-card { flex-wrap: wrap; }
+                #smg-watched-sync-modal { width: calc(100% - var(--smg-sp-16)); border-radius: var(--smg-sheet-r); }
+                .smg-wsync-actions { justify-content: stretch; }
+                .smg-wsync-actions button { flex: 1 1 auto; }
             }
             @media (prefers-reduced-motion: reduce) {
                 .smg-switch, .smg-switch::after, .smg-set-btn-danger { transition: none; }
@@ -8307,6 +8437,24 @@
                 overflow: hidden !important;
                 background: var(--smg-s2) !important;
                 min-height: 160px;
+            }
+            .smg-watched-sync-status {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: var(--smg-sp-8);
+                padding: var(--smg-sp-10) var(--smg-sp-14);
+                color: var(--smg-w-70);
+                font-size: var(--smg-fs-12);
+            }
+            .smg-watched-sync-status.is-error { color: var(--smg-link); }
+            .smg-watched-sync-status button {
+                border: 0;
+                padding: var(--smg-sp-4) var(--smg-sp-8);
+                border-radius: var(--smg-r-6);
+                color: var(--smg-link);
+                background: var(--smg-w-06);
+                cursor: pointer;
             }`;
 
     // listing/css-thread-cards.js
@@ -11297,7 +11445,7 @@
     //   - bookmarks: keyPath 'postId'
     // =========================================================
     const FDB_NAME = 'smg-feed';
-    const FDB_VERSION = 8;
+    const FDB_VERSION = 9;
     let fdbPromise = null;
 
     function fdbOpen() {
@@ -11353,6 +11501,11 @@
                 // Store bookmarks
                 if (!db.objectStoreNames.contains('bookmarks')) {
                     db.createObjectStore('bookmarks', { keyPath: 'postId' });
+                }
+                if (!db.objectStoreNames.contains('watchedRows')) {
+                    const s = db.createObjectStore('watchedRows', { keyPath: 'key' });
+                    s.createIndex('site', 'site');
+                    s.createIndex('latest_post_id', 'latest_post_id');
                 }
                 // v8: posts em cache passam a ter UM formato (snake_case) → descarta só o cache de posts.
                 // A lista de seguidos e os salvos ficam intactos; só as marcas de sync (saved_pages/last_sync_at)
@@ -11503,6 +11656,24 @@
         })).catch(() => []);
     }
 
+    function dbTimelineGetByPostIds(postIds) {
+        const ids = Array.from(new Set((postIds || []).map(id => String(id || '')).filter(id => /^\d+$/.test(id))));
+        if (!ids.length) return Promise.resolve([]);
+        return fdbOpen().then(db => new Promise((resolve, reject) => {
+            const tx = db.transaction('timeline', 'readonly');
+            const store = tx.objectStore('timeline');
+            const rows = [];
+            const keys = ids.flatMap(id => [id, Number(id)]);
+            keys.forEach(key => {
+                const req = store.get(key);
+                req.onsuccess = () => { if (req.result) rows.push(req.result); };
+            });
+            tx.oncomplete = () => resolve(rows);
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('timeline-read-aborted'));
+        })).catch(() => []);
+    }
+
     function dbTimelinePutPosts(posts) {
         if (!posts || !posts.length) return Promise.resolve(0);
         return fdbOpen().then(db => new Promise((resolve, reject) => {
@@ -11516,6 +11687,71 @@
 
     function dbTimelineCount() {
         return fdbStore('timeline', 'readonly').then(st => fdbReq(st.count())).catch(() => 0);
+    }
+
+    // Complete /watched snapshots are isolated by forum host and generation. The active
+    // generation changes only after every native page has been read and stored.
+    function dbWatchedRowsGetAll(site, generation) {
+        return fdbOpen().then(db => new Promise((resolve, reject) => {
+            const tx = db.transaction('watchedRows', 'readonly');
+            const req = tx.objectStore('watchedRows').index('site').getAll(site);
+            req.onsuccess = () => resolve((req.result || []).filter(row => !generation || row.generation === generation));
+            req.onerror = () => reject(req.error);
+        }));
+    }
+
+    function dbWatchedRowsPutBatch(rows) {
+        if (!rows || !rows.length) return Promise.resolve(0);
+        return fdbOpen().then(db => new Promise((resolve, reject) => {
+            const tx = db.transaction('watchedRows', 'readwrite');
+            const store = tx.objectStore('watchedRows');
+            rows.forEach(row => { if (row && row.key) store.put(row); });
+            tx.oncomplete = () => resolve(rows.length);
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('watched-rows-write-aborted'));
+        }));
+    }
+
+    function dbWatchedRowsGetByLatestPosts(site, generation, postIds) {
+        const ids = Array.from(new Set((postIds || []).map(String).filter(id => /^\d+$/.test(id))));
+        if (!ids.length) return Promise.resolve([]);
+        const indexedLookup = fdbOpen().then(db => new Promise((resolve, reject) => {
+            const tx = db.transaction('watchedRows', 'readonly');
+            const index = tx.objectStore('watchedRows').index('latest_post_id');
+            const rows = [];
+            ids.forEach(id => {
+                const req = index.getAll(id);
+                req.onsuccess = () => (req.result || []).forEach(row => {
+                    if (row.site === site && row.generation === generation) rows.push(row);
+                });
+            });
+            tx.oncomplete = () => resolve(rows);
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('watched-row-read-aborted'));
+        })).catch(() => []);
+        return indexedLookup.then(rows => {
+            if (rows.length) return rows;
+            // Older IndexedDB implementations or a stale store upgrade may lack a usable index;
+            // keep the exact ID join by scanning only the active complete snapshot on that miss.
+            const wanted = new Set(ids);
+            return dbWatchedRowsGetAll(site, generation).then(all => all.filter(row => wanted.has(String(row.latest_post_id || ''))));
+        }).catch(() => []);
+    }
+
+    function dbWatchedRowsKeepGeneration(site, generation) {
+        return fdbOpen().then(db => new Promise((resolve, reject) => {
+            const tx = db.transaction('watchedRows', 'readwrite');
+            const cursor = tx.objectStore('watchedRows').index('site').openCursor(IDBKeyRange.only(site));
+            cursor.onsuccess = () => {
+                const row = cursor.result;
+                if (!row) return;
+                if (row.value.generation !== generation) row.delete();
+                row.continue();
+            };
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('watched-rows-cleanup-aborted'));
+        })).catch(() => {});
     }
 
     function dbTimelinePrune(cutoff) {
@@ -11591,9 +11827,18 @@
 
     function dbClearFollowed() {
         return fdbOpen().then(db => new Promise((resolve, reject) => {
-            const tx = db.transaction(['followed', 'meta'], 'readwrite');
+            const tx = db.transaction(['followed', 'meta', 'watchedRows'], 'readwrite');
             tx.objectStore('followed').clear();
+            tx.objectStore('watchedRows').clear();
             tx.objectStore('meta').delete('lastFollowedFullSync');
+            const meta = tx.objectStore('meta');
+            const cur = meta.openCursor();
+            cur.onsuccess = () => {
+                const c = cur.result;
+                if (!c) return;
+                if (String(c.value.key).startsWith('watched-index:')) c.delete();
+                c.continue();
+            };
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
         }));
@@ -11601,8 +11846,9 @@
 
     function dbClearAllData() {
         return fdbOpen().then(db => new Promise(resolve => {
-            const tx = db.transaction(['timeline', 'followed', 'meta'], 'readwrite');
+            const tx = db.transaction(['timeline', 'followed', 'meta', 'watchedRows'], 'readwrite');
             tx.objectStore('timeline').clear();
+            tx.objectStore('watchedRows').clear();
             const fStore = tx.objectStore('followed');
             const cur = fStore.openCursor();
             cur.onsuccess = () => {
@@ -11615,7 +11861,15 @@
                     c.continue();
                 }
             };
-            ['lastSync', 'lastDeepSync', 'backfillDone', 'lastTimelineRunTs'].forEach(k => tx.objectStore('meta').delete(k));
+            const meta = tx.objectStore('meta');
+            ['lastSync', 'lastDeepSync', 'backfillDone', 'lastTimelineRunTs'].forEach(k => meta.delete(k));
+            const curMeta = meta.openCursor();
+            curMeta.onsuccess = () => {
+                const c = curMeta.result;
+                if (!c) return;
+                if (String(c.value.key).startsWith('watched-index:')) c.delete();
+                c.continue();
+            };
             tx.oncomplete = () => resolve();
             tx.onerror = () => resolve();
         })).catch(() => {});
@@ -11818,11 +12072,21 @@
         function drain(max) {
             let pages = 0;
             const step = () => {
-                if (disposed || cursor == null || (max && pages >= max)) return { complete: !failed };
+                if (disposed) return { complete: false };
+                if (cursor == null) return { complete: !failed };
+                if (max && pages >= max) return { complete: false };
+                if (busy) return new Promise(resolve => {
+                    const wait = () => {
+                        if (disposed) resolve({ complete: false, pages });
+                        else if (!busy) resolve(step());
+                        else setTimeout(wait, 40);
+                    };
+                    wait();
+                });
                 pages++;
                 return more().then(step);
             };
-            return Promise.resolve().then(step);
+            return Promise.resolve().then(step).then(result => ({ complete: result.complete, pages }));
         }
         function dispose() {
             disposed = true;
@@ -12047,6 +12311,11 @@
         // página SEM paginação não ganha uma depois do load: marca como "resolvido" senão a detecção
         // inteira (querySelectors + readPageJump) re-roda TODO frame de processAll, pra sempre
         const settle = () => { if (document.readyState === 'complete') infScrollBound = true; };
+        if (/\/watched\/threads(?:\/|$)/.test(location.pathname)) {
+            infScrollBound = true;
+            hideWatchedPagination();
+            return;
+        }
 
         // contexto detectado por DOM (URLs de fórum do socialmediagirls não têm /forums/, ex.: /youtubers/)
         let container, itemSelector, fetchScope, keyOf = null;   // keyOf: dedup por thread (article view repete sticky por página)
@@ -12067,12 +12336,6 @@
             container = pick(document);
             itemSelector = '.structItem--thread';
             fetchScope = doc => pick(doc) || doc;
-            if (/\/watched\/threads(?:\/|$)/.test(location.pathname)) {
-                // seguidas: mesma lista, + ingestão de cada página no followed e a decoração própria das linhas
-                keyOf = el => { const a = el.querySelector('.structItem-title a[href*="/threads/"]'); return a ? a.getAttribute('href').replace(/\/(unread|latest|page-\d+|post-\d+).*$/, '').replace(/\/$/, '') : null; };
-                onPage = doc => ingestWatchedPageToFollowed(doc);
-                decorate = decorateWatchedThreadRow;
-            }
         } else if (document.querySelector('.smg-article-grid')) {
             // article view (forum_view_type_article): cards já movidos pro nosso grid; anexa os da próxima página nele
             container = document.querySelector('.smg-article-grid');
@@ -12151,6 +12414,12 @@
             const items = fetchScope(doc).querySelectorAll(itemSelector);
             if (!items.length) return { next: null, added: 0 };
             const num = pageNumOf(url) || (lastNum + 1);
+            if (onWatchedPage() && keyOf) {
+                container.querySelectorAll(itemSelector).forEach(existingItem => {
+                    const existingKey = keyOf(existingItem);
+                    if (existingKey) seen.add(existingKey);
+                });
+            }
 
             // separador como <li> se o container for lista (ol/ul), senão <div>
             const sep = document.createElement(/^(OL|UL)$/.test(container.tagName) ? 'li' : 'div');
@@ -12196,7 +12465,6 @@
             enabled,
             listen: false,
         });
-
         // ---- sincroniza o paginador com o que está na tela (URL + número da dock + "X of Y") ----
         const syncPage = makePagerSync(startPage, originalUrl);
 
@@ -15619,6 +15887,29 @@
         let listSortTxt = null, listSortTxtM = null;
         const btnGoto = makeDockButton({ id: 'smg-post-goto', icon: ICONS.layers, label: 'Page navigation' });
         const btnMobilePageBtn = makeDockButton({ id: 'smg-mobile-page-btn', icon: ICONS.layers, label: 'Page navigation' });
+        const btnPagePrev = makeDockLink({ id: 'smg-dock-page-prev', icon: ICONS.pagePrev, label: 'Prev page', href: location.href });
+        const btnPageNext = makeDockLink({ id: 'smg-dock-page-next', icon: ICONS.pageNext, label: 'Next page', href: location.href });
+        const btnPagePrevM = makeDockLink({ id: 'smg-dock-page-prev-m', icon: ICONS.pagePrev, label: 'Prev page', href: location.href });
+        const btnPageNextM = makeDockLink({ id: 'smg-dock-page-next-m', icon: ICONS.pageNext, label: 'Next page', href: location.href });
+        const pageArrowLinks = [btnPagePrev, btnPageNext, btnPagePrevM, btnPageNextM];
+        pageArrowLinks.forEach(link => link.classList.add('smg-dock-page-arrow'));
+        const desktopPageArrows = document.createElement('div');
+        desktopPageArrows.className = 'smg-dock-page-arrows';
+        desktopPageArrows.append(btnPagePrev, btnPageNext);
+        const desktopPagerStack = document.createElement('div');
+        desktopPagerStack.className = 'smg-dock-pager-stack';
+        desktopPagerStack.append(btnGoto, desktopPageArrows);
+        const mobilePageArrows = document.createElement('div');
+        mobilePageArrows.className = 'smg-dock-page-arrows';
+        mobilePageArrows.append(btnPagePrevM, btnPageNextM);
+        const mobilePagerStack = document.createElement('div');
+        mobilePagerStack.className = 'smg-dock-pager-stack smg-dock-pager-stack--mobile';
+        mobilePagerStack.append(btnMobilePageBtn, mobilePageArrows);
+        pageArrowLinks.forEach(link => link.addEventListener('click', event => {
+            if (!link.hasAttribute('href') || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            dockGo(link.href);
+        }));
         const pageTriggers = [btnGoto, btnMobilePageBtn];
         pageTriggers.forEach(trigger => {
             trigger.classList.add('smg-dock-page-trigger');
@@ -15687,6 +15978,18 @@
         }
 
         function paintDockPager() {
+            desktopPagerStack.hidden = !pageJump;
+            mobilePagerStack.hidden = !pageJump;
+            pageArrowLinks.forEach((link, index) => {
+                const isPrev = index % 2 === 0;
+                const n = pageJump && (isPrev ? pageJump.current - 1 : pageJump.current + 1);
+                const url = n && n >= 1 && n <= pageJump.max ? jumpUrl(n) : '';
+                if (url) link.setAttribute('href', url);
+                else link.removeAttribute('href');
+                link.hidden = !pageJump;
+                link.setAttribute('aria-disabled', String(!url));
+                link.tabIndex = url ? 0 : -1;
+            });
             pageTriggers.forEach(trigger => {
                 trigger.hidden = !pageJump;
                 trigger.disabled = !pageJump;
@@ -15975,7 +16278,7 @@
         });
         const contextBar = document.createElement('div');
         contextBar.className = 'smg-dock-thread-bar';
-        contextBar.append(btnUpM, btnDownM, btnMobilePageBtn, btnPostSortPopM, btnListSortM, btnListFilterM, btnViewToggleM, btnMediaM, btnWatchM, btnThreadMoreM);
+        contextBar.append(btnUpM, btnDownM, btnPostSortPopM, btnListSortM, btnListFilterM, btnViewToggleM, btnMediaM, btnWatchM, btnThreadMoreM, mobilePagerStack);
 
         const dockCaptions = [
             [btnSheet, 'Options'], [btnHome, 'Home'], [btnTimeline, 'Feed'],
@@ -15984,6 +16287,8 @@
             [btnPostSortPop, 'Sort'], [btnPostSortPopM, 'Sort'], [btnListFilter, 'Filter'], [btnListFilterM, 'Filter'],
             [btnListSort, 'Sort'], [btnListSortM, 'Sort'], [btnViewToggle, 'View'], [btnViewToggleM, 'View'],
             [btnThreadMore, 'More'], [btnThreadMoreM, 'More'],
+            [btnPagePrev, 'Prev page'], [btnPageNext, 'Next page'],
+            [btnPagePrevM, 'Prev page'], [btnPageNextM, 'Next page'],
         ];
         dockCaptions.forEach(([button, label]) => {
             if (!button) return;
@@ -16002,7 +16307,7 @@
                 // seguir + mídia (galeria/feed) — a mídia saiu do cabeçalho fixo do tópico e mora aqui
                 const actionsGroup = makeGroup(btnWatch, btnMedia, btnThreadMore);
                 actionsGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-thread-actions';
-                const pagenavGroup = makeGroup(btnPostSortPop, btnGoto);
+                const pagenavGroup = makeGroup(btnPostSortPop, desktopPagerStack);
                 pagenavGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-page-controls';
                 const scrollGroup = makeGroup(btnUp, btnDown);
                 scrollGroup.className = 'smg-nav-group smg-side--desktop-only';
@@ -16016,7 +16321,7 @@
                     scrollGroup
                 );
             } else {
-                const listBtns = [btnGoto, btnListFilter, btnListSort, btnViewToggle];
+                const listBtns = [desktopPagerStack, btnListFilter, btnListSort, btnViewToggle];
                 const listGroup = makeGroup(...listBtns.filter(Boolean));
                 listGroup.className = 'smg-nav-group smg-side--desktop-only smg-dock-page-controls';
                 panel.replaceChildren(btnSettings, makeDivider(), contextBar, centralGroup, makeDivider(), listGroup);
@@ -17793,6 +18098,10 @@
                 </div>
                 <button type="button" class="smg-set-btn-danger smg-btn-clear-followed">${IS_PT ? 'Limpar Seguidos' : 'Clear Followed'}</button>
             </div>`;
+        const watchedSyncSettingsHtml = '<div class="smg-set-watched-sync" data-q="' + qAttr(i18n('Sync followed threads') + ' ' + i18n('Show saved sync status and update the complete followed list.')) + '">' +
+            '<p class="smg-set-watched-state" role="status" aria-live="polite"></p><p class="smg-set-watched-date"></p>' +
+            '<div class="smg-set-watched-actions"><button type="button" class="smg-set-btn smg-set-watched-run">' + i18n('Sync now') + '</button>' +
+            '<button type="button" class="smg-set-btn smg-set-watched-cancel" hidden>' + i18n('Cancel sync') + '</button></div></div>';
         const versionHtml = '<dl class="smg-set-version" data-q="' + qAttr(i18n('About') + ' ' + i18n('Version')) + '">' +
             '<dt class="smg-set-label">' + i18n('Version') + '</dt><dd class="smg-set-ver"></dd></dl>';
         const SET_SECTIONS = SETTINGS_META.concat({ section: 'About', groups: [{ html: versionHtml }] });
@@ -17827,6 +18136,7 @@
             '<section class="smg-set-sec" id="smg-settings-section-' + i + '"' + (i === 0 ? '' : ' hidden') + '>' +
                 '<h3 class="smg-set-sectitle">' + i18n(s.section) + '</h3>' +
                 s.groups.map(setGroup).join('') +
+                (s.section === 'Threads' ? setGroup({ title: 'Followed list', html: watchedSyncSettingsHtml }) : '') +
                 (s.section === 'Feed' ? setGroup({ title: 'Local data', html: dbActionsHtml }) : '') +
             '</section>').join('');
         settingsModal.innerHTML =
@@ -17877,6 +18187,34 @@
             if (sheet) sheet.classList.remove('open');
             settingsModal.showModal();
             smgModalOpen(settingsModal, hideSettings, sheet);
+            updateWatchedSyncSettings();
+        }
+
+        function updateWatchedSyncSettings() {
+            const state = settingsModal.querySelector('.smg-set-watched-state');
+            const date = settingsModal.querySelector('.smg-set-watched-date');
+            const run = settingsModal.querySelector('.smg-set-watched-run');
+            const cancel = settingsModal.querySelector('.smg-set-watched-cancel');
+            watchedSyncInfo().then(info => {
+                const active = info.state === 'loading';
+                let label;
+                if (active) label = info.message || i18n('Syncing followed threads');
+                else if (info.state === 'error' || info.state === 'partial') label = info.message || i18n('Sync incomplete; retry to resume.');
+                else if (info.complete) label = i18n('Complete saved list') + ' · ' + info.rowCount;
+                else label = i18n('Not synced yet');
+                state.textContent = label;
+                date.textContent = info.syncedAt
+                    ? i18n('Last complete sync') + ': ' + new Date(info.syncedAt).toLocaleString()
+                    : i18n('No complete sync is saved yet.');
+                run.disabled = active;
+                run.textContent = i18n(active ? 'Syncing…' : info.state === 'error' || info.state === 'partial' ? 'Retry sync' : 'Sync now');
+                cancel.hidden = !active;
+            }).catch(() => {
+                state.textContent = i18n('Sync status unavailable.');
+                date.textContent = i18n('No complete sync is saved yet.');
+                run.disabled = false;
+                cancel.hidden = true;
+            });
         }
 
         const setupSettings = () => {
@@ -17921,6 +18259,13 @@
             settingsModal.querySelector('.smg-set-ver').textContent = version ? 'v' + version : i18n('Unavailable');
             // Settings persist as they change. Applying reloads features that initialize at startup.
             settingsModal.querySelector('.smg-set-x').addEventListener('click', closeSettings);
+            settingsModal.querySelector('.smg-set-watched-run').addEventListener('click', event => {
+                if (watchedSyncIsActive()) return;
+                openWatchedSyncDialog(event.currentTarget);
+                syncWatchedThreads(true);
+            });
+            settingsModal.querySelector('.smg-set-watched-cancel').addEventListener('click', cancelWatchedSync);
+            document.addEventListener('smg:watched-sync', updateWatchedSyncSettings);
             settingsModal.querySelector('.smg-set-hide-dock').addEventListener('click', () => {
                 closeSettings();
                 hideDock();
@@ -18019,11 +18364,25 @@
             const sortBody = sortPop ? sortPop.querySelector('.smg-sort-body') : null;
             let lfLoaded = false, lfData = null;
             let clientFilterQuery = '';
+            let watchedIndexComplete = false;
+            let watchedIndexFlight = null;
             const activeClientBadges = new Set();
             let clientBadgeMultiselect = null;
             const serverPrefixMap = new Map();
             let currentSortDir = 'desc';
             let currentLastDays = '0';
+
+            document.addEventListener('smg:watched-index-invalidated', () => {
+                watchedIndexComplete = false;
+                const state = listFilterPop && listFilterPop.querySelector('.smg-lf-index-state');
+                if (state) state.textContent = i18n('Partial list: some followed pages may not be loaded.');
+            });
+            document.addEventListener('smg:watched-sync', event => {
+                if (!event.detail || event.detail.state !== 'complete') return;
+                watchedIndexComplete = true;
+                const state = listFilterPop && listFilterPop.querySelector('.smg-lf-index-state');
+                if (state) state.textContent = i18n('All followed pages are loaded.');
+            });
 
             const lfRow = label => {
                 const row = document.createElement('div');
@@ -18134,6 +18493,10 @@
 
                 const listContainer = getThreadListContainer();
                 if (!listContainer) return;
+                if (/\/watched\/threads(?:\/|$)/.test(location.pathname) && watchedVirtualCount() != null) {
+                    watchedVirtualSetSort(currentSortOrder, direction || currentSortDir, { scrollToTop: true });
+                    return;
+                }
                 const items = Array.from(listContainer.querySelectorAll(LIST_ITEM_SELECTOR));
                 if (items.length < 2) return;
                 const activeOrder = order || currentSortOrder;
@@ -18267,7 +18630,13 @@
             function getPageBadges() {
                 const badgeMap = new Map();
                 const container = getThreadListContainer();
-                const items = container ? Array.from(container.querySelectorAll(LIST_ITEM_SELECTOR)) : [];
+                const virtualBadges = /\/watched\/threads(?:\/|$)/.test(location.pathname) && watchedVirtualGetBadges();
+                const items = virtualBadges ? [] : (container ? Array.from(container.querySelectorAll(LIST_ITEM_SELECTOR)) : []);
+                (virtualBadges || []).forEach(b => {
+                    const name = (b.name || '').trim();
+                    const key = normalizeTag(name);
+                    if (name && key && !badgeMap.has(key)) badgeMap.set(key, Object.assign({}, b));
+                });
                 items.forEach(row => {
                     const bList = listItemMeta(row).badges;
                     bList.forEach(b => {
@@ -18293,12 +18662,22 @@
                 return Array.from(badgeMap.values());
             }
 
-            function applyLocalFilter() {
+            function applyLocalFilter(userInitiated) {
                 const container = getThreadListContainer();
                 if (!container) return;
-                const items = Array.from(container.querySelectorAll(LIST_ITEM_SELECTOR));
                 const q = clientFilterQuery.toLowerCase().trim();
                 const activeSelectedTags = new Set(Array.from(activeClientBadges).map(normalizeTag));
+                if (/\/watched\/threads(?:\/|$)/.test(location.pathname) && watchedVirtualCount() != null) {
+                    const total = watchedVirtualCount();
+                    const visible = watchedVirtualSetFilter(q, activeSelectedTags, { scrollToTop: !!userInitiated });
+                    const countText = visible === total
+                        ? (IS_PT ? `${total} tópicos` : `${total} threads`)
+                        : (IS_PT ? `${visible} de ${total} tópicos` : `${visible} of ${total} threads`);
+                    const popCount = listFilterPop && listFilterPop.querySelector('.smg-lf-counter');
+                    if (popCount) popCount.textContent = countText;
+                    return;
+                }
+                const items = Array.from(container.querySelectorAll(LIST_ITEM_SELECTOR));
 
                 let visible = 0;
                 items.forEach(row => {
@@ -18386,15 +18765,25 @@
                 const topRow = document.createElement('div');
                 topRow.className = 'smg-lf-headrow';
                 const container = getThreadListContainer();
-                const totalItems = container ? container.querySelectorAll(LIST_ITEM_SELECTOR).length : 0;
+                const virtualCount = /\/watched\/threads(?:\/|$)/.test(location.pathname) ? watchedVirtualCount() : null;
+                const totalItems = virtualCount == null ? (container ? container.querySelectorAll(LIST_ITEM_SELECTOR).length : 0) : virtualCount;
                 topRow.innerHTML = `
                     <span class="smg-lf-counter">${IS_PT ? `${totalItems} tópicos` : `${totalItems} threads`}</span>
                     <button type="button" class="smg-lf-reset-btn">${i18n('Clear filters')}</button>
                 `;
                 lfBody.appendChild(topRow);
+                if (/\/watched\/threads(?:\/|$)/.test(location.pathname)) {
+                    const state = document.createElement('div');
+                    state.className = 'smg-lf-index-state';
+                    state.textContent = watchedIndexComplete
+                        ? i18n('All followed pages are loaded.')
+                        : i18n('Partial list: some followed pages may not be loaded.');
+                    lfBody.appendChild(state);
+                }
 
                 // Search row (instant search input)
-                const sRow = lfRow(i18n('Search in page'));
+                const searchingWatched = /\/watched\/threads(?:\/|$)/.test(location.pathname);
+                const sRow = lfRow(searchingWatched ? i18n('Search all followed threads') : i18n('Search in page'));
                 const sInput = document.createElement('input');
                 sInput.type = 'text';
                 sInput.className = 'smg-lf-input';
@@ -18405,7 +18794,7 @@
 
                 sInput.addEventListener('input', () => {
                     clientFilterQuery = sInput.value;
-                    applyLocalFilter();
+                    applyLocalFilter(true);
                 });
 
                 // Multiselect dropdown de Badges & Tags
@@ -18415,7 +18804,7 @@
                     activeBadges: activeClientBadges,
                     placeholder: i18n('Search tags…'),
                     buttonLabel: IS_PT ? 'Filtrar por Badges / Tags' : 'Filter by Badges / Tags',
-                    onChange: () => applyLocalFilter()
+                    onChange: () => applyLocalFilter(true)
                 });
                 bRow.appendChild(clientBadgeMultiselect);
                 lfBody.appendChild(bRow);
@@ -18428,7 +18817,7 @@
                     if (clientBadgeMultiselect && typeof clientBadgeMultiselect.reset === 'function') {
                         clientBadgeMultiselect.reset();
                     }
-                    applyLocalFilter();
+                    applyLocalFilter(true);
                 });
 
                 i18nDom(lfBody);
@@ -18497,7 +18886,7 @@
                 lfBody.appendChild(sRow);
                 sInput.addEventListener('input', () => {
                     clientFilterQuery = sInput.value;
-                    applyLocalFilter();
+                    applyLocalFilter(true);
                 });
 
                 // Em destaque (toggle)
@@ -18619,8 +19008,12 @@
             function loadListFilter(forceSort) {
                 if (lfLoaded) {
                     if (location.pathname.includes('/watched/') || location.pathname.includes('/bookmarks') || !document.querySelector('.filterBar-menuTrigger')) {
-                        buildClientListFilter();
-                        buildSortPop();
+                        if (/\/watched\/threads(?:\/|$)/.test(location.pathname) && !watchedIndexComplete) {
+                            loadWatchedListForFilter();
+                        } else {
+                            buildClientListFilter();
+                            buildSortPop();
+                        }
                     } else if (forceSort) {
                         buildSortPop();
                     }
@@ -18628,8 +19021,8 @@
                 }
                 lfLoaded = true;
                 if (location.pathname.includes('/watched/') || location.pathname.includes('/bookmarks') || !document.querySelector('.filterBar-menuTrigger')) {
-                    buildClientListFilter();
-                    buildSortPop();
+                    if (/\/watched\/threads(?:\/|$)/.test(location.pathname)) loadWatchedListForFilter();
+                    else { buildClientListFilter(); buildSortPop(); }
                     return;
                 }
                 const url = document.querySelector('.filterBar .menu[data-href]')?.getAttribute('data-href');
@@ -18648,6 +19041,31 @@
                         if (!tryBuild(form)) loadViaNative();
                     })
                     .catch(err => { console.warn('[smg] erro no fetch do filtro', err); loadViaNative(); });
+            }
+
+            function loadWatchedListForFilter() {
+                if (watchedIndexFlight) return watchedIndexFlight;
+                if (!lfBody || typeof drainWatchedThreads !== 'function') {
+                    watchedIndexComplete = false;
+                    buildClientListFilter();
+                    buildSortPop();
+                    return Promise.resolve();
+                }
+                lfBody.replaceChildren();
+                const status = document.createElement('div');
+                status.className = 'smg-lf-index-state';
+                status.textContent = i18n('Loading all followed pages…');
+                lfBody.appendChild(status);
+                watchedIndexFlight = drainWatchedThreads().then(result => {
+                    watchedIndexComplete = !!(result && result.complete);
+                    buildClientListFilter();
+                    buildSortPop();
+                }).catch(() => {
+                    watchedIndexComplete = false;
+                    buildClientListFilter();
+                    buildSortPop();
+                }).then(() => { watchedIndexFlight = null; });
+                return watchedIndexFlight;
             }
 
             if (btnListFilter) {
@@ -20615,6 +21033,16 @@
         });
     }
 
+    // The home already identifies these XenForo ad units. Mark only their non-category
+    // listing wrapper so asynchronously inserted ads cannot leave a blank block.
+    function markForumAdBlocks() {
+        if (!document.documentElement.classList.contains('smg-threadlist')) return;
+        document.querySelectorAll('.block:not(.block--category):not(.smg-ad-block)').forEach(block => {
+            const directAd = block.querySelector(':scope > .block-container > .block-body > .samCodeUnit, :scope > .block-container > .block-body > .samLinkUnit, :scope > .block-container > .samCodeUnit, :scope > .block-container > .samLinkUnit');
+            if (directAd) block.classList.add('smg-ad-block');
+        });
+    }
+
     // ===== badges REATIVOS: topbar + dock acompanham o contador nativo do XF (alertas) AO VIVO =====
     // o XF muda data-badge em .p-navgroup-link--alerts ao marcar lido / chegar alerta; observamos e re-sincronizamos
     // os badges da topbar e da dock — sem precisar de F5.
@@ -20912,6 +21340,7 @@
         /^asmr\b/i,
         /^cam\s*girls?\b/i,
         /^celebrit(y|ies)\b/i,
+        /^femboys?\b/i,
         /^foot\s*fetish\b/i,
         /^hotwives?\b/i,
         /^male\b/i,
@@ -21089,6 +21518,18 @@
             else if (bucket === 'discussions') discussionsNodes.push(node);
             else categoriesNodes.push(node);
         });
+
+        // Femboy is a prefix in SimpCity's Trans Requests forum, not a native node.
+        // Add its verified native filter URL to this forum's category hub only.
+        if (document.documentElement.classList.contains('smg-sc')) {
+            let femboyNode = document.querySelector('.smg-home-femboy');
+            if (!femboyNode) {
+                femboyNode = document.createElement('div');
+                femboyNode.className = 'node node--forum smg-home-femboy';
+                femboyNode.innerHTML = '<div class="node-body"><span class="node-icon" aria-hidden="true"></span><div class="node-main"><h3 class="node-title"><a href="/forums/trans-requests.39/?prefix_id[0]=53">Femboy</a></h3></div></div>';
+            }
+            categoriesNodes.push(femboyNode);
+        }
 
         const keyOf = n => ((n.querySelector('.node-title') || {}).textContent || '').trim().toLowerCase();
         const sortAlpha = arr => arr.sort((a, b) => keyOf(a).localeCompare(keyOf(b), 'pt', { numeric: true, sensitivity: 'base' }));
@@ -22586,6 +23027,7 @@
                 if (path) {
                     dbFollowedDelete(path);
                     followedSet.delete(path);
+                    if (typeof invalidateWatchedIndexSnapshot === 'function') invalidateWatchedIndexSnapshot();
                 }
                 toast((IS_PT ? 'Deixou de seguir: ' : 'Unfollowed: ') + (title || (IS_PT ? 'Tópico' : 'Thread')));
                 if (opts.onUnfollowed) opts.onUnfollowed();
@@ -22601,6 +23043,7 @@
                         return dbFollowedUpsert(rec);
                     });
                     followedSet.add(path);
+                    if (typeof invalidateWatchedIndexSnapshot === 'function') invalidateWatchedIndexSnapshot();
                 }
                 toast((IS_PT ? 'Seguindo: ' : 'Following: ') + title);
             }
@@ -22739,6 +23182,675 @@
     // Exposes: followedSet, fetchWatchedDoc, fetchAndIngestFollowed, streamAllWatchedPages, buildFilterBars.
     // Depends on: feed/06b-feed-db, thread/17a-filterbar, core/06-helpers.
     let followedSet = new Set();
+    let watchedListCompleteFor = '';
+    let watchedIngestFailed = false;
+    let watchedSyncFlight = null;
+    let watchedSyncController = null;
+    let watchedIndexBooted = false;
+    let watchedMutationEpoch = 0;
+    let watchedSyncState = { state: 'idle', message: '', pages: 0, rows: 0, lastCompleteAt: 0 };
+    let watchedSyncDialog = null;
+    let watchedSyncDialogTrigger = null;
+    const WATCHED_INDEX_MAX_PAGES = 200;
+    function watchedIndexAccountScope() {
+        const userId = (document.documentElement.getAttribute('data-user-id') || '').trim();
+        if (/^\d+$/.test(userId)) return 'id-' + userId;
+        if (!isLoggedIn()) return 'guest';
+        const userLink = document.querySelector('.p-navgroup-link--user');
+        const identity = [
+            userId,
+            userLink && userLink.getAttribute('href') || '',
+            userLink && userLink.querySelector('img') && userLink.querySelector('img').getAttribute('src') || '',
+        ].join('|');
+        if (identity !== '||') {
+            let hash = 2166136261;
+            for (let i = 0; i < identity.length; i++) hash = Math.imul(hash ^ identity.charCodeAt(i), 16777619);
+            return 'profile-' + (hash >>> 0).toString(36);
+        }
+        const storageKey = 'smg-watched-account:' + location.hostname.toLowerCase();
+        try {
+            let token = sessionStorage.getItem(storageKey);
+            if (!token) {
+                token = 'session-' + Math.random().toString(36).slice(2, 12);
+                sessionStorage.setItem(storageKey, token);
+            }
+            return token;
+        } catch (_) {
+            return 'session-' + Math.random().toString(36).slice(2, 12);
+        }
+    }
+    const watchedIndexSite = () => location.hostname.toLowerCase() + '|' + watchedIndexAccountScope();
+    const watchedIndexMetaKey = site => 'watched-index:' + site;
+
+    function invalidateWatchedIndexSnapshot() {
+        watchedMutationEpoch++;
+        const site = watchedIndexSite();
+        const key = watchedIndexMetaKey(site);
+        return dbMetaGet(key).then(snapshot => {
+            if (!snapshot || !snapshot.complete) return false;
+            return dbMetaSet(key, Object.assign({}, snapshot, { complete: false, invalidatedAt: Date.now() })).then(() => {
+                watchedStatus(i18n('Partial list: some followed pages may not be loaded.'), 'partial', true);
+                document.dispatchEvent(new CustomEvent('smg:watched-index-invalidated'));
+                return true;
+            });
+        }).catch(() => false);
+    }
+
+    function drainWatchedThreads() {
+        const site = watchedIndexSite();
+        return dbMetaGet(watchedIndexMetaKey(site)).then(snapshot => {
+            if (snapshot && snapshot.complete && snapshot.generation) {
+                return renderWatchedSnapshot(snapshot).then(rendered => rendered
+                    ? { complete: true, cached: true, pages: snapshot.pageCount || 0, rows: snapshot.rowCount || 0 }
+                    : { complete: false, cached: false, pages: 0, rows: 0 });
+            }
+            return watchedSyncFlight || { complete: false, cached: false, pages: 0, rows: 0 };
+        }).catch(() => ({ complete: false, cached: false, pages: 0, rows: 0 }));
+    }
+
+    function watchedListContainer() {
+        return document.querySelector('.structItemContainer-group.js-threadList')
+            || document.querySelector('.structItemContainer.smg-tl-grid')
+            || document.querySelector('.structItemContainer');
+    }
+
+    function watchedSyncIsActive() { return watchedSyncState.state === 'loading'; }
+
+    function ensureWatchedSyncDialog() {
+        if (watchedSyncDialog) return watchedSyncDialog;
+        const dialog = document.createElement('dialog');
+        dialog.id = 'smg-watched-sync-modal';
+        dialog.className = 'smg-watched-sync-modal';
+        dialog.setAttribute('aria-labelledby', 'smg-watched-sync-title');
+        dialog.setAttribute('aria-describedby', 'smg-watched-sync-message');
+        dialog.innerHTML = '<div class="smg-wsync-head"><h2 id="smg-watched-sync-title"></h2><button type="button" class="smg-wsync-close" aria-label="' + i18n('Close') + '">' + ICONS.close + '</button></div>'
+            + '<div class="smg-wsync-body"><p id="smg-watched-sync-message" role="status" aria-live="polite" aria-atomic="true"></p><progress class="smg-wsync-progress"></progress></div>'
+            + '<div class="smg-wsync-actions"><button type="button" class="smg-wsync-background"></button><button type="button" class="smg-wsync-retry" hidden></button><button type="button" class="smg-wsync-cancel"></button></div>';
+        document.body.appendChild(dialog);
+        const close = () => closeWatchedSyncDialog();
+        dialog.querySelector('.smg-wsync-close').addEventListener('click', close);
+        dialog.querySelector('.smg-wsync-background').addEventListener('click', close);
+        dialog.querySelector('.smg-wsync-retry').addEventListener('click', () => syncWatchedThreads(true));
+        dialog.querySelector('.smg-wsync-cancel').addEventListener('click', cancelWatchedSync);
+        dialog.addEventListener('cancel', event => { event.preventDefault(); closeWatchedSyncDialog(); });
+        dialog.addEventListener('click', event => {
+            if (event.target === dialog) {
+                const rect = dialog.getBoundingClientRect();
+                if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeWatchedSyncDialog();
+            }
+        });
+        watchedSyncDialog = dialog;
+        return dialog;
+    }
+
+    function openWatchedSyncDialog(trigger) {
+        const dialog = ensureWatchedSyncDialog();
+        if (dialog.open) return;
+        watchedSyncDialogTrigger = trigger || document.activeElement;
+        dialog.showModal();
+        smgModalOpen(dialog, () => closeWatchedSyncDialog(true));
+    }
+
+    function closeWatchedSyncDialog(fromPop) {
+        const dialog = watchedSyncDialog;
+        if (!dialog || !dialog.open) return;
+        if (!fromPop && !smgModalClose(dialog)) return;
+        dialog.close();
+        const trigger = watchedSyncDialogTrigger;
+        watchedSyncDialogTrigger = null;
+        if (trigger && trigger.isConnected && typeof trigger.focus === 'function') trigger.focus({ preventScroll: true });
+    }
+
+    function cancelWatchedSync() {
+        if (watchedSyncController && !watchedSyncController.signal.aborted) watchedSyncController.abort();
+    }
+
+    function renderWatchedSyncDialog() {
+        const dialog = watchedSyncDialog;
+        if (!dialog) return;
+        const active = watchedSyncIsActive();
+        dialog.querySelector('#smg-watched-sync-title').textContent = active ? i18n('Syncing followed threads') : i18n('Followed threads sync');
+        dialog.querySelector('#smg-watched-sync-message').textContent = watchedSyncState.message || i18n('Sync has not run yet.');
+        const progress = dialog.querySelector('.smg-wsync-progress');
+        progress.hidden = !active;
+        if (active) progress.removeAttribute('value');
+        const cancel = dialog.querySelector('.smg-wsync-cancel');
+        cancel.hidden = !active;
+        cancel.textContent = i18n('Cancel sync');
+        const retry = dialog.querySelector('.smg-wsync-retry');
+        retry.hidden = active || watchedSyncState.state === 'complete' || watchedSyncState.state === 'idle';
+        retry.textContent = i18n('Retry sync');
+        const background = dialog.querySelector('.smg-wsync-background');
+        background.textContent = i18n(active ? 'Continue in background' : 'Close');
+        background.hidden = !active;
+        const close = dialog.querySelector('.smg-wsync-close');
+        close.hidden = active;
+    }
+
+    function watchedSyncInfo() {
+        return dbMetaGet(watchedIndexMetaKey(watchedIndexSite())).then(snapshot => ({
+            state: watchedSyncState.state,
+            message: watchedSyncState.message,
+            pages: watchedSyncState.pages,
+            rows: watchedSyncState.rows,
+            complete: !!(snapshot && snapshot.complete),
+            syncedAt: snapshot && snapshot.complete ? snapshot.syncedAt : 0,
+            rowCount: snapshot && snapshot.complete ? snapshot.rowCount : null,
+        })).catch(() => ({ state: watchedSyncState.state, message: watchedSyncState.message, pages: 0, rows: 0, complete: false, syncedAt: 0, rowCount: null }));
+    }
+
+    function watchedStatus(message, state, retry, progress) {
+        watchedSyncState = Object.assign({}, watchedSyncState, progress || {}, { state, message });
+        if (state === 'complete') watchedSyncState.lastCompleteAt = Date.now();
+        if (state === 'loading') openWatchedSyncDialog();
+        renderWatchedSyncDialog();
+        document.dispatchEvent(new CustomEvent('smg:watched-sync', { detail: Object.assign({}, watchedSyncState) }));
+    }
+
+    function hideWatchedPagination() {
+        document.documentElement.classList.add('smg-watched-no-pager');
+        document.querySelectorAll('.pageNavWrapper, .pageNav, nav.pageNavWrapper').forEach(node => {
+            node.style.setProperty('display', 'none', 'important');
+        });
+        document.querySelectorAll('#smg-post-goto, #smg-mobile-page-btn, #smg-mobile-page-pop').forEach(node => {
+            node.hidden = true;
+            node.style.setProperty('display', 'none', 'important');
+        });
+    }
+
+    function parseWatchedRow(html) {
+        if (!html || typeof html !== 'string') return null;
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const row = doc.querySelector('.structItem--thread');
+        if (!row) return null;
+        row.querySelectorAll('.smg-thread-unwatch-btn').forEach(node => node.remove());
+        row.querySelectorAll('.smg-card-new').forEach(node => node.remove());
+        const cardTags = row.querySelector('.smg-card-tags');
+        if (cardTags) {
+            const title = cardTags.parentElement;
+            const track = cardTags.querySelector('.smg-card-tags-track');
+            if (title && track) Array.from(track.children).forEach(node => title.insertBefore(node, cardTags));
+            cardTags.remove();
+        }
+        row.removeAttribute('data-smg-tl');
+        row.removeAttribute('data-smg-decorated');
+        row.removeAttribute('data-smg-decorated-ready');
+        row.querySelectorAll('script, iframe, object, embed, form').forEach(node => node.remove());
+        row.querySelectorAll('*').forEach(node => Array.from(node.attributes).forEach(attr => {
+            if (/^on/i.test(attr.name) || ((attr.name === 'href' || attr.name === 'src') && /^\s*javascript:/i.test(attr.value))) {
+                node.removeAttribute(attr.name);
+            }
+        }));
+        return document.importNode(row, true);
+    }
+
+    let watchedVirtual = null;
+    let watchedVirtualFrame = 0;
+    let watchedVirtualResize = null;
+    let watchedVirtualEventsBound = false;
+    const WATCHED_VIRTUAL_OVERSCAN = 2;
+
+    function watchedVirtualMeta(record) {
+        if (record._virtualMeta) return record._virtualMeta;
+        const doc = new DOMParser().parseFromString(record.html || '', 'text/html');
+        const row = doc.querySelector('.structItem--thread');
+        if (!row) return (record._virtualMeta = { title: '', author: '', tags: [], badges: [], values: {} });
+        const titleLink = row.querySelector('.structItem-title a[href*="/threads/"], .structItem-title a');
+        const title = (titleLink && titleLink.textContent || '').replace(/\s+/g, ' ').trim();
+        const author = (row.querySelector('.structItem-parts .username, .username')?.textContent || '').replace(/\s+/g, ' ').trim();
+        const badges = extractRowBadges(row).map(badge => Object.assign({}, badge));
+        const tags = badges.map(badge => normalizeTag(badge.name)).filter(Boolean);
+        const latestTime = row.querySelector('.structItem-cell--latest time, .structItem-latestDate');
+        const firstTime = row.querySelector('.structItem-startDate time');
+        const counts = Array.from(row.querySelectorAll('.structItem-cell--meta .pairs dd')).map(el => parseInt((el.textContent || '').replace(/[^\d]/g, ''), 10) || 0);
+        const reactions = row.querySelector('.structItem-reactions .reactionScore, .structItem-cell--meta .reactionScore');
+        const number = value => parseInt(String(value || '').replace(/[^\d]/g, ''), 10) || 0;
+        return (record._virtualMeta = {
+            title: normalizeTag(title), author: normalizeTag(author), tags, badges,
+            values: {
+                last_post_date: timeTs(latestTime), post_date: timeTs(firstTime), title: normalizeTag(title),
+                reply_count: counts[0] || 0, view_count: counts[1] || 0, first_post_reaction_score: number(reactions && reactions.textContent),
+            },
+        });
+    }
+
+    function watchedVirtualColumns(state) {
+        if (!document.documentElement.classList.contains('smg-tv-grid')) return 1;
+        const style = getComputedStyle(state.container);
+        const columns = (style.gridTemplateColumns || '').split(/\s+/).filter(Boolean).length;
+        if (columns > 1) return columns;
+        const width = state.container.clientWidth || window.innerWidth || 390;
+        return Math.max(1, Math.min(6, Math.floor((width + 14) / (215 + 14))));
+    }
+
+    function watchedVirtualBuildRows(state) {
+        state.columns = watchedVirtualColumns(state);
+        if (state.lastColumns && state.lastColumns !== state.columns) state.heights.clear();
+        state.lastColumns = state.columns;
+        const grid = state.columns > 1;
+        const style = getComputedStyle(state.container);
+        const cssGap = parseFloat(style.rowGap || style.gap) || 0;
+        state.gap = grid ? cssGap || 14 : cssGap;
+        state.estimate = grid ? (window.innerWidth <= 600 ? 300 : 450) : 163;
+        state.rows = [];
+        state.prefix = [0];
+        for (let start = 0; start < state.filtered.length; start += state.columns) {
+            const indices = state.filtered.slice(start, start + state.columns);
+            let height = state.estimate;
+            indices.forEach(index => { height = Math.max(height, state.heights.get(state.records[index].path) || 0); });
+            state.rows.push({ indices, height });
+            state.prefix.push(state.prefix[state.prefix.length - 1] + height + state.gap);
+        }
+        if (state.prefix.length > 1) state.prefix[state.prefix.length - 1] -= state.gap;
+    }
+
+    function watchedVirtualCaptureAnchor(state) {
+        if (!state || !state.rows.length) return null;
+        const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const containerTop = state.container.getBoundingClientRect().top;
+        const offset = Math.max(0, scrollY - (containerTop + scrollY));
+        let lo = 0, hi = state.rows.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (state.prefix[mid] <= offset) lo = mid; else hi = mid - 1;
+        }
+        const row = state.rows[lo];
+        const record = row && state.records[row.indices[0]];
+        return record ? { path: record.path, viewportTop: containerTop + state.prefix[lo], scrollY } : null;
+    }
+
+    function watchedVirtualSchedule() {
+        if (watchedVirtualFrame) return;
+        watchedVirtualFrame = requestAnimationFrame(() => {
+            watchedVirtualFrame = 0;
+            if (watchedVirtual) watchedVirtualRender(watchedVirtual);
+        });
+    }
+
+    function watchedVirtualBindEvents() {
+        if (watchedVirtualEventsBound) return;
+        watchedVirtualEventsBound = true;
+        window.addEventListener('scroll', watchedVirtualSchedule, { passive: true });
+        window.addEventListener('resize', () => {
+            if (!watchedVirtual) return;
+            const anchor = watchedVirtualCaptureAnchor(watchedVirtual);
+            watchedVirtualRender(watchedVirtual, anchor);
+        }, { passive: true });
+        document.addEventListener('focusin', watchedVirtualSchedule);
+        document.addEventListener('focusout', () => setTimeout(watchedVirtualSchedule, 0));
+        document.addEventListener('smg:page', () => {
+            if (watchedVirtualResize && watchedVirtual) {
+                watchedVirtualResize.unobserve(watchedVirtual.container);
+                watchedVirtual.container.querySelectorAll('.structItem--thread[data-smg-watched-path]').forEach(node => watchedVirtualResize.unobserve(node));
+            }
+            watchedVirtual = null;
+            if (watchedVirtualFrame) cancelAnimationFrame(watchedVirtualFrame);
+            watchedVirtualFrame = 0;
+        });
+    }
+
+    function watchedVirtualRender(state, preserveAnchor) {
+        if (!state || !state.container.isConnected) return;
+        const anchor = preserveAnchor || null;
+        watchedVirtualBuildRows(state);
+        const rows = state.rows;
+        const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const containerTop = state.container.getBoundingClientRect().top + scrollY;
+        const offset = Math.max(0, scrollY - containerTop);
+        let firstRow = 0;
+        while (firstRow + 1 < state.prefix.length && state.prefix[firstRow + 1] < offset) firstRow++;
+        let lastRow = firstRow;
+        const visibleEnd = offset + (window.innerHeight || 800);
+        while (lastRow + 1 < rows.length && state.prefix[lastRow + 1] < visibleEnd) lastRow++;
+        firstRow = Math.max(0, firstRow - WATCHED_VIRTUAL_OVERSCAN);
+        lastRow = Math.min(rows.length - 1, lastRow + WATCHED_VIRTUAL_OVERSCAN);
+
+        const activeRow = document.activeElement && document.activeElement.closest && document.activeElement.closest('.structItem--thread[data-smg-watched-path]');
+        if (activeRow) {
+            const activeIndex = state.filtered.findIndex(index => state.records[index].path === activeRow.dataset.smgWatchedPath);
+            if (activeIndex >= 0) {
+                const rowIndex = Math.floor(activeIndex / state.columns);
+                firstRow = Math.min(firstRow, rowIndex);
+                lastRow = Math.max(lastRow, rowIndex);
+            }
+        }
+
+        const needed = [];
+        for (let r = firstRow; r <= lastRow; r++) if (rows[r]) needed.push(...rows[r].indices);
+        const neededPaths = new Set(needed.map(index => state.records[index].path));
+        if (!state.topSpacer) {
+            state.topSpacer = document.createElement('div');
+            state.bottomSpacer = document.createElement('div');
+            [state.topSpacer, state.bottomSpacer].forEach(spacer => {
+                spacer.className = 'smg-watched-virtual-spacer';
+                spacer.setAttribute('aria-hidden', 'true');
+                spacer.style.gridColumn = '1 / -1';
+                spacer.style.pointerEvents = 'none';
+            });
+            state.empty = document.createElement('div');
+            state.empty.className = 'smg-watched-empty';
+            state.empty.textContent = i18n('No matching threads found.');
+            state.empty.setAttribute('role', 'status');
+        }
+
+        state.container.querySelectorAll('.structItem--thread:not([data-smg-watched-path])').forEach(node => node.remove());
+        const existing = new Map(Array.from(state.container.querySelectorAll('.structItem--thread[data-smg-watched-path]')).map(node => [node.dataset.smgWatchedPath, node]));
+        existing.forEach((node, path) => {
+            if (neededPaths.has(path) || node === activeRow) return;
+            if (watchedVirtualResize) watchedVirtualResize.unobserve(node);
+            node.remove();
+        });
+        state.topSpacer.style.height = (rows.length ? state.prefix[firstRow] || 0 : 0) + 'px';
+        state.bottomSpacer.style.height = (rows.length ? Math.max(0, state.prefix[rows.length] - (state.prefix[lastRow + 1] || 0)) : 0) + 'px';
+        if (state.topSpacer.parentElement !== state.container) state.container.insertBefore(state.topSpacer, state.container.firstChild);
+        if (state.bottomSpacer.parentElement !== state.container) state.container.appendChild(state.bottomSpacer);
+
+        let cursor = state.topSpacer.nextSibling;
+        needed.forEach(index => {
+            const record = state.records[index];
+            let node = existing.get(record.path);
+            if (!node) {
+                node = parseWatchedRow(record.html);
+                if (!node) return;
+                node.dataset.smgWatchedPath = record.path;
+                decorateWatchedThreadRow(node);
+            }
+            if (node !== cursor) state.container.insertBefore(node, cursor || state.bottomSpacer);
+            cursor = node.nextSibling;
+            if (watchedVirtualResize) watchedVirtualResize.observe(node);
+        });
+        if (state.filtered.length) {
+            state.empty.remove();
+            if (state.bottomSpacer.parentElement !== state.container || state.container.lastChild !== state.bottomSpacer) state.container.appendChild(state.bottomSpacer);
+        } else {
+            state.empty.hidden = !state.records.length;
+            if (state.empty.parentElement !== state.container) state.container.insertBefore(state.empty, state.bottomSpacer);
+            state.container.appendChild(state.bottomSpacer);
+        }
+        state.container.dataset.smgWatchedGeneration = state.generation;
+        if (anchor) {
+            const index = state.filtered.find(i => state.records[i].path === anchor.path);
+            if (index != null) {
+                const rowIndex = Math.floor(state.filtered.indexOf(index) / state.columns);
+                const newTop = state.container.getBoundingClientRect().top + (state.prefix[rowIndex] || 0);
+                window.scrollTo(0, Math.max(0, anchor.scrollY + newTop - anchor.viewportTop));
+            }
+        }
+    }
+
+    function watchedVirtualSetFilter(query, tags, options) {
+        const state = watchedVirtual;
+        if (!state) return 0;
+        const resetToTop = !!(options && options.scrollToTop);
+        const anchor = resetToTop ? null : watchedVirtualCaptureAnchor(state);
+        state.query = normalizeTag(query || '');
+        state.tags = new Set(tags || []);
+        state.filtered = state.records.map((record, index) => ({ record, index })).filter(({ record }) => {
+            const meta = watchedVirtualMeta(record);
+            const badgeMatch = !state.tags.size || meta.tags.some(tag => state.tags.has(tag));
+            const queryMatch = !state.query || meta.title.includes(state.query) || meta.author.includes(state.query) || meta.tags.some(tag => tag.includes(state.query));
+            return badgeMatch && queryMatch;
+        }).map(item => item.index);
+        if (resetToTop) {
+            const top = state.container.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0);
+            window.scrollTo(0, Math.max(0, top));
+        }
+        watchedVirtualRender(state, anchor);
+        return state.filtered.length;
+    }
+
+    function watchedVirtualSetSort(order, direction, options) {
+        const state = watchedVirtual;
+        if (!state) return;
+        const resetToTop = !!(options && options.scrollToTop);
+        const anchor = resetToTop ? null : watchedVirtualCaptureAnchor(state);
+        state.sort = order;
+        state.direction = direction || 'desc';
+        state.records.sort((a, b) => {
+            const va = watchedVirtualMeta(a).values[order], vb = watchedVirtualMeta(b).values[order];
+            const result = typeof va === 'string' ? va.localeCompare(vb) : (va || 0) - (vb || 0);
+            return (state.direction === 'desc' ? -result : result) || a.position - b.position;
+        });
+        watchedVirtualSetFilter(state.query, state.tags, { scrollToTop: resetToTop });
+        if (typeof window.smgReapplyFilters === 'function') window.smgReapplyFilters([]);
+        if (anchor) watchedVirtualRender(state, anchor);
+    }
+
+    function watchedVirtualRemove(path) {
+        const state = watchedVirtual;
+        if (!state || !path) return false;
+        const before = state.records.length;
+        state.records = state.records.filter(record => record.path !== path);
+        if (state.records.length === before) return false;
+        watchedVirtualSetFilter(state.query, state.tags);
+        if (typeof window.smgReapplyFilters === 'function') window.smgReapplyFilters([]);
+        return true;
+    }
+
+    function watchedVirtualGetBadges() {
+        if (!watchedVirtual) return null;
+        const counts = new Map();
+        watchedVirtual.records.forEach(record => watchedVirtualMeta(record).badges.forEach(badge => {
+            const key = normalizeTag(badge.name);
+            if (!key) return;
+            if (!counts.has(key)) counts.set(key, Object.assign({}, badge, { count: 0 }));
+            counts.get(key).count++;
+        }));
+        return Array.from(counts.values());
+    }
+
+    function watchedVirtualCount() { return watchedVirtual ? watchedVirtual.records.length : null; }
+
+    function watchedVirtualMount(container, records, snapshot) {
+        watchedVirtualBindEvents();
+        const previous = watchedVirtual && watchedVirtual.container === container ? watchedVirtual : null;
+        const state = {
+            container, generation: snapshot.generation, records,
+            query: previous ? previous.query : '', tags: previous ? previous.tags : new Set(),
+            sort: previous && previous.sort, direction: previous && previous.direction,
+            heights: previous ? previous.heights : new Map(), filtered: [], rows: [], prefix: [0],
+        };
+        records.forEach(watchedVirtualMeta);
+        if (state.sort) records.sort((a, b) => {
+            const va = watchedVirtualMeta(a).values[state.sort], vb = watchedVirtualMeta(b).values[state.sort];
+            const result = typeof va === 'string' ? va.localeCompare(vb) : (va || 0) - (vb || 0);
+            return (state.direction === 'desc' ? -result : result) || a.position - b.position;
+        });
+        watchedVirtual = state;
+        watchedListCompleteFor = watchedIndexSite();
+        if (typeof ResizeObserver !== 'undefined') {
+            if (!watchedVirtualResize) watchedVirtualResize = new ResizeObserver(entries => {
+                if (!watchedVirtual) return;
+                const anchor = watchedVirtualCaptureAnchor(watchedVirtual);
+                let changed = false;
+                entries.forEach(entry => {
+                    if (entry.target === watchedVirtual.container) {
+                        const width = Math.round(entry.contentRect.width);
+                        if (width && width !== watchedVirtual.containerWidth) {
+                            watchedVirtual.containerWidth = width;
+                            changed = true;
+                        }
+                        return;
+                    }
+                    const path = entry.target.dataset.smgWatchedPath;
+                    const height = Math.round(entry.contentRect.height);
+                    if (path && height > 0 && Math.abs((watchedVirtual.heights.get(path) || 0) - height) > 1) {
+                        watchedVirtual.heights.set(path, height);
+                        changed = true;
+                    }
+                });
+                if (changed) watchedVirtualRender(watchedVirtual, anchor);
+            });
+            state.containerWidth = Math.round(container.getBoundingClientRect().width) || container.clientWidth || 0;
+            watchedVirtualResize.observe(container);
+        }
+        watchedVirtualSetFilter(state.query, state.tags);
+        hideWatchedPagination();
+        return true;
+    }
+
+    function renderWatchedSnapshot(snapshot) {
+        const container = watchedListContainer();
+        if (!container || !snapshot || !snapshot.complete || !snapshot.generation) return Promise.resolve(false);
+        return dbWatchedRowsGetAll(watchedIndexSite(), snapshot.generation).then(records => {
+            if (records.length !== snapshot.rowCount) return false;
+            records.sort((a, b) => a.position - b.position);
+            return watchedVirtualMount(container, records, snapshot);
+        }).catch(() => false);
+    }
+
+    function watchedSyncDelay(signal) {
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, 250);
+            if (signal) signal.addEventListener('abort', () => {
+                clearTimeout(timer);
+                reject(new Error('watched-sync-aborted'));
+            }, { once: true });
+        });
+    }
+
+    function syncWatchedThreads(force) {
+        if (watchedSyncFlight) return watchedSyncFlight;
+        const site = watchedIndexSite();
+        const metaKey = watchedIndexMetaKey(site);
+        const mutationEpoch = watchedMutationEpoch;
+        watchedSyncController = typeof AbortController === 'function' ? new AbortController() : null;
+        const signal = watchedSyncController && watchedSyncController.signal;
+        const generation = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        const visited = new Set();
+        const seenPaths = new Set();
+        const target = sameSiteThumbTarget(navHref('watchedThreads', 'watched', 'watchedThreads2') || '/watched/threads');
+        if (!target) return Promise.resolve({ complete: false, pages: 0 });
+        const basePath = target.pathname.replace(/\/+$/, '') || '/';
+        let position = 0;
+        let pages = 0;
+        let rowCount = 0;
+        watchedIngestFailed = false;
+        hideWatchedPagination();
+        watchedStatus(i18n('Loading all followed pages…'), 'loading', false);
+
+        const collect = doc => {
+            if (signal && signal.aborted) return Promise.reject(new Error('watched-sync-aborted'));
+            if (!doc || !doc.querySelector('.structItemContainer')) return Promise.reject(new Error('watched-list-unavailable'));
+            pages++;
+            watchedStatus(i18n('Loading all followed pages…') + ' ' + pages, 'loading', false, { pages, rows: rowCount });
+            const rows = Array.from(doc.querySelectorAll('.structItem--thread'));
+            const cacheRows = [];
+            rows.forEach(row => {
+                const title = row.querySelector('.structItem-title a[href*="/threads/"]');
+                if (!title) return;
+                const path = canonicalThreadPath(title.getAttribute('href'));
+                if (!path || seenPaths.has(path)) return;
+                seenPaths.add(path);
+                const latest = latestThreadPostLink(row);
+                const latestId = thumbPostKey(sameSiteThumbTarget(latest && latest.getAttribute('href'))).replace(/^p:/, '');
+                cacheRows.push({
+                    key: site + '|' + generation + '|' + path,
+                    site, generation, path,
+                    latest_post_id: latestId,
+                    thumbnail_url: threadThumbUrl(row) || '',
+                    position: position++,
+                    html: row.outerHTML,
+                });
+                rowCount++;
+            });
+            const nextLink = doc.querySelector('.pageNav-jump--next, .pageNavSimple-el--next, a[rel="next"]');
+            const next = nextLink && sameSiteThumbTarget(nextLink.getAttribute('href'));
+            const explicitEmpty = doc.querySelector('.blockMessage--none, .blockMessage .blockMessage-header');
+            if (!rowCount && !rows.length && !nextLink && !(explicitEmpty && explicitEmpty.textContent.trim())) {
+                throw new Error('watched-empty-list-unconfirmed');
+            }
+            return Promise.all([
+                ingestWatchedPageToFollowed(doc),
+                dbWatchedRowsPutBatch(cacheRows),
+            ]).then(() => {
+                if (watchedIngestFailed) throw new Error('watched-index-write-failed');
+                if (!next) {
+                    if (nextLink) throw new Error('watched-next-link-invalid');
+                    return { complete: true };
+                }
+                if ((next.pathname !== basePath && !next.pathname.startsWith(basePath + '/')) || visited.has(next.href)) {
+                    throw new Error('watched-next-link-invalid');
+                }
+                if (pages >= WATCHED_INDEX_MAX_PAGES) throw new Error('watched-index-page-limit');
+                visited.add(next.href);
+                return watchedSyncDelay(signal)
+                    .then(() => fetchDoc(next.href, { credentials: 'same-origin', signal }))
+                    .then(collect);
+            });
+        };
+
+        const currentPage = Number(new URL(location.href).searchParams.get('page') || 1);
+        const isFirstNativePage = !Number.isFinite(currentPage) || currentPage <= 1
+            ? !/\/page-\d+(?:\/|$)/.test(location.pathname)
+            : false;
+        const container = watchedListContainer();
+        const showingSavedSnapshot = !!(container && container.dataset.smgWatchedGeneration);
+        const initialDoc = isFirstNativePage && !showingSavedSnapshot && location.pathname.replace(/\/$/, '') === basePath
+            ? Promise.resolve(document)
+            : fetchWatchedDoc({ signal });
+        watchedSyncFlight = initialDoc.then(collect).then(({ complete }) => {
+            if (!complete) throw new Error('watched-index-incomplete');
+            if (mutationEpoch !== watchedMutationEpoch) throw new Error('watched-index-invalidated-during-sync');
+            const snapshot = { complete: true, generation, rowCount, pageCount: pages, syncedAt: Date.now() };
+            return dbWatchedRowsGetAll(site, generation).then(rows => {
+                if (rows.length !== rowCount) throw new Error('watched-index-row-count-mismatch');
+                return dbMetaSet(metaKey, snapshot);
+            }).then(() => dbMetaGet(metaKey)).then(saved => {
+                if (!saved || saved.generation !== generation || saved.rowCount !== rowCount || !saved.complete) throw new Error('watched-index-marker-failed');
+                return (onWatchedPage() ? renderWatchedSnapshot(snapshot) : Promise.resolve(true)).then(rendered => {
+                    if (!rendered) throw new Error('watched-index-render-failed');
+                    return dbWatchedRowsKeepGeneration(site, generation);
+                }).then(() => {
+                    watchedListCompleteFor = site;
+                    watchedStatus(i18n('All followed pages are loaded.') + ' ' + rowCount, 'complete', false, { pages, rows: rowCount });
+                    return { complete: true, pages, rows: rowCount };
+                });
+            });
+        }).catch(() => {
+            const aborted = !!(signal && signal.aborted);
+            const message = watchedListCompleteFor === site
+                ? i18n('Sync failed; the last complete saved list is shown.')
+                : (aborted ? i18n('Sync paused; cached results are shown.') : i18n('Partial list: some followed pages may not be loaded.'));
+            watchedStatus(message, aborted ? 'partial' : 'error', !aborted, { pages, rows: rowCount });
+            return { complete: false, pages, rows: rowCount };
+        }).then(result => {
+            watchedSyncFlight = null;
+            watchedSyncController = null;
+            return result;
+        });
+        return watchedSyncFlight;
+    }
+
+    function bootWatchedIndex() {
+        if (watchedIndexBooted || !onWatchedPage()) return;
+        watchedIndexBooted = true;
+        hideWatchedPagination();
+        const site = watchedIndexSite();
+        dbMetaGet(watchedIndexMetaKey(site)).then(snapshot => {
+            if (!snapshot || !snapshot.complete || !snapshot.generation) {
+                watchedStatus(i18n('Loading all followed pages…'), 'loading', false);
+                return syncWatchedThreads();
+            }
+            return renderWatchedSnapshot(snapshot).then(rendered => {
+                if (!rendered) {
+                    watchedStatus(i18n('Partial list: some followed pages may not be loaded.'), 'error', true);
+                    return syncWatchedThreads(true);
+                }
+                watchedStatus(i18n('All followed pages are loaded.') + ' ' + snapshot.rowCount, 'complete', false);
+                return true;
+            });
+        }).catch(() => {
+            watchedStatus(i18n('Partial list: some followed pages may not be loaded.'), 'error', true);
+        });
+    }
+
+    document.addEventListener('smg:page', () => {
+        if (watchedSyncController) watchedSyncController.abort();
+        watchedIndexBooted = false;
+        isStreamingWatched = false;
+    });
+    window.addEventListener('pagehide', () => { if (watchedSyncController) watchedSyncController.abort(); });
     dbFollowedGetAll().then(list => {
         if (Array.isArray(list)) {
             list.forEach(it => { if (it && it.path) followedSet.add(canonicalThreadPath(it.path)); });
@@ -22768,8 +23880,10 @@
                 row.style.opacity = '0';
                 row.style.transform = 'scale(0.92)';
                 setTimeout(() => {
-                    row.remove();
-                    if (typeof window.smgReapplyFilters === 'function') window.smgReapplyFilters();   // dono do filtro da lista (12c)
+                    if (!watchedVirtualRemove(row.dataset.smgWatchedPath)) {
+                        row.remove();
+                        if (typeof window.smgReapplyFilters === 'function') window.smgReapplyFilters();   // dono do filtro da lista (12c)
+                    }
                 }, 240);
             }
         });
@@ -22905,6 +24019,7 @@
             return itemsToUpsert.length ? dbFollowedBulkUpsert(itemsToUpsert).then(() => itemsToUpsert.length) : 0;
         }).catch(err => {
             console.error('[SMG] Erro em ingestWatchedPageToFollowed:', err);
+            watchedIngestFailed = true;
             return 0;
         });
         watchedPageInflight.set(doc, run);
@@ -22914,14 +24029,15 @@
         }).finally(() => watchedPageInflight.delete(doc));
     }
 
-    function fetchWatchedDoc() {
+    function fetchWatchedDoc(options) {
+        options = options || {};
         const url = (navHref('watchedThreads', 'watched', 'watchedThreads2')) || '/watched/threads';
         const csrf = (typeof document !== 'undefined' && document.documentElement.getAttribute('data-csrf'))
             || ((typeof document !== 'undefined' && document.querySelector('input[name="_xfToken"]')) || {}).value || '';
         const full = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_xfResponseType=json'
             + (csrf ? '&_xfToken=' + encodeURIComponent(csrf) : '');
 
-        return fetch(full, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        return fetch(full, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: options.signal })
             .then(r => r.text())
             .then(t => {
                 let html = t;
@@ -22933,9 +24049,161 @@
                 if (doc.querySelectorAll('.structItem--thread').length > 0) {
                     return doc;
                 }
-                return fetchDoc(url, { credentials: 'same-origin' });
+                return fetchDoc(url, { credentials: 'same-origin', signal: options.signal });
             })
-            .catch(() => fetchDoc(url, { credentials: 'same-origin' }).catch(() => null));
+            .catch(() => fetchDoc(url, { credentials: 'same-origin', signal: options.signal }).catch(() => null));
+    }
+
+    // Resolve followed-list thread and latest-post targets in bounded same-origin batches.
+    // A post-only alert can be joined safely when its exact post ID is the row's latest post.
+    function fetchFollowedThreadThumbsForTargets(hrefs, postIds, hasCompleteSnapshot) {
+        const pending = new Set((hrefs || []).map(href => thumbThreadKey(sameSiteThumbTarget(href))).filter(Boolean));
+        const pendingPosts = new Set((postIds || []).map(String).filter(id => /^\d+$/.test(id)));
+        if (watchedSyncFlight) {
+            return watchedSyncFlight.then(result => result && result.complete
+                ? 0
+                : fetchFollowedThreadThumbsForTargets(hrefs, postIds, hasCompleteSnapshot));
+        }
+        // A complete snapshot already covered every followed row. Re-fetching cannot add a safe
+        // relation for an unmatched post ID; exact thread URLs can still refresh an expired image.
+        if (hasCompleteSnapshot) pendingPosts.clear();
+        if (!pending.size && !pendingPosts.size) return Promise.resolve(0);
+        const visited = new Set();
+        let pages = 0;
+        const maxPages = WATCHED_INDEX_MAX_PAGES;
+        const watchedTarget = sameSiteThumbTarget(navHref('watchedThreads', 'watched', 'watchedThreads2') || '/watched/threads');
+        if (!watchedTarget) return Promise.resolve(0);
+        const watchedPath = watchedTarget.pathname.replace(/\/+$/, '') || '/';
+
+        const collect = doc => {
+            if (!doc || !doc.querySelectorAll) return Promise.resolve(0);
+            pages++;
+            const rows = Array.from(doc.querySelectorAll('.structItem--thread'));
+            let latestLinkCount = 0;
+            let latestPostIdentityCount = 0;
+            rows.forEach(row => {
+                const link = row.querySelector('.structItem-title a[href*="/threads/"], .structItem-title a[href]');
+                if (!link) return;
+                const href = link.getAttribute('href') || '';
+                const target = sameSiteThumbTarget(href);
+                const id = thumbThreadKey(target);
+                if (!id && !pendingPosts.size) return;
+                const latest = latestThreadPostLink(row);
+                if (latest) latestLinkCount++;
+                const latestPost = thumbPostKey(sameSiteThumbTarget(latest && latest.getAttribute('href'))).replace(/^p:/, '');
+                if (latestPost) latestPostIdentityCount++;
+                const thumb = threadThumbUrl(row);
+                if (!thumb) return;
+                if (pending.has(id)) {
+                    thumbCachePut(href, thumb, 'listing');
+                    if (thumbCacheGet(href)) pending.delete(id);
+                }
+                if (latestPost && pendingPosts.has(latestPost)) {
+                    // This is an exact post-to-thread relation from the forum's own watched row.
+                    thumbCachePut(href, thumb, 'listing', latest.getAttribute('href'));
+                    if (thumbCachePut(href, thumb, 'listing', '/posts/' + latestPost + '/')) pendingPosts.delete(latestPost);
+                }
+            });
+            // The native XenForo /latest URL does not disclose the post ID. When every row on
+            // this page uses that form, scanning later pages cannot create a safe post join.
+            if (pendingPosts.size && rows.length && latestLinkCount === rows.length && !latestPostIdentityCount) {
+                pendingPosts.clear();
+            }
+            return ingestWatchedPageToFollowed(doc).then(() => {
+                if ((!pending.size && !pendingPosts.size) || pages >= maxPages) return 0;
+                const nextLink = doc.querySelector('.pageNav-jump--next, .pageNavSimple-el--next, a[rel="next"]');
+                const next = nextLink && sameSiteThumbTarget(nextLink.getAttribute('href'));
+                if (!next || (next.pathname !== watchedPath && !next.pathname.startsWith(watchedPath + '/')) || visited.has(next.href)) return 0;
+                visited.add(next.href);
+                return watchedSyncDelay().then(() => fetchDoc(next.href, { credentials: 'same-origin' })).then(collect);
+            });
+        };
+
+        return fetchWatchedDoc().then(collect).then(() => pages);
+    }
+
+    // Resolve post-only alerts from the last-post identity captured in the complete watched snapshot.
+    // A post ID may identify a thread only when exactly one canonical thread path owns it.
+    function watchedSnapshotRowsForPosts(postIds) {
+        const ids = Array.from(new Set((postIds || []).map(String).filter(id => /^\d+$/.test(id))));
+        return dbMetaGet(watchedIndexMetaKey(watchedIndexSite())).then(snapshot => {
+            if (!snapshot || !snapshot.complete || !snapshot.generation) return { complete: false, rows: [] };
+            if (!ids.length) return { complete: true, rows: [] };
+            return dbWatchedRowsGetByLatestPosts(watchedIndexSite(), snapshot.generation, ids)
+                .then(rows => ({ complete: true, rows }));
+        }).catch(() => ({ complete: false, rows: [] }));
+    }
+
+    let watchedAlertTitleIndexCache = null;
+    function watchedAlertTitleKey(value) {
+        return String(value || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+    function watchedAlertContextValues(values) {
+        return Array.from(new Set((values || []).map(watchedAlertTitleKey).filter(Boolean))).sort();
+    }
+    function watchedAlertRowContext(row) {
+        const tags = watchedAlertContextValues(extractRowBadges(row).map(badge => badge.name));
+        const forums = watchedAlertContextValues(Array.from(row.querySelectorAll('a[href]')).map(link => {
+            const target = sameSiteThumbTarget(link.getAttribute('href'));
+            if (!target || !target.pathname.includes('/forums/')) return '';
+            const tail = target.pathname.replace(/\/+$/, '').split('/').pop() || '';
+            const id = tail.split('.').pop();
+            return /^\d+$/.test(id) ? id : '';
+        }));
+        return { tags, forums };
+    }
+    function watchedAlertContextConflicts(signal, candidate) {
+        return ['tags', 'forums'].some(key => {
+            const left = watchedAlertContextValues(signal && signal[key]);
+            const right = candidate[key] || [];
+            return left.length > 0 && (right.length === 0 || left.length !== right.length || left.some((value, i) => value !== right[i]));
+        });
+    }
+    function watchedAlertTitleIndex(site, snapshot) {
+        const key = site + '|' + snapshot.generation;
+        if (watchedAlertTitleIndexCache && watchedAlertTitleIndexCache.key === key) {
+            return Promise.resolve(watchedAlertTitleIndexCache.index);
+        }
+        return dbWatchedRowsGetAll(site, snapshot.generation).then(records => {
+            if (records.length !== snapshot.rowCount) return null;
+            const index = new Map();
+            records.forEach(record => {
+                const doc = new DOMParser().parseFromString(record.html || '', 'text/html');
+                const row = doc.querySelector('.structItem--thread');
+                const link = row && row.querySelector('.structItem-title a[href*="/threads/"]');
+                if (!row || !link) return;
+                const title = link.cloneNode(true);
+                title.querySelectorAll('.label, .prefix').forEach(node => node.remove());
+                const titleKey = watchedAlertTitleKey(title.textContent);
+                const path = canonicalThreadPath(record.path);
+                if (!titleKey || !path) return;
+                if (!index.has(titleKey)) index.set(titleKey, new Map());
+                index.get(titleKey).set(path, Object.assign({ path, thumbnail_url: record.thumbnail_url || '' }, watchedAlertRowContext(row)));
+            });
+            watchedAlertTitleIndexCache = { key, index };
+            return index;
+        }).catch(() => null);
+    }
+    function watchedSnapshotResolveAlertTitles(entries) {
+        const site = watchedIndexSite();
+        return dbMetaGet(watchedIndexMetaKey(site)).then(snapshot => {
+            if (!snapshot || !snapshot.complete || !snapshot.generation) return { complete: false, generation: '', matches: new Map() };
+            return watchedAlertTitleIndex(site, snapshot).then(index => {
+                const matches = new Map();
+                if (!index) return { complete: true, generation: snapshot.generation, matches };
+                (entries || []).forEach(entry => {
+                    const signals = entry.signals || [];
+                    const titleKeys = new Set(signals.map(signal => watchedAlertTitleKey(signal && signal.title)).filter(Boolean));
+                    if (titleKeys.size !== 1 || !signals.length) return;
+                    const candidates = index.get(titleKeys.values().next().value);
+                    if (!candidates || candidates.size !== 1) return;
+                    const candidate = candidates.values().next().value;
+                    if (signals.some(signal => watchedAlertContextConflicts(signal, candidate))) return;
+                    matches.set(String(entry.id), candidate);
+                });
+                return { complete: true, generation: snapshot.generation, matches };
+            });
+        }).catch(() => ({ complete: false, generation: '', matches: new Map() }));
     }
 
     let lastFollowedFetchTs = 0;
@@ -22997,19 +24265,21 @@
         isStreamingWatched = false;
         document.querySelectorAll('.js-replyNewMessageContainer > .structItem--thread, .block--messages .structItem--thread').forEach(el => el.remove());
     }
-    // /watched/threads: ingere e decora a página aberta. As PRÓXIMAS páginas vêm do loader comum
-    // (setupInfiniteScroll, 07-posts-misc): separadores, pré-busca, URL e o toggle infiniteScrollWatched.
+    // /watched/threads: renderiza um snapshot completo do IndexedDB e sincroniza as páginas nativas em background.
     function streamAllWatchedPages() {
         if (isStreamingWatched || !onWatchedPage()) return;
         const container = document.querySelector('.p-body-content .structItemContainer') || document.querySelector('.structItemContainer');
         if (!container) return;
         isStreamingWatched = true;
+        hideWatchedPagination();
         ingestWatchedPageToFollowed(document);
         container.querySelectorAll('.structItem--thread').forEach(decorateWatchedThreadRow);
+        bootWatchedIndex();
     }
 
     function buildFilterBars(roots) {
         if (location.pathname.includes('/watched/threads') || location.href.includes('/watched/threads')) {
+            hideWatchedPagination();
             document.querySelectorAll('.pageNavWrapper:not([data-smg-hidden]), .pageNav:not([data-smg-hidden]), nav.pageNavWrapper:not([data-smg-hidden])').forEach(el => {
                 el.style.setProperty('display', 'none', 'important');
                 el.dataset.smgHidden = '1';
@@ -23395,6 +24665,28 @@
     // Exposes: cleanAlertList, cleanAlertRow, groupAlerts, markAlertRead, repaintAlertThumbs, fitAlertTags.
     // Depends on: core/06-helpers, alerts/19-alerts-popover.
     // =========================================================
+    const alertTitleEvidence = new WeakMap();
+    const alertTitleThumbnails = new WeakMap();
+    let alertTitleThumbnailGeneration = '';
+    function setAlertTitleThumbnail(icon, url, generation) {
+        if (!icon || !url || !generation) return;
+        alertTitleThumbnailGeneration = generation;
+        alertTitleThumbnails.set(icon, { url, generation });
+    }
+    function clearAlertTitleThumbnails(root) {
+        alertTitleThumbnailGeneration = '';
+        if (!root) return;
+        root.querySelectorAll('.smg-al-icon').forEach(icon => {
+            if (!alertTitleThumbnails.has(icon)) return;
+            alertTitleThumbnails.delete(icon);
+            icon.querySelector('img')?.remove();
+            icon.classList.remove('smg-al-icon--thumb');
+            delete icon.dataset.smgThumbed;
+            delete icon.dataset.smgThumbAttempted;
+            if (icon.firstElementChild) icon.firstElementChild.hidden = false;
+        });
+    }
+
     // FEATURE: alertas "Limpo" — tira ruído do HTML nativo do XF
     // nativo: "<autor> postou no/replied to <chips> <título>. Podem haver/There may be… · hora · marcar-lido"
     // limpo : 3 linhas → (1) tags coloridas  (2) nome do tópico  (3) publicado por @autor · data + botão marcar-lido
@@ -23458,7 +24750,9 @@
     }
     // Notification thumbnails use exact thread or post identities supplied by XenForo.
     function paintAlertThumb(ico) {
-        const url = thumbCacheGet(ico.dataset.smgThread);
+        const titleThumbnail = alertTitleThumbnails.get(ico);
+        const url = titleThumbnail && titleThumbnail.generation === alertTitleThumbnailGeneration
+            ? titleThumbnail.url : thumbCacheGet(ico.dataset.smgThread);
         if (!url || ico.dataset.smgThumbed === url || ico.dataset.failedThumb === url) return false;
         const img = document.createElement('img');
         img.src = url;
@@ -23472,6 +24766,7 @@
             ico.firstElementChild.hidden = false;
             ico.dataset.failedThumb = url;
             delete ico.dataset.smgThumbed;
+            delete ico.dataset.smgThumbAttempted;
             refreshAlertThumbs();
         }, { once: true });
         ico.querySelector('img')?.remove();
@@ -23550,6 +24845,22 @@
         main.dataset.smgAlert = '1';                                    // marca ANTES do guard → alerta sem tópico não é re-escaneado a cada refresh
         if (!title) return;                                             // tipo de alerta sem tópico: deixa nativo (só i18n)
         const isComment = !!main.querySelector('a[href*="/comments/"]');
+        const chips = Array.from(main.querySelectorAll('.label, .prefix'));
+        const titleClone = title.cloneNode(true);
+        titleClone.querySelectorAll('.label, .prefix').forEach(node => node.remove());
+        const titleEvidence = {
+            title: (titleClone.textContent || '').replace(/\s+/g, ' ').trim(),
+            tags: chips.map(chip => (chip.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean),
+            forums: Array.from(main.querySelectorAll('a[href]')).map(link => {
+                try {
+                    const target = new URL(link.getAttribute('href'), location.href);
+                    if (target.origin !== location.origin || !target.pathname.includes('/forums/')) return '';
+                    const tail = target.pathname.replace(/\/+$/, '').split('/').pop() || '';
+                    const id = tail.split('.').pop();
+                    return /^\d+$/.test(id) ? id : '';
+                } catch { return ''; }
+            }).filter(Boolean),
+        };
         // ícone de tipo à ESQUERDA (comentário vs publicação) — diferencia rápido, no lugar da foto removida.
         // Se a THREAD já tiver thumb no cache (colhida de alguma listagem — ver thumbCacheGet), a foto dela
         // entra no lugar do glifo. Zero request extra: ou já sabemos a URL, ou fica o ícone.
@@ -23559,12 +24870,12 @@
             ico.className = 'smg-al-icon' + (isComment ? ' smg-al-icon--comment' : '');
             ico.innerHTML = '<span aria-hidden="true">' + (isComment ? ICONS.comment : ICONS.newPost) + '</span>';
             ico.dataset.smgThread = title.getAttribute('href') || '';
+            alertTitleEvidence.set(ico, titleEvidence);
             paintAlertThumb(ico);
             row.insertBefore(ico, row.firstChild);
         }
 
         const minor = main.querySelector('.contentRow-minor');
-        const chips = Array.from(main.querySelectorAll('.label, .prefix'));   // Simp = .label · SMG = .prefix
         const userLink = main.querySelector('a.username, a[href*="/members/"]');
 
         // linha 3 — tags: move os chips nativos (com a cor da plataforma) pra fora do título
@@ -23849,6 +25160,7 @@
         // a carga pode chegar depois de o cache já ter enchido → repinta sempre, e só então decide o warm
         repaintAlertThumbs(alertsList(tab));
         warmAlertThumbs();
+        refreshAlertThumbs();
         alpopSyncCount();
         alpopStatus(tab, '');
     }
@@ -23885,6 +25197,7 @@
         return alertsHardFlight;
     }
     document.addEventListener('smg:page', () => {
+        clearAlertTitleThumbnails(alertsList('alerts'));
         if (!alertsNeedRefresh) return;
         alertsNeedRefresh = false;
         refreshAlerts('alerts');
@@ -23924,11 +25237,146 @@
     // todas elas. Quando sobra alerta sem foto e essa lista ainda está vazia, busca /watched/threads
     // UMA vez (a ingestão indexa as fotos e repinta o popover sozinha). Nunca uma requisição por item.
     let alertsWarmDone = false;
-    let alertsRefreshRequested = false;
+    let alertsRefreshFlight = null;
+    let alertsWatchSyncRetry = false;
+    let alertsWatchSnapshotPending = false;
     function refreshAlertThumbs() {
-        if (alertsRefreshRequested) return;
-        alertsRefreshRequested = true;
-        fetchAndIngestFollowed().catch(() => {});
+        if (alertsRefreshFlight) return alertsRefreshFlight;
+        const list = alertsList('alerts');
+        const icons = list
+            ? Array.from(list.querySelectorAll('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed]):not([data-smg-thumb-attempted])'))
+            : [];
+        if (!icons.length) return Promise.resolve();
+        icons.forEach(icon => { icon.dataset.smgThumbAttempted = '1'; });
+        const alertHrefs = icons.map(icon => icon.dataset.smgThread);
+        const postAlerts = new Map();
+        const threadTargets = new Set();
+        icons.forEach(icon => {
+            const href = icon.dataset.smgThread;
+            const target = sameSiteThumbTarget(href);
+            if (!target) return;
+            const threadId = thumbThreadKey(target);
+            if (threadId) threadTargets.add(href);
+            else {
+                const postKey = thumbPostKey(target);
+                if (postKey) {
+                    const postId = postKey.slice(2);
+                    if (!postAlerts.has(postId)) postAlerts.set(postId, { hrefs: [], signals: [], icons: [] });
+                    const entry = postAlerts.get(postId);
+                    entry.hrefs.push(href);
+                    entry.signals.push(alertTitleEvidence.get(icon) || { title: '', tags: [], forums: [] });
+                    entry.icons.push(icon);
+                }
+            }
+        });
+
+        alertsRefreshFlight = dbTimelineGetByPostIds(Array.from(postAlerts.keys()))
+            .then(rows => dbFollowedGetAll().then(followed => {
+                const timelineCandidates = new Map();
+                (rows || []).forEach(row => {
+                    const key = String(row.post_id);
+                    const target = sameSiteThumbTarget(row.thread_path);
+                    const path = target && thumbThreadKey(target) ? canonicalThreadPath(target.href) : '';
+                    if (!path) return;
+                    if (!timelineCandidates.has(key)) timelineCandidates.set(key, new Map());
+                    timelineCandidates.get(key).set(path, row);
+                });
+                const timelines = new Map();
+                timelineCandidates.forEach((candidates, postId) => {
+                    // Old or inconsistent local rows must not choose an arbitrary thread for a post.
+                    if (candidates.size === 1) timelines.set(postId, candidates.values().next().value);
+                });
+                const followedByPath = new Map((followed || []).map(row => [canonicalThreadPath(row.path), row]));
+                return watchedSnapshotRowsForPosts(Array.from(postAlerts.keys())).then(watchedLookup => {
+                    const watchedRows = watchedLookup.rows;
+                    const watchedCandidates = new Map();
+                    (watchedRows || []).forEach(row => {
+                        const path = canonicalThreadPath(row.path);
+                        if (!path) return;
+                        const id = String(row.latest_post_id || '');
+                        if (!watchedCandidates.has(id)) watchedCandidates.set(id, new Map());
+                        watchedCandidates.get(id).set(path, row);
+                    });
+                    const exactPosts = new Map();
+                    const blockedPosts = new Set();
+                    postAlerts.forEach((alertEntry, postId) => {
+                        const timeline = timelines.get(postId);
+                        const watchedMatches = watchedCandidates.get(postId);
+                        const timelineTarget = timeline && sameSiteThumbTarget(timeline.thread_path);
+                        const timelinePath = timelineTarget && thumbThreadKey(timelineTarget) ? canonicalThreadPath(timelineTarget.href) : '';
+                        const watchedMatch = watchedMatches && watchedMatches.size === 1 ? watchedMatches.values().next().value : null;
+                        const watchedPath = watchedMatch && canonicalThreadPath(watchedMatch.path);
+                        // Conflicting exact sources make the relation ambiguous; leave the placeholder intact.
+                        if ((timelinePath && watchedMatches && watchedMatches.size && (!watchedPath || watchedPath !== timelinePath))
+                            || (!timelinePath && watchedMatches && watchedMatches.size > 1)) {
+                            blockedPosts.add(postId);
+                            return;
+                        }
+                        const path = timelinePath || watchedPath;
+                        if (path) exactPosts.set(postId, { path, timeline, watchedMatch });
+                    });
+
+                    const titleEntries = Array.from(postAlerts, ([id, entry]) => ({ id, signals: entry.signals }));
+                    return watchedSnapshotResolveAlertTitles(titleEntries).then(titleLookup => {
+                        const joinedPosts = [];
+                        const titleMatchedWithoutThumb = [];
+                        const unresolvedPostIds = [];
+                        postAlerts.forEach((alertEntry, postId) => {
+                            if (blockedPosts.has(postId)) return;
+                            const exact = exactPosts.get(postId);
+                            const titleCandidate = titleLookup.matches.get(postId);
+                            if (exact && titleCandidate && canonicalThreadPath(titleCandidate.path) !== exact.path) {
+                                // A unique-title hint must not override or contradict a post-ID join.
+                                return;
+                            }
+                            if (exact) {
+                                const stored = followedByPath.get(exact.path);
+                                const thumb = (stored && stored.thumbnail_url)
+                                    || (exact.watchedMatch && exact.watchedMatch.thumbnail_url)
+                                    || (exact.timeline && exact.timeline.thread_thumb) || '';
+                                if (thumb) alertEntry.hrefs.forEach(href => thumbCachePut(exact.path, thumb, 'listing', href));
+                                threadTargets.add(exact.path);
+                                joinedPosts.push({ alertHrefs: alertEntry.hrefs, path: exact.path });
+                                return;
+                            }
+                            if (titleCandidate) {
+                                const stored = followedByPath.get(titleCandidate.path);
+                                const thumb = titleCandidate.thumbnail_url || (stored && stored.thumbnail_url) || thumbCacheGet(titleCandidate.path);
+                                const failed = thumb && alertEntry.icons.some(icon => icon.dataset.failedThumb === thumb);
+                                if (thumb && !failed) alertEntry.icons.forEach(icon => setAlertTitleThumbnail(icon, thumb, titleLookup.generation));
+                                else {
+                                    threadTargets.add(titleCandidate.path);
+                                    titleMatchedWithoutThumb.push({ icons: alertEntry.icons, path: titleCandidate.path, generation: titleLookup.generation });
+                                }
+                                return;
+                            }
+                            if (!watchedLookup.complete) unresolvedPostIds.push(postId);
+                        });
+                        return fetchFollowedThreadThumbsForTargets(Array.from(threadTargets), unresolvedPostIds, watchedLookup.complete).then(() => {
+                            joinedPosts.forEach(({ alertHrefs, path }) => {
+                                const thumb = thumbCacheGet(path);
+                                if (thumb) alertHrefs.forEach(href => thumbCachePut(path, thumb, 'listing', href));
+                            });
+                            titleMatchedWithoutThumb.forEach(({ icons, path, generation }) => {
+                                const thumb = thumbCacheGet(path);
+                                if (thumb) icons.forEach(icon => setAlertTitleThumbnail(icon, thumb, generation));
+                            });
+                        });
+                    });
+                });
+            }))
+            .then(() => repaintAlertThumbs(alertsList('alerts')))
+            .catch(() => {})
+            .then(() => {
+                alertsRefreshFlight = null;
+                if (alertsWatchSyncRetry) {
+                    alertsWatchSyncRetry = false;
+                    return refreshAlertThumbs();
+                }
+                if (alertsList('alerts')?.querySelector('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed]):not([data-smg-thumb-attempted])')) {
+                    return refreshAlertThumbs();
+                }
+            });
     }
     function warmAlertThumbs() {
         if (alertsWarmDone) return;
@@ -23947,6 +25395,39 @@
             }
         }).catch(() => {});
     }
+
+    document.addEventListener('smg:watched-sync', event => {
+        if (!event.detail || event.detail.state !== 'complete') return;
+        clearAlertTitleThumbnails(alertsList('alerts'));
+        if (!alpopOpen()) alertsWatchSnapshotPending = true;
+        const list = alertsList('alerts');
+        if (!list) {
+            alertsWatchSnapshotPending = true;
+            return;
+        }
+        const retry = () => {
+            if (alertsRefreshFlight) {
+                alertsWatchSyncRetry = true;
+                const activeRefresh = alertsRefreshFlight;
+                activeRefresh.then(() => {
+                    if (!alertsWatchSyncRetry) return;
+                    alertsWatchSyncRetry = false;
+                    retry();
+                });
+                return;
+            }
+            const current = alertsList('alerts');
+            if (!current) return;
+            current.querySelectorAll('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed])').forEach(icon => {
+                delete icon.dataset.smgThumbAttempted;
+            });
+            refreshAlertThumbs();
+        };
+        retry();
+        // A complete marker and its rows commit together; one deferred retry also covers a read
+        // already queued against an older IndexedDB transaction in another tab.
+        setTimeout(retry, 200);
+    });
 
     // fim da lista: próxima página do histórico (rolagem infinita)
     function moreAlerts(tab) {
@@ -23972,6 +25453,12 @@
     function activateAlertsPopover() {
         if (!alpop) return;
         const st = alpopState.alerts;
+        if (alertsWatchSnapshotPending) {
+            alertsWatchSnapshotPending = false;
+            alertsList('alerts')?.querySelectorAll('.smg-al-icon[data-smg-thread]:not([data-smg-thumbed])').forEach(icon => {
+                delete icon.dataset.smgThumbAttempted;
+            });
+        }
         alpopSyncCount();
         st.autoFill = 0;
         refreshAlertsIncremental('alerts', !st.loaded).then(() => { alpopStatus('alerts', ''); fillAlertsViewport('alerts'); });
@@ -28788,6 +30275,7 @@
             safe(harvestThreadThumbs, roots);
             safe(markThreadGridContainer, roots);
             safe(markCategoryNodeBlocks, roots);
+            safe(markForumAdBlocks);
             if (FEATURES.thumbPlaceholders) safe(markGridPlaceholders, roots);
             if (listDirty) safe(styleArticleCards, roots);
             if (listDirty) {

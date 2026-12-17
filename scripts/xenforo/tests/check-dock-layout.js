@@ -9,6 +9,8 @@ const { pathToFileURL } = require('node:url');
 const { alertsJson, homePage, threadPage } = require('./lib');
 
 const repo = path.resolve(__dirname, '../../..');
+const fixtureFilter = process.argv[2] || 'all';
+assert.ok(['all', 'home', 'thread'].includes(fixtureFilter), 'usage: node check-dock-layout.js [all|home|thread]');
 const source = fs.readFileSync(path.join(repo, 'dist/xenforo.user.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
 // One second of quiet mono PCM. The browser must decode and autoplay it while muted.
 const wav = Buffer.alloc(8044);
@@ -65,7 +67,7 @@ window.fixtureNoticePaint = {
     inline: !!firstShell?.querySelector('.smg-home-skeleton-notices, .smg-page-skeleton-inline-notices')
 };
 </script>`;
-const measure = `(async () => {
+const measure = `(() => {
     const rect = element => {
         const { x, y, width, height } = element.getBoundingClientRect();
         return [x, y, width, height];
@@ -76,7 +78,7 @@ const measure = `(async () => {
     const result = {};
     for (const position of ['bottom', 'left', 'right']) {
         doc.dataset.smgDockPosition = position;
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // getBoundingClientRect below forces style and layout; waiting for rAF stalls in Orca's hidden tab.
         const [x, y, width, height] = rect(control);
         result[position] = {
             dock: { x, y, width, height },
@@ -186,8 +188,21 @@ function checkDockControlLayouts(page, mobile) {
                                 const icon = trigger.querySelector('.smg-nav-ico');
                                 if (!count || count.textContent !== '1/3' || !icon?.querySelector('svg') || !visible(icon) ||
                                     icon.getAttribute('aria-hidden') !== 'true' ||
-                                    parseFloat(getComputedStyle(count).fontSize) !== { compact: 12, standard: 14, large: 16 }[size]) {
+                                    parseFloat(getComputedStyle(count).fontSize) !== { compact: 10, standard: 12, large: 14 }[size]) {
                                     throw new Error(note() + ' page count, icon, or count scale');
+                                }
+                                const stack = trigger.parentElement;
+                                const arrows = stack.querySelector('.smg-dock-page-arrows');
+                                const arrowIcons = [...arrows.querySelectorAll('.smg-nav-ico')].map(el => el.getBoundingClientRect());
+                                const triggerBox = trigger.getBoundingClientRect();
+                                const arrowBox = arrows.getBoundingClientRect();
+                                const arrowCenter = (arrowIcons[0].left + arrowIcons[0].right + arrowIcons[1].left + arrowIcons[1].right) / 4;
+                                const arrowSpread = Math.abs((arrowIcons[1].left + arrowIcons[1].right - arrowIcons[0].left - arrowIcons[0].right) / 2);
+                                if (Math.abs(arrowCenter - (triggerBox.left + triggerBox.right) / 2) > 1 ||
+                                    (!showLabels && position !== 'bottom' && arrowSpread > 30) || arrowBox.top < triggerBox.bottom - 1) {
+                                    throw new Error(note() + ' page arrows are not a centered pair below the counter: ' + JSON.stringify({
+                                        counter: triggerBox.toJSON(), arrows: arrowIcons.map(r => r.toJSON()), group: arrowBox.toJSON(), arrowSpread
+                                    }));
                                 }
                                 const bounds = trigger.getBoundingClientRect();
                                 const iconBox = icon.getBoundingClientRect();
@@ -442,12 +457,11 @@ function checkMemberPopover(page) {
         card.innerHTML = '<div class="tooltip-content"><div class="memberTooltip"><a href="#fixture-member">Example profile</a></div></div>';
         document.body.appendChild(card);
         const link = card.querySelector('a');
-        const wait = () => new Promise(requestAnimationFrame);
         let hitCount = 0;
         const missed = [];
         for (const scroll of [0, 420]) {
             scrollTo(0, scroll);
-            await wait();
+            // scrollY updates synchronously, and the first rect read flushes layout before the hit test.
             for (const edge of ['left', 'right']) {
                 card.style.top = (scrollY + 14) + 'px';
                 card.style.left = 'auto';
@@ -560,13 +574,24 @@ function checkThreadDockActions(page, mobile) {
                 await wait();
                 const compact = panel.getBoundingClientRect();
                 checkPageCount();
-                const initialScroll = [root.scrollWidth, root.scrollHeight].join('x');
+                const compactScroll = { width: root.scrollWidth, height: root.scrollHeight };
+                const compactPadding = parseFloat(getComputedStyle(document.body).paddingBottom);
                 chooseSize('large');
                 await wait();
                 const large = panel.getBoundingClientRect();
                 checkPageCount();
-                if (large.height <= compact.height || initialScroll !== [root.scrollWidth, root.scrollHeight].join('x')) {
-                    throw new Error(theme + ' ' + position + ' dock size or page geometry');
+                const largeScroll = { width: root.scrollWidth, height: root.scrollHeight };
+                const largePadding = parseFloat(getComputedStyle(document.body).paddingBottom);
+                const dockGrowth = large.height - compact.height;
+                const scrollGrowth = largeScroll.height - compactScroll.height;
+                const expectedScrollGrowth = innerWidth <= 600 ? largePadding - compactPadding : 0;
+                if (dockGrowth <= 0 || largeScroll.width !== compactScroll.width ||
+                    Math.abs(scrollGrowth - expectedScrollGrowth) > 1 || large.bottom > innerHeight + 1) {
+                    throw new Error(theme + ' ' + position + ' dock size or page geometry: ' + JSON.stringify({
+                        compact: compact.toJSON(), large: large.toJSON(), compactScroll, largeScroll,
+                        compactPadding, largePadding,
+                        dockGrowth, scrollGrowth, expectedScrollGrowth,
+                    }));
                 }
                 if (!trigger.getClientRects().length || bar.getClientRects().length) {
                     throw new Error(theme + ' ' + position + ' thread controls visibility');
@@ -654,7 +679,10 @@ function checkNotices(page) {
 function checkPreviews(page) {
     const state = JSON.parse(orca('eval', '--page', page, '--expression', `(async () => {
         const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        document.querySelectorAll('.bbWrapper img.bbImage')[1].click();
+        const images = document.querySelectorAll('.bbWrapper img.bbImage');
+        const source = images[1] || images[0];
+        if (source) source.click();
+        else document.querySelector(innerWidth <= 600 ? '#smg-thread-media-m' : '#smg-thread-media').click();
         await tick();
         const root = document.querySelector('#smg-media');
         const result = [];
@@ -782,7 +810,8 @@ try {
                 '<button type="button" class="button smgTranslator-globalBtn">Translate thread</button></div></div></div><div class="block block--messages"')
             .replace(/<footer class="p-footer"[^>]*>[\s\S]*?<\/footer>/, footerFixture(false)), false],
     ];
-    for (const [relative, html, splitFooter] of fixtures) {
+    for (const [relative, html, splitFooter] of fixtures.filter(([relative]) => fixtureFilter === 'all'
+        || (fixtureFilter === 'home' ? relative === 'home.html' : relative.startsWith('threads/')))) {
         const file = path.join(scratch, relative);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, html.replace('</head>', () => head + '</head>'));
@@ -824,7 +853,6 @@ try {
                     checkThreadDockActions(page, mobile);
                     checkNotices(page);
                     checkPreviews(page);
-                    if (mobile) checkViewerAudio(page);
                 }
             }
             if (splitFooter) checkMobilePanels(page);
@@ -839,22 +867,25 @@ try {
                 orca('viewport', '--page', page, '--width', '320', '--height', '640', '--mobile');
                 checkDockPagerKeyboard(page);
                 checkTitleSearch(page);
+                checkViewerAudio(page);
             }
         } finally {
             orca('tab', 'close', '--page', page);
         }
     }
-    const quietHome = path.join(scratch, 'home-no-notices.html');
-    fs.writeFileSync(quietHome, homePage()
-        .replace(/<ul class="[^"]*\bnotices--block\b[^"]*"[^>]*>[\s\S]*?<\/ul>/, '')
-        .replace('</head>', () => head + '</head>'));
-    const { browserPageId: quietPage } = orca('tab', 'create', '--headless', '--url', 'about:blank');
-    try {
-        orca('viewport', '--page', quietPage, '--width', '393', '--height', '852', '--mobile');
-        orca('goto', '--page', quietPage, '--url', pathToFileURL(quietHome).href);
-        checkHomeNoticePaint(quietPage, false);
-    } finally {
-        orca('tab', 'close', '--page', quietPage);
+    if (fixtureFilter !== 'thread') {
+        const quietHome = path.join(scratch, 'home-no-notices.html');
+        fs.writeFileSync(quietHome, homePage()
+            .replace(/<ul class="[^"]*\bnotices--block\b[^"]*"[^>]*>[\s\S]*?<\/ul>/, '')
+            .replace('</head>', () => head + '</head>'));
+        const { browserPageId: quietPage } = orca('tab', 'create', '--headless', '--url', 'about:blank');
+        try {
+            orca('viewport', '--page', quietPage, '--width', '393', '--height', '852', '--mobile');
+            orca('goto', '--page', quietPage, '--url', pathToFileURL(quietHome).href);
+            checkHomeNoticePaint(quietPage, false);
+        } finally {
+            orca('tab', 'close', '--page', quietPage);
+        }
     }
 } finally {
     fs.rmSync(scratch, { force: true, recursive: true });

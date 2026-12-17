@@ -182,6 +182,51 @@
                 font-size: var(--smg-fs-12);
                 font-variant-numeric: tabular-nums;
             }
+            #smg-watched-sync-modal {
+                position: fixed;
+                inset: 0;
+                margin: auto;
+                box-sizing: border-box;
+                width: min(520px, calc(100% - var(--smg-sp-24)));
+                max-width: none;
+                max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--smg-sp-32));
+                padding: 0;
+                overflow: auto;
+                border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-sheet-r);
+                background: var(--smg-s1);
+                color: var(--smg-tx);
+                color-scheme: dark;
+                box-shadow: var(--smg-pop-shadow);
+            }
+            #smg-watched-sync-modal[open] { display: flex; flex-direction: column; }
+            #smg-watched-sync-modal::backdrop { background: var(--smg-scrim); }
+            .smg-wsync-head { display: flex; align-items: center; justify-content: space-between; gap: var(--smg-sp-12); padding: var(--smg-sp-14) var(--smg-sp-16); border-bottom: 1px solid var(--smg-bd); }
+            .smg-wsync-head h2 { margin: 0; font-size: var(--smg-fs-18); font-weight: 750; }
+            .smg-wsync-close { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--smg-btn-r); background: transparent; color: var(--smg-w-72); cursor: pointer; }
+            .smg-wsync-close:hover { background: var(--smg-w-08); color: var(--smg-tx); }
+            .smg-wsync-close svg { width: 18px; height: 18px; fill: none !important; }
+            .smg-wsync-body { display: grid; gap: var(--smg-sp-16); padding: var(--smg-sp-20) var(--smg-sp-16); }
+            .smg-wsync-body p { margin: 0; color: var(--smg-w-85); line-height: 1.5; }
+            .smg-wsync-progress { width: 100%; height: 6px; accent-color: var(--smg-link); }
+            .smg-wsync-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--smg-sp-8); padding: var(--smg-sp-12) var(--smg-sp-16); border-top: 1px solid var(--smg-bd); }
+            .smg-wsync-actions button, .smg-set-watched-actions button {
+                min-height: 40px;
+                padding: var(--smg-sp-6) var(--smg-sp-12);
+                border: 1px solid var(--smg-bd2);
+                border-radius: var(--smg-btn-r);
+                background: var(--smg-s2);
+                color: var(--smg-tx);
+                font: inherit;
+                cursor: pointer;
+            }
+            .smg-wsync-actions .smg-wsync-cancel, .smg-set-watched-actions .smg-set-watched-cancel { color: var(--smg-link); }
+            .smg-wsync-actions button:focus-visible, .smg-set-watched-actions button:focus-visible, .smg-wsync-close:focus-visible { outline: 2px solid var(--smg-link); outline-offset: 2px; }
+            .smg-set-watched-sync { padding: var(--smg-sp-14); }
+            .smg-set-watched-sync p { margin: 0; color: var(--smg-w-72); font-size: var(--smg-fs-13); line-height: 1.5; }
+            .smg-set-watched-date { margin-top: var(--smg-sp-6) !important; font-size: var(--smg-fs-12) !important; }
+            .smg-set-watched-actions { display: flex; flex-wrap: wrap; gap: var(--smg-sp-8); margin-top: var(--smg-sp-12); }
+            .smg-wsync-actions button[hidden], .smg-set-watched-actions button[hidden] { display: none; }
 
             @media (max-width: 600px) {
                 .smg-set-body { flex-direction: column; }
@@ -192,6 +237,9 @@
                 .smg-set-foot { flex-wrap: wrap; padding-inline: var(--smg-sp-10); }
                 .smg-set-q { font-size: var(--smg-fs-16); }
                 .smg-set-action-card { flex-wrap: wrap; }
+                #smg-watched-sync-modal { width: calc(100% - var(--smg-sp-16)); border-radius: var(--smg-sheet-r); }
+                .smg-wsync-actions { justify-content: stretch; }
+                .smg-wsync-actions button { flex: 1 1 auto; }
             }
             @media (prefers-reduced-motion: reduce) {
                 .smg-switch, .smg-switch::after, .smg-set-btn-danger { transition: none; }

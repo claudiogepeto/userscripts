@@ -78,6 +78,7 @@
             safe(harvestThreadThumbs, roots);
             safe(markThreadGridContainer, roots);
             safe(markCategoryNodeBlocks, roots);
+            safe(markForumAdBlocks);
             if (FEATURES.thumbPlaceholders) safe(markGridPlaceholders, roots);
             if (listDirty) safe(styleArticleCards, roots);
             if (listDirty) {

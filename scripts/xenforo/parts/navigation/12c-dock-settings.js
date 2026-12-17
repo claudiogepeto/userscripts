@@ -47,6 +47,10 @@
                 </div>
                 <button type="button" class="smg-set-btn-danger smg-btn-clear-followed">${IS_PT ? 'Limpar Seguidos' : 'Clear Followed'}</button>
             </div>`;
+        const watchedSyncSettingsHtml = '<div class="smg-set-watched-sync" data-q="' + qAttr(i18n('Sync followed threads') + ' ' + i18n('Show saved sync status and update the complete followed list.')) + '">' +
+            '<p class="smg-set-watched-state" role="status" aria-live="polite"></p><p class="smg-set-watched-date"></p>' +
+            '<div class="smg-set-watched-actions"><button type="button" class="smg-set-btn smg-set-watched-run">' + i18n('Sync now') + '</button>' +
+            '<button type="button" class="smg-set-btn smg-set-watched-cancel" hidden>' + i18n('Cancel sync') + '</button></div></div>';
         const versionHtml = '<dl class="smg-set-version" data-q="' + qAttr(i18n('About') + ' ' + i18n('Version')) + '">' +
             '<dt class="smg-set-label">' + i18n('Version') + '</dt><dd class="smg-set-ver"></dd></dl>';
         const SET_SECTIONS = SETTINGS_META.concat({ section: 'About', groups: [{ html: versionHtml }] });
@@ -81,6 +85,7 @@
             '<section class="smg-set-sec" id="smg-settings-section-' + i + '"' + (i === 0 ? '' : ' hidden') + '>' +
                 '<h3 class="smg-set-sectitle">' + i18n(s.section) + '</h3>' +
                 s.groups.map(setGroup).join('') +
+                (s.section === 'Threads' ? setGroup({ title: 'Followed list', html: watchedSyncSettingsHtml }) : '') +
                 (s.section === 'Feed' ? setGroup({ title: 'Local data', html: dbActionsHtml }) : '') +
             '</section>').join('');
         settingsModal.innerHTML =
@@ -131,6 +136,34 @@
             if (sheet) sheet.classList.remove('open');
             settingsModal.showModal();
             smgModalOpen(settingsModal, hideSettings, sheet);
+            updateWatchedSyncSettings();
+        }
+
+        function updateWatchedSyncSettings() {
+            const state = settingsModal.querySelector('.smg-set-watched-state');
+            const date = settingsModal.querySelector('.smg-set-watched-date');
+            const run = settingsModal.querySelector('.smg-set-watched-run');
+            const cancel = settingsModal.querySelector('.smg-set-watched-cancel');
+            watchedSyncInfo().then(info => {
+                const active = info.state === 'loading';
+                let label;
+                if (active) label = info.message || i18n('Syncing followed threads');
+                else if (info.state === 'error' || info.state === 'partial') label = info.message || i18n('Sync incomplete; retry to resume.');
+                else if (info.complete) label = i18n('Complete saved list') + ' · ' + info.rowCount;
+                else label = i18n('Not synced yet');
+                state.textContent = label;
+                date.textContent = info.syncedAt
+                    ? i18n('Last complete sync') + ': ' + new Date(info.syncedAt).toLocaleString()
+                    : i18n('No complete sync is saved yet.');
+                run.disabled = active;
+                run.textContent = i18n(active ? 'Syncing…' : info.state === 'error' || info.state === 'partial' ? 'Retry sync' : 'Sync now');
+                cancel.hidden = !active;
+            }).catch(() => {
+                state.textContent = i18n('Sync status unavailable.');
+                date.textContent = i18n('No complete sync is saved yet.');
+                run.disabled = false;
+                cancel.hidden = true;
+            });
         }
 
         const setupSettings = () => {
@@ -175,6 +208,13 @@
             settingsModal.querySelector('.smg-set-ver').textContent = version ? 'v' + version : i18n('Unavailable');
             // Settings persist as they change. Applying reloads features that initialize at startup.
             settingsModal.querySelector('.smg-set-x').addEventListener('click', closeSettings);
+            settingsModal.querySelector('.smg-set-watched-run').addEventListener('click', event => {
+                if (watchedSyncIsActive()) return;
+                openWatchedSyncDialog(event.currentTarget);
+                syncWatchedThreads(true);
+            });
+            settingsModal.querySelector('.smg-set-watched-cancel').addEventListener('click', cancelWatchedSync);
+            document.addEventListener('smg:watched-sync', updateWatchedSyncSettings);
             settingsModal.querySelector('.smg-set-hide-dock').addEventListener('click', () => {
                 closeSettings();
                 hideDock();
@@ -273,11 +313,25 @@
             const sortBody = sortPop ? sortPop.querySelector('.smg-sort-body') : null;
             let lfLoaded = false, lfData = null;
             let clientFilterQuery = '';
+            let watchedIndexComplete = false;
+            let watchedIndexFlight = null;
             const activeClientBadges = new Set();
             let clientBadgeMultiselect = null;
             const serverPrefixMap = new Map();
             let currentSortDir = 'desc';
             let currentLastDays = '0';
+
+            document.addEventListener('smg:watched-index-invalidated', () => {
+                watchedIndexComplete = false;
+                const state = listFilterPop && listFilterPop.querySelector('.smg-lf-index-state');
+                if (state) state.textContent = i18n('Partial list: some followed pages may not be loaded.');
+            });
+            document.addEventListener('smg:watched-sync', event => {
+                if (!event.detail || event.detail.state !== 'complete') return;
+                watchedIndexComplete = true;
+                const state = listFilterPop && listFilterPop.querySelector('.smg-lf-index-state');
+                if (state) state.textContent = i18n('All followed pages are loaded.');
+            });
 
             const lfRow = label => {
                 const row = document.createElement('div');
@@ -388,6 +442,10 @@
 
                 const listContainer = getThreadListContainer();
                 if (!listContainer) return;
+                if (/\/watched\/threads(?:\/|$)/.test(location.pathname) && watchedVirtualCount() != null) {
+                    watchedVirtualSetSort(currentSortOrder, direction || currentSortDir, { scrollToTop: true });
+                    return;
+                }
                 const items = Array.from(listContainer.querySelectorAll(LIST_ITEM_SELECTOR));
                 if (items.length < 2) return;
                 const activeOrder = order || currentSortOrder;
@@ -521,7 +579,13 @@
             function getPageBadges() {
                 const badgeMap = new Map();
                 const container = getThreadListContainer();
-                const items = container ? Array.from(container.querySelectorAll(LIST_ITEM_SELECTOR)) : [];
+                const virtualBadges = /\/watched\/threads(?:\/|$)/.test(location.pathname) && watchedVirtualGetBadges();
+                const items = virtualBadges ? [] : (container ? Array.from(container.querySelectorAll(LIST_ITEM_SELECTOR)) : []);
+                (virtualBadges || []).forEach(b => {
+                    const name = (b.name || '').trim();
+                    const key = normalizeTag(name);
+                    if (name && key && !badgeMap.has(key)) badgeMap.set(key, Object.assign({}, b));
+                });
                 items.forEach(row => {
                     const bList = listItemMeta(row).badges;
                     bList.forEach(b => {
@@ -547,12 +611,22 @@
                 return Array.from(badgeMap.values());
             }
 
-            function applyLocalFilter() {
+            function applyLocalFilter(userInitiated) {
                 const container = getThreadListContainer();
                 if (!container) return;
-                const items = Array.from(container.querySelectorAll(LIST_ITEM_SELECTOR));
                 const q = clientFilterQuery.toLowerCase().trim();
                 const activeSelectedTags = new Set(Array.from(activeClientBadges).map(normalizeTag));
+                if (/\/watched\/threads(?:\/|$)/.test(location.pathname) && watchedVirtualCount() != null) {
+                    const total = watchedVirtualCount();
+                    const visible = watchedVirtualSetFilter(q, activeSelectedTags, { scrollToTop: !!userInitiated });
+                    const countText = visible === total
+                        ? (IS_PT ? `${total} tópicos` : `${total} threads`)
+                        : (IS_PT ? `${visible} de ${total} tópicos` : `${visible} of ${total} threads`);
+                    const popCount = listFilterPop && listFilterPop.querySelector('.smg-lf-counter');
+                    if (popCount) popCount.textContent = countText;
+                    return;
+                }
+                const items = Array.from(container.querySelectorAll(LIST_ITEM_SELECTOR));
 
                 let visible = 0;
                 items.forEach(row => {
@@ -640,15 +714,25 @@
                 const topRow = document.createElement('div');
                 topRow.className = 'smg-lf-headrow';
                 const container = getThreadListContainer();
-                const totalItems = container ? container.querySelectorAll(LIST_ITEM_SELECTOR).length : 0;
+                const virtualCount = /\/watched\/threads(?:\/|$)/.test(location.pathname) ? watchedVirtualCount() : null;
+                const totalItems = virtualCount == null ? (container ? container.querySelectorAll(LIST_ITEM_SELECTOR).length : 0) : virtualCount;
                 topRow.innerHTML = `
                     <span class="smg-lf-counter">${IS_PT ? `${totalItems} tópicos` : `${totalItems} threads`}</span>
                     <button type="button" class="smg-lf-reset-btn">${i18n('Clear filters')}</button>
                 `;
                 lfBody.appendChild(topRow);
+                if (/\/watched\/threads(?:\/|$)/.test(location.pathname)) {
+                    const state = document.createElement('div');
+                    state.className = 'smg-lf-index-state';
+                    state.textContent = watchedIndexComplete
+                        ? i18n('All followed pages are loaded.')
+                        : i18n('Partial list: some followed pages may not be loaded.');
+                    lfBody.appendChild(state);
+                }
 
                 // Search row (instant search input)
-                const sRow = lfRow(i18n('Search in page'));
+                const searchingWatched = /\/watched\/threads(?:\/|$)/.test(location.pathname);
+                const sRow = lfRow(searchingWatched ? i18n('Search all followed threads') : i18n('Search in page'));
                 const sInput = document.createElement('input');
                 sInput.type = 'text';
                 sInput.className = 'smg-lf-input';
@@ -659,7 +743,7 @@
 
                 sInput.addEventListener('input', () => {
                     clientFilterQuery = sInput.value;
-                    applyLocalFilter();
+                    applyLocalFilter(true);
                 });
 
                 // Multiselect dropdown de Badges & Tags
@@ -669,7 +753,7 @@
                     activeBadges: activeClientBadges,
                     placeholder: i18n('Search tags…'),
                     buttonLabel: IS_PT ? 'Filtrar por Badges / Tags' : 'Filter by Badges / Tags',
-                    onChange: () => applyLocalFilter()
+                    onChange: () => applyLocalFilter(true)
                 });
                 bRow.appendChild(clientBadgeMultiselect);
                 lfBody.appendChild(bRow);
@@ -682,7 +766,7 @@
                     if (clientBadgeMultiselect && typeof clientBadgeMultiselect.reset === 'function') {
                         clientBadgeMultiselect.reset();
                     }
-                    applyLocalFilter();
+                    applyLocalFilter(true);
                 });
 
                 i18nDom(lfBody);
@@ -751,7 +835,7 @@
                 lfBody.appendChild(sRow);
                 sInput.addEventListener('input', () => {
                     clientFilterQuery = sInput.value;
-                    applyLocalFilter();
+                    applyLocalFilter(true);
                 });
 
                 // Em destaque (toggle)
@@ -873,8 +957,12 @@
             function loadListFilter(forceSort) {
                 if (lfLoaded) {
                     if (location.pathname.includes('/watched/') || location.pathname.includes('/bookmarks') || !document.querySelector('.filterBar-menuTrigger')) {
-                        buildClientListFilter();
-                        buildSortPop();
+                        if (/\/watched\/threads(?:\/|$)/.test(location.pathname) && !watchedIndexComplete) {
+                            loadWatchedListForFilter();
+                        } else {
+                            buildClientListFilter();
+                            buildSortPop();
+                        }
                     } else if (forceSort) {
                         buildSortPop();
                     }
@@ -882,8 +970,8 @@
                 }
                 lfLoaded = true;
                 if (location.pathname.includes('/watched/') || location.pathname.includes('/bookmarks') || !document.querySelector('.filterBar-menuTrigger')) {
-                    buildClientListFilter();
-                    buildSortPop();
+                    if (/\/watched\/threads(?:\/|$)/.test(location.pathname)) loadWatchedListForFilter();
+                    else { buildClientListFilter(); buildSortPop(); }
                     return;
                 }
                 const url = document.querySelector('.filterBar .menu[data-href]')?.getAttribute('data-href');
@@ -902,6 +990,31 @@
                         if (!tryBuild(form)) loadViaNative();
                     })
                     .catch(err => { console.warn('[smg] erro no fetch do filtro', err); loadViaNative(); });
+            }
+
+            function loadWatchedListForFilter() {
+                if (watchedIndexFlight) return watchedIndexFlight;
+                if (!lfBody || typeof drainWatchedThreads !== 'function') {
+                    watchedIndexComplete = false;
+                    buildClientListFilter();
+                    buildSortPop();
+                    return Promise.resolve();
+                }
+                lfBody.replaceChildren();
+                const status = document.createElement('div');
+                status.className = 'smg-lf-index-state';
+                status.textContent = i18n('Loading all followed pages…');
+                lfBody.appendChild(status);
+                watchedIndexFlight = drainWatchedThreads().then(result => {
+                    watchedIndexComplete = !!(result && result.complete);
+                    buildClientListFilter();
+                    buildSortPop();
+                }).catch(() => {
+                    watchedIndexComplete = false;
+                    buildClientListFilter();
+                    buildSortPop();
+                }).then(() => { watchedIndexFlight = null; });
+                return watchedIndexFlight;
             }
 
             if (btnListFilter) {

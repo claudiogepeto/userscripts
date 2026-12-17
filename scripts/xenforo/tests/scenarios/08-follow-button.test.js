@@ -57,6 +57,7 @@ scenario('on the watched list the button unfollows through the list form and the
     page.click(btn);
     await page.settle(350);
     const post = page.requested(/\/watched\/threads\/update/)[0];
+    assert.ok(post, `unwatch request missing; cached checkbox=${page.idbRows('watchedRows')[0]?.html.includes('thread_ids[]')}; urls=${page.requested(/watched/).map(r => r.url).join(',')}`);
     assert.equal(post.init.body.get('state'), 'delete');
     assert.equal(post.init.body.get('thread_ids[]'), '43');
     assert.equal(page.$('.js-threadListItem-43'), null, 'row removed');

@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { scenario } = require('../harness');
-const { threadPage, THREAD } = require('../lib');
+const { threadPage, listingPage, THREAD } = require('../lib');
 
 const host = 'https://forums.socialmediagirls.com';
 const sample = (overrides = {}) => threadPage({ posts: [{ id: 301 }], of: 2, ...overrides });
@@ -90,6 +90,63 @@ scenario('dock size controls persist valid choices and fall back for malformed s
     assert.equal(page.document.documentElement.dataset.smgDockSize, 'large');
     const reopened = await t.open({ url: host + THREAD, html: sample(), gm: page.gm });
     assert.equal(reopened.$('.smg-set-size').value, 'large');
+});
+
+scenario('dock page arrows follow native thread links, update after navigation and stop at both ends', async t => {
+    const page = await t.open({
+        url: host + THREAD + 'page-2', html: sample({ page: 2, of: 3 }),
+        routes: [[/\/threads\/sample-thread\.100\/page-3(?:\?|$)/, { body: sample({ page: 3, of: 3 }) }]],
+    });
+    const prev = page.$('#smg-dock-page-prev');
+    const next = page.$('#smg-dock-page-next');
+    const pagerStack = page.$('#smg-post-goto').parentElement;
+    assert.equal(pagerStack.classList.contains('smg-dock-pager-stack'), true);
+    assert.equal(prev.parentElement.classList.contains('smg-dock-page-arrows'), true);
+    assert.equal(prev.parentElement.previousElementSibling, page.$('#smg-post-goto'));
+    assert.equal(prev.getAttribute('href'), THREAD);
+    assert.equal(next.getAttribute('href'), THREAD + 'page-3');
+    assert.equal(prev.getAttribute('aria-disabled'), 'false');
+    assert.equal(next.getAttribute('aria-disabled'), 'false');
+    page.click(next);
+    assert.ok(await page.waitFor(() => page.window.location.pathname === THREAD + 'page-3'));
+    assert.equal(page.$('#smg-dock-page-next').hasAttribute('href'), false);
+    assert.equal(page.$('#smg-dock-page-next').getAttribute('aria-disabled'), 'true');
+    assert.equal(page.$('#smg-dock-page-prev').getAttribute('href'), THREAD + 'page-2');
+});
+
+scenario('dock page arrows are hidden without pagination and disabled on the first page', async t => {
+    const first = await t.open({ url: host + THREAD, html: sample({ page: 1, of: 3 }) });
+    assert.equal(first.$('#smg-dock-page-prev').hidden, false);
+    assert.equal(first.$('#smg-dock-page-prev').hasAttribute('href'), false);
+    assert.equal(first.$('#smg-dock-page-prev').getAttribute('aria-disabled'), 'true');
+    assert.equal(first.$('#smg-dock-page-next').getAttribute('href'), THREAD + 'page-2');
+
+    const single = await t.open({ url: host + THREAD, html: sample({ of: 1 }) });
+    assert.equal(single.$('#smg-dock-page-prev').hidden, true);
+    assert.equal(single.$('#smg-dock-page-next').hidden, true);
+});
+
+scenario('mobile and side docks keep the visible arrows beside the page indicator', async t => {
+    const mobile = await t.open({ url: host + THREAD + 'page-2', html: sample({ page: 2, of: 3 }), width: 390, coarse: true });
+    assert.equal(mobile.$('#smg-dock-page-prev-m').closest('.smg-dock-thread-bar') !== null, true);
+    assert.equal(mobile.$('#smg-mobile-page-btn').parentElement.classList.contains('smg-dock-pager-stack--mobile'), true);
+    assert.equal(mobile.$('#smg-dock-page-prev-m').parentElement.previousElementSibling, mobile.$('#smg-mobile-page-btn'));
+    assert.equal(mobile.$('#smg-dock-page-prev-m').getAttribute('href'), THREAD);
+    assert.equal(mobile.$('#smg-dock-page-next-m').getAttribute('href'), THREAD + 'page-3');
+
+    const side = await t.open({ url: host + THREAD + 'page-2', html: sample({ page: 2, of: 3 }) });
+    side.document.documentElement.dataset.smgDockPosition = 'left';
+    assert.equal(side.$('#smg-dock-page-prev').closest('.smg-dock-page-controls') !== null, true);
+    assert.equal(side.$('#smg-dock-page-next').getAttribute('href'), THREAD + 'page-3');
+});
+
+scenario('dock page arrows reuse native listing pagination links', async t => {
+    const base = '/forums/example.5/';
+    const page = await t.open({
+        url: host + base + 'page-2', html: listingPage({ page: 2, of: 3, base }),
+    });
+    assert.equal(page.$('#smg-dock-page-prev').getAttribute('href'), base);
+    assert.equal(page.$('#smg-dock-page-next').getAttribute('href'), base + 'page-3');
 });
 
 scenario('thread hero keeps the native creation date on later pages and ignores later activity', async t => {

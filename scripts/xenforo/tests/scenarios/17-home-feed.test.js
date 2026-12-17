@@ -9,6 +9,21 @@ const CHV = 'https://simp6.cuckcapital.cr/images3/abc123.jpg';
 const POND = 'https://media.imagepond.net/media/images/photo_Xy12.png';
 const GIF = 'https://simp6.cuckcapital.cr/images3/anim.gif';
 
+scenario('SimpCity home exposes the native Femboy prefix without adding it to other forums', async t => {
+    const simpcity = await t.open({ url: 'https://simpcity.cr/', html: homePage([['Other categories', ['Miscellaneous']]]) });
+    const card = simpcity.$('.smg-home-femboy');
+    assert.ok(card, 'the verified prefix has a homepage card');
+    assert.equal(card.querySelector('.node-title').textContent.trim(), 'Femboy');
+    assert.equal(card.querySelector('a').getAttribute('href'), '/forums/trans-requests.39/?prefix_id[0]=53');
+    const categoryBody = simpcity.$('.smg-home-section-categories .block-body');
+    const categoryItems = Array.from(categoryBody.children);
+    const dividerIndex = categoryItems.findIndex(node => node.classList.contains('smg-hub-category-divider'));
+    assert.ok(categoryItems.indexOf(card) < dividerIndex, 'Femboy is a main category');
+
+    const socialMediaGirls = await t.open({ url: 'https://forums.socialmediagirls.com/', html: homePage() });
+    assert.equal(socialMediaGirls.$('.smg-home-femboy'), null, 'the SimpCity prefix stays forum-specific');
+});
+
 function whatsNew() {
     return listingPage({ rows: [{ id: 11, thumb: CHV }, { id: 12, thumb: POND }, { id: 13, thumb: GIF }], base: '/whats-new/posts/' })
         .replace(/forum_view/g, 'whats_new_posts');
