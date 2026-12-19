@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimpCity & SocialMediaGirls — Full Redesign
 // @namespace    http://tampermonkey.net/
-// @version      4.13.0
+// @version      4.13.1
 // @author       claudiogepeto
 // @description  Topbar + dock + filter bar redesign · grid/list thread view w/ placeholders · full images + portrait grid · redgifs embeds · pixeldrain/bunkr link cards · auto-expand spoilers · media feed · skip link warning · reveal like-gated posts
 // @match        https://simpcity.cr/*
@@ -875,9 +875,17 @@
             /* largura do conteúdo (e da topbar): 80% no desktop, 75% em telas >= 3xl (1920px).
                no mobile NÃO se aplica (a regra que usa isto fica num @media min-width:800px) */
             html.smg-sc, html.smg-smg { --smg-cw: 80%; --smg-card-min: 230px; }   /* largura mínima de card em QUALQUER grid: nº de colunas segue o espaço do container (auto-fill), nunca o viewport */
-            @media (min-width: 1920px) { html.smg-sc, html.smg-smg { --smg-cw: 75%; } }
+            /* Threads ganham área para a mídia sem expandir a home nem as listas em telas largas. */
+            @media (min-width: 1100px) and (max-width: 1919px) {
+                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 84%; }
+            }
+            @media (min-width: 1920px) {
+                html.smg-sc, html.smg-smg { --smg-cw: 75%; }
+                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 82%; }
+            }
             @media (max-width: 1400px) and (min-width: 801px) {
                 html.smg-sc, html.smg-smg { --smg-cw: 92%; }
+                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 95%; }
             }
             /* ---- REMOVE a sidebar fora da home · conteúdo a 100% ----
                a sidebar nativa some em todas as páginas (a home esconde a dela no bloco HOME);
@@ -959,6 +967,7 @@
                 object-fit: contain;
             }
 `;
+
     // media/css-grids.js
     // Owns: CSS for masonry items (in-post groups), the media overlay and its gallery view.
     // Exposes: CSS_MEDIA_GRIDS.
@@ -1135,7 +1144,7 @@
             .smg-gallery-grid {
                 flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden;
                 margin-inline: env(safe-area-inset-left) env(safe-area-inset-right);
-                padding: 0 var(--smg-sp-14) var(--smg-sp-8);
+                padding: 0 var(--smg-sp-6) var(--smg-sp-8);
             }
             /* separador de página "PAGE N" — NÃO sticky (rola junto); linha divisória mais grossa */
             .smg-gallery-pagehdr {
@@ -8805,7 +8814,7 @@
             html.smg-thread .smg-pc .message-cell--main { width: 100%; max-width: none; border: 0 !important; padding: 0 !important; }
             html.smg-thread .smg-pc .message-attribution { display: none !important; }                  /* tempo/#/share/bookmark movidos */
             html.smg-thread .smg-pc .message-actionBar { display: none !important; }                    /* react/comentar/quote/report movidos */
-            html.smg-thread .smg-pc .message-content, .smg-fp-content { padding: var(--smg-sp-18) var(--smg-sp-24) var(--smg-sp-10); }
+            html.smg-thread .smg-pc .message-content, .smg-fp-content { padding: var(--smg-sp-18) var(--smg-sp-18) var(--smg-sp-10); }
             /* mídia que abre o post (markLeadMedia, 08): o padding do conteúdo já separa do header, sem margem a mais */
             html.smg-thread .smg-pc .bbWrapper > .smg-lead-media.smg-lead-media { margin-top: 0 !important; }
             /* HEADER (com divisor border-b) */
@@ -8891,6 +8900,7 @@
             html.smg-thread .smg-pc-idline .smg-silent-indicator { font-size: var(--smg-fs-11); color: var(--smg-w-40); display: inline-flex; align-items: center; gap: var(--smg-sp-4); }
             /* mobile: barra de ações compacta numa linha só (depois da regra base, senão nunca vale) */
             @media (max-width: 600px) {
+                html.smg-thread .smg-pc .message-content { padding-inline: var(--smg-sp-12); }
                 html.smg-thread .smg-pc-actions { gap: var(--smg-sp-2); flex-wrap: nowrap; padding: var(--smg-sp-10) var(--smg-sp-14) var(--smg-sp-12); }
                 html.smg-thread .smg-pc-act { padding: 0 var(--smg-sp-12) !important; }
                 html.smg-thread .smg-pc-act--save,
@@ -8898,6 +8908,7 @@
                 html.smg-thread .smg-pc-act--comment { padding: 0 var(--smg-sp-10) !important; }
             }
 `;
+
     // thread/css-comments.js
     // Owns: CSS for comments, editor and quick reply.
     // Exposes: CSS_COMMENTS.
@@ -10980,6 +10991,7 @@
     // (sem escrita no meio) = 1 reflow, na casa do µs. Item que saiu do DOM é descartado na mesma passada.
     function makeTaskQueue(limit) {
         const items = [];   // { fn, el }
+        const keyedItems = new Map();
         let active = 0;
         const distOf = el => {
             if (!el) return 0;                       // sem âncora → prioridade neutra (nunca descartado)
@@ -11007,16 +11019,18 @@
                 const it = items[i];
                 if (!it.el || it.el.isConnected) continue;
                 items.splice(i, 1);
+                if (it.key != null && keyedItems.get(it.key) === it) keyedItems.delete(it.key);
                 if (it.onDrop) { try { it.onDrop(); } catch (e) {} }
             }
             if (!items.length) return;
             // Materializa a distância antes do sort: o comparador pode ser chamado várias vezes pelo
             // motor JS, e cada chamada a getBoundingClientRect() pode forçar uma leitura de layout.
             items.forEach(it => { it.distance = distOf(it.el); });
-            items.sort((a, b) => a.distance - b.distance);
+            items.sort((a, b) => Number(!!b.priority) - Number(!!a.priority) || a.distance - b.distance);
             const capacity = limit - active;
             const batch = items.splice(0, capacity);
             batch.forEach(it => {
+                if (it.key != null && keyedItems.get(it.key) === it) keyedItems.delete(it.key);
                 active++;
                 delete it.distance;
                 Promise.resolve().then(it.fn).catch(() => {}).finally(() => { active--; pump(); });
@@ -11025,7 +11039,31 @@
         // el = âncora de prioridade (o nó que o trabalho vai preencher). Sem el, o item corre em ordem de chegada.
         // onDrop = chamado se o item for descartado por o el ter saído do DOM (nunca junto com fn).
         return {
-            push(fn, el, onDrop) { items.push({ fn: fn, el: el || null, onDrop: onDrop || null }); schedulePump(); },
+            push(fn, el, onDrop, key) {
+                if (key != null && keyedItems.has(key)) return;
+                const item = { fn, el: el || null, onDrop: onDrop || null, key: key == null ? null : key, priority: false };
+                items.push(item);
+                if (item.key != null) keyedItems.set(item.key, item);
+                schedulePump();
+            },
+            prioritize(key, el) {
+                const item = keyedItems.get(key);
+                if (!item) return false;
+                item.el = el || item.el;
+                item.priority = true;
+                schedulePump();
+                return true;
+            },
+            take(key) {
+                const item = keyedItems.get(key);
+                if (!item) return null;
+                const index = items.indexOf(item);
+                if (index < 0) return null;
+                items.splice(index, 1);
+                keyedItems.delete(key);
+                schedulePump();
+                return { fn: item.fn, el: item.el, onDrop: item.onDrop };
+            },
             pending() { return items.length; },
         };
     }
@@ -12476,7 +12514,7 @@
     }
 
     // media/08a-masonry-engine.js
-    // Owns: THE masonry engine: shortest column, 2 columns up to 600px and 3 above, landscape items span 2 (a group of only landscape items lays out as pairs in 2 columns; a group that would leave a column empty drops to one column fewer), one ResizeObserver, one rAF.
+    // Owns: THE masonry engine: shortest column, 2 columns up to 600px and 3 above; images use one column regardless of ratio, landscape videos may span 2, one ResizeObserver, one rAF.
     // Exposes: masonryMount, masonryUnmount, masonryDissolve, masonrySchedule, masonryRefresh, masonryPlace, masonryColsFor, masonryImgRatio.
     // Depends on: nothing.
     // =========================================================
@@ -12497,18 +12535,13 @@
     // each write skipped when the value did not change.
     // =========================================================
     const MASONRY_GAP = 8;                 // = --smg-sp-8
-    const MASONRY_BP_TWO = 600;            // <= 600px wide: 2 columns, above: 3 (never more)
+    const MASONRY_BP_TWO = 600;            // <= 600px wide: 2 columns
     const MASONRY_PH_RELH = 1.3;           // placeholder height/width until the real ratio is known
     function masonryColsFor(width) {
         return width <= MASONRY_BP_TWO ? 2 : 3;
     }
-    // pure placement: ratios (h/w) + width -> boxes. No DOM, so it is testable and costs nothing to read.
-    // opts.spans[i] = columns item i wants (a horizontal image or video wants 2), clamped to the column count. An item
-    // spanning k columns starts at the column c that minimises max(height[c..c+k-1]), ties going left, sits at
-    // that top, and pushes those k columns to its bottom. With every span at 1 this is plain shortest-column.
-    // Exception: when 3 columns are available and every item of a group of 2+ wants 2, the group is laid out as
-    // pairs (2 columns, span 1, row by row) instead of one wide item per row with the third column empty.
-    // And a group that would still leave a whole column empty is laid out with one column fewer.
+    // Pure placement: ratios (height/width) and width in; boxes out. Images request one track.
+    // Video callers may request a wider span; each span sits at the shortest adjacent track.
     function masonryPlace(ratios, width, opts) {
         const gap = (opts && opts.gap != null) ? opts.gap : MASONRY_GAP;
         const want = (opts && opts.cols) || masonryColsFor(width);
@@ -12516,65 +12549,56 @@
         const videoItems = (opts && opts.videoItems) || [];
         const maxVideoHeight = +(opts && opts.maxVideoHeight) || 0;
         const spanOf0 = i => Math.max(1, Math.min(want, Math.floor(+spansIn[i]) || 1));
-        // every item landscape (span 2) with 3 columns available would leave the third column empty:
-        // lay the group out as pairs instead, 2 columns, each item 1 column, row by row
         const pairs = want > 2 && ratios.length > 1 && ratios.every((_, i) => spanOf0(i) >= 2);
         const spanOf = pairs ? () => 1 : spanOf0;
-        let need = 0;
-        for (let i = 0; i < ratios.length; i++) need += spanOf(i);
-        const cols = pairs ? 2 : Math.max(1, Math.min(want, need || 1));   // a small group uses only the columns its spans fill
+        let needed = 0;
+        for (let i = 0; i < ratios.length; i++) needed += spanOf(i);
+        const cols = pairs ? 2 : Math.max(1, Math.min(want, needed || 1));
         if (pairs) {
             const colW = Math.max(0, (width - gap * (cols - 1)) / cols);
             const heights = new Array(cols).fill(0);
-            // rows of two: each row starts under the taller item of the row above; an odd last item sits alone at the left
             let rowTop = 0;
-            const boxes = ratios.map((r, i) => {
-                const c = i % 2;
-                if (c === 0 && i > 0) rowTop = Math.max(heights[0], heights[1]);
-                const naturalH = Math.max(1, Math.round(colW * (r > 0 ? r : MASONRY_PH_RELH)));
+            const boxes = ratios.map((ratio, i) => {
+                const col = i % 2;
+                if (col === 0 && i > 0) rowTop = Math.max(heights[0], heights[1]);
+                const naturalH = Math.max(1, Math.round(colW * (ratio > 0 ? ratio : MASONRY_PH_RELH)));
                 const h = videoItems[i] && maxVideoHeight ? Math.min(naturalH, maxVideoHeight) : naturalH;
-                heights[c] = rowTop + h + gap;
-                return { col: c, span: 1, x: Math.round(c * (colW + gap)), y: Math.round(rowTop), w: Math.round(colW), h };
+                heights[col] = rowTop + h + gap;
+                return { col, span: 1, x: Math.round(col * (colW + gap)), y: Math.round(rowTop), w: Math.round(colW), h };
             });
             return { cols, colW, boxes, height: Math.max(0, Math.round(Math.max.apply(null, heights) - gap)) };
         }
-        // a group whose spans sum past the column count can still leave a column empty (two portraits and
-        // one landscape: 1 + 1 + 2 = 4 > 3, but the landscape lands under the portraits and the third
-        // column stays blank, a third of the post width unused). Lay it out again with one column fewer.
-        if (!(opts && opts.cols) && cols > 2) {
-            const res = masonryPlaceIn(ratios, cols, width, gap, spanOf, videoItems, maxVideoHeight);
-            if (res.boxes.length && !res.emptyCol) return res.out;
+        const placed = masonryPlaceIn(ratios, cols, width, gap, spanOf, videoItems, maxVideoHeight);
+        if (!(opts && opts.cols) && cols > 2 && placed.emptyCol) {
             return masonryPlaceIn(ratios, cols - 1, width, gap, spanOf, videoItems, maxVideoHeight).out;
         }
-        return masonryPlaceIn(ratios, cols, width, gap, spanOf, videoItems, maxVideoHeight).out;
+        return placed.out;
     }
-    // shortest-column placement in exactly `cols` columns (spans clamped); emptyCol = a column no item touches
+    // Shortest adjacent track placement. Equal heights tie to the left for stable output.
     function masonryPlaceIn(ratios, cols, width, gap, spanOf, videoItems, maxVideoHeight) {
         const colW = Math.max(0, (width - gap * (cols - 1)) / cols);
         const heights = new Array(cols).fill(0);
-        const boxes = ratios.map((r, i) => {
-            const k = Math.min(spanOf(i), cols);
-            let c = 0, top = Infinity;
-            for (let s = 0; s + k <= cols; s++) {
-                let m = 0;
-                for (let j = s; j < s + k; j++) if (heights[j] > m) m = heights[j];
-                if (m < top - 0.5) { top = m; c = s; }
+        const boxes = ratios.map((ratio, i) => {
+            const span = Math.min(spanOf(i), cols);
+            let col = 0, top = Infinity;
+            for (let start = 0; start + span <= cols; start++) {
+                let candidateTop = 0;
+                for (let j = start; j < start + span; j++) candidateTop = Math.max(candidateTop, heights[j]);
+                if (candidateTop < top - 0.5) { top = candidateTop; col = start; }
             }
-            const w = colW * k + gap * (k - 1);
-            const naturalH = Math.max(1, Math.round(w * (r > 0 ? r : MASONRY_PH_RELH)));
+            const w = colW * span + gap * (span - 1);
+            const naturalH = Math.max(1, Math.round(w * (ratio > 0 ? ratio : MASONRY_PH_RELH)));
             const h = videoItems[i] && maxVideoHeight ? Math.min(naturalH, maxVideoHeight) : naturalH;
-            const box = { col: c, span: k, x: Math.round(c * (colW + gap)), y: Math.round(top), w: Math.round(w), h };
-            for (let j = c; j < c + k; j++) heights[j] = top + h + gap;
+            const box = { col, span, x: Math.round(col * (colW + gap)), y: Math.round(top), w: Math.round(w), h };
+            for (let j = col; j < col + span; j++) heights[j] = top + h + gap;
             return box;
         });
         const height = Math.max(0, Math.round(Math.max.apply(null, heights) - gap));
-        return { boxes, emptyCol: heights.some(v => v === 0), out: { cols, colW, boxes, height } };
+        return { boxes, emptyCol: heights.some(value => value === 0), out: { cols, colW, boxes, height } };
     }
-
-    // an image or video item's span from its h/w: horizontal (wider than tall) takes 2 columns, vertical or
-    // square 1. 0.98 and not 1: a "square" upload is often a few pixels off (1080x1072) and must not go wide.
-    function masonryOrientSpan(relH) {
-        return (relH > 0 && relH < 0.98) ? 2 : 1;
+    // Landscape player boxes may span two tracks. Images always use one track.
+    function masonryVideoSpan(relH) {
+        return (relH > 0 && relH < 1) ? 2 : 1;
     }
 
     const masonryState = new WeakMap();    // container -> { width, getRatio, getSpan, getIsVideo, gap }
@@ -12729,6 +12753,7 @@
     //  · fullIO (alcance médio, 1800px): troca pra full mais perto (qualidade). Como a thumb já carregou
     //    e tem a MESMA proporção, o swap não mexe no layout.
     let thumbIO = null, medIO = null, fullIO = null;
+    const imageQualityTasks = makeTaskQueue(3);
     function markImageFullFailed(img, failedUrl, good) {
         img.dataset.smgFullFailed = '1';
         img.dataset.smgFailedUrl = absUrl(failedUrl);
@@ -12747,14 +12772,22 @@
     // Swaps in a higher-quality file only once it is downloaded and decoded, so the thumbnail stays visible until
     // the replacement can paint in one frame (no blank/flash). The box size never depends on the file (see
     // setVerticalMaxWidth / the wide rules), so the swap cannot move the page. A failed upgrade keeps the thumbnail.
-    function swapImgSrc(img, url) {
-        if (!img || !url) return;
+    function swapImgSrc(img, url, opts) {
+        opts = opts || {};
+        if (!img || !url) return Promise.resolve(false);
         const targetAbs = absUrl(url);
         const currentAbs = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
-        if (!targetAbs || currentAbs === targetAbs || img.dataset.smgSwapping === targetAbs) return;
+        if (!targetAbs || currentAbs === targetAbs || img.dataset.smgSwapping === targetAbs) return Promise.resolve(false);
         img.dataset.smgSwapping = targetAbs;
         if (img.naturalWidth && img.naturalHeight) setImageAspectRatio(img, img.naturalWidth, img.naturalHeight);
         const initialPolicy = img.getAttribute('referrerpolicy') || img.referrerPolicy || '';
+        return new Promise(resolve => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+            if (img.dataset.smgSwapping === targetAbs) delete img.dataset.smgSwapping;
+            finish(false);
+        }, 15000);
+        const finish = value => { if (!settled) { settled = true; clearTimeout(timeout); resolve(value); } };
         const loadWithPolicy = (policy, canRetry) => {
             const pre = new Image();
             if (policy) pre.referrerPolicy = policy;
@@ -12767,8 +12800,9 @@
                         else img.removeAttribute('referrerpolicy');
                         img.src = targetAbs;
                         relayoutPostGroupOf(img);
-                    }
-                }
+                        finish(true);
+                    } else finish(false);
+                } else finish(false);
             };
             pre.onload = () => {
                 (pre.decode ? pre.decode().catch(() => {}) : Promise.resolve()).then(apply);
@@ -12780,7 +12814,8 @@
                 } else {
                     if (img.dataset.smgSwapping === targetAbs) delete img.dataset.smgSwapping;
                     const good = img.dataset.smgGoodSrc;
-                    if (good) markImageFullFailed(img, targetAbs, good);
+                    if (good && opts.fullUpgrade !== false) markImageFullFailed(img, targetAbs, good);
+                    finish(false);
                 }
             };
             pre.src = targetAbs;
@@ -12789,6 +12824,21 @@
             }
         };
         loadWithPolicy(initialPolicy, !initialPolicy);
+        });
+    }
+    function queueImageQuality(img, url, fullUpgrade) {
+        if (!img || !url) return;
+        const target = absUrl(url);
+        const current = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
+        if (!target || current === target || img.dataset.smgSwapping === target || img.dataset.smgQualityQueued === target) return;
+        img.dataset.smgQualityQueued = target;
+        imageQualityTasks.push(async () => {
+            if (img.dataset.smgQualityQueued !== target) return;
+            delete img.dataset.smgQualityQueued;
+            await swapImgSrc(img, target, { fullUpgrade });
+        }, img, () => {
+            if (img.dataset.smgQualityQueued === target) delete img.dataset.smgQualityQueued;
+        });
     }
     function getThumbIO() {   // tira a THUMB do lazy nativo (loading=eager) bem antes da viewport (3000px)
         return thumbIO || (thumbIO = makeLazyIO(el => { el.loading = 'eager'; }, { rootMargin: '1200px 0px' }));
@@ -12796,7 +12846,7 @@
     function getMedIO() {     // troca pra MÉDIA (.md.) mais perto da tela (thumb já dá o tamanho → swap sem flash)
         return medIO || (medIO = makeLazyIO(img => {
             const target = (FEATURES.replaceThumbsWithFull && img.dataset.smgFull) ? img.dataset.smgFull : img.dataset.smgMed;
-            if (target && img.getAttribute('src') !== target) swapImgSrc(img, target);
+            if (target && img.getAttribute('src') !== target) queueImageQuality(img, target, !!FEATURES.replaceThumbsWithFull);
         }, { rootMargin: '2000px 0px' }));   // 2000px: troca bem antes de aparecer (mesma proporção da thumb → não desloca nada)
     }
     function getFullIO() {    // troca pra FULL (.jpg) em imagens standalone/sheets perto da tela (ou em todas se replaceThumbsWithFull estiver ativo)
@@ -12808,7 +12858,7 @@
                 const currentAbs = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
                 if (targetAbs && targetAbs !== currentAbs) {
                     if (img.naturalWidth && img.naturalHeight) setImageAspectRatio(img, img.naturalWidth, img.naturalHeight);
-                    swapImgSrc(img, targetAbs);
+                    queueImageQuality(img, targetAbs, true);
                 }
             }
         }, { rootMargin: '1200px 0px' }));
@@ -12939,26 +12989,40 @@
         if (!m) return null;
         return { host: u.hostname, id: m[1] };
     }
-    const gbxCache = new Map();      // id → { original, medium, thumb, width, height } | null
+    const gbxCache = new Map();      // id → resolved image; transient failures are retried on demand
     const gbxInflight = new Map();   // id → [cbs]
     const gbxTasks = makeTaskQueue(4);
-    function goonboxResolve(viewerUrl, cb, anchor) {
+    const gbxViewerTasks = makeTaskQueue(1);   // reserved slot: the active overlay image bypasses the thread backlog
+    function goonboxResolve(viewerUrl, cb, anchor, immediate) {
         const info = goonboxViewer(viewerUrl);
         if (!info) { if (cb) cb(null); return; }
         const id = info.id;
-        if (gbxCache.has(id)) { if (cb) cb(gbxCache.get(id)); return; }
-        if (gbxInflight.has(id)) { if (cb) gbxInflight.get(id).push(cb); return; }
+        if (gbxCache.has(id)) {
+            const cached = gbxCache.get(id);
+            if (cached) { if (cb) cb(cached); return; }
+            gbxCache.delete(id);
+        }
+        if (gbxInflight.has(id)) {
+            if (cb) gbxInflight.get(id).push(cb);
+            if (immediate) {
+                const pending = gbxTasks.take(id);
+                if (pending) gbxViewerTasks.push(pending.fn, anchor || pending.el, pending.onDrop, id);
+                else if (!gbxViewerTasks.prioritize(id, anchor)) gbxTasks.prioritize(id, anchor);
+            }
+            return;
+        }
         if (!GMX) { if (cb) cb(null); return; }
         if (cb) gbxInflight.set(id, [cb]);
         else gbxInflight.set(id, []);
         const done = res => {
-            gbxCache.set(id, res || null);
+            if (res) gbxCache.set(id, res);
+            else gbxCache.delete(id);
             const cbs = gbxInflight.get(id) || [];
             gbxInflight.delete(id);
             cbs.forEach(f => { try { f(res || null); } catch (e) {} });
         };
         const apiUrl = 'https://' + info.host + '/api/images/' + id;
-        gbxTasks.push(() => new Promise(release => {
+        const task = () => new Promise(release => {
             GMX({
                 method: 'GET',
                 url: apiUrl,
@@ -12984,7 +13048,9 @@
                 onerror: () => { done(null); release(); },
                 ontimeout: () => { done(null); release(); }
             });
-        }), anchor, () => done(null));
+        });
+        const queue = immediate ? gbxViewerTasks : gbxTasks;
+        queue.push(task, anchor, () => done(null), id);
     }
     function goonboxEmbed(linkEl, href, gbx) {
         let card; try { card = fhCard({ label: gbx.host, href: href, sub: i18n('Image'), logo: fhLogoChain({ key: 'goonbox' }, href, null) }); } catch (e) { return; }
@@ -13100,6 +13166,19 @@
             src = img.getAttribute('data-url') || img.getAttribute('data-src') || img.getAttribute('data-original') || src;
         }
 
+        // XenForo/hosts can keep the protected original in a lazy attribute while `src` already
+        // contains a renderable thumbnail URL. Inspect those candidates even when `src` is absolute.
+        for (const candidate of [img.getAttribute('data-original'), img.getAttribute('data-url'), img.getAttribute('data-src')]) {
+            if (!candidate || absUrl(candidate) === absUrl(src)) continue;
+            const candidateBig = getBigUrl(candidate);
+            if (candidateBig && absUrl(candidateBig) !== absUrl(candidate)) return absUrl(candidateBig);
+            if (/[?&](?:thumb|thumbnail)=\d+/i.test(candidate)) {
+                const cleaned = candidate.replace(/([?&])(?:thumb|thumbnail)=\d+(&|$)/i, (m, p1, p2) => (p2 === '&' ? p1 : '')).replace(/[?&]$/, '');
+                if (cleaned && absUrl(cleaned) !== absUrl(candidate)) return absUrl(cleaned);
+            }
+            if (/\/attachments\/[^\s"'>]+/i.test(candidate)) return absUrl(candidate);
+        }
+
         // 1. Hosts e padrões reconhecidos pelo getBigUrl (.md., .th., imgbox _t->_o, pixhost thumbs->images)
         const big = getBigUrl(src);
         if (big && absUrl(big) !== absUrl(src)) return absUrl(big);
@@ -13182,7 +13261,7 @@
                 const currentAbs = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
                 if (targetAbs && targetAbs !== currentAbs) {
                     if (img.naturalWidth && img.naturalHeight) setImageAspectRatio(img, img.naturalWidth, img.naturalHeight);
-                    swapImgSrc(img, targetAbs);
+                    queueImageQuality(img, targetAbs, true);
                 }
             }
         });
@@ -13192,8 +13271,13 @@
         if (img.dataset.cdResolving === '1') return;   // Cyberdrop direct-file image is resolving before the generic image pipeline
         // guarda o link do host (jpg6.su/jpg5/…) ENQUANTO a img ainda está no <a> — ANTES do lazy-swap e da masonry mover (depois closest('a') falha) → fallback de link
         if (!img.dataset.smgLink) {
-            const la = img.closest('a.link--external[href]');
-            if (la) img.dataset.smgLink = resolveProxyHref(la.getAttribute('href') || la.href || '');
+            const la = img.closest('a[href]');
+            if (la) {
+                const linked = resolveProxyHref(la.getAttribute('href') || la.href || '');
+                try {
+                    if (linked && new URL(linked, location.href).origin !== location.origin) img.dataset.smgLink = linked;
+                } catch (e) {}
+            }
         }
         const gbx = goonboxViewer(img.dataset.smgLink);
         if (gbx) {
@@ -13215,8 +13299,9 @@
                         }
                     });
                 }
-                if (FEATURES.replaceThumbsWithFull && res.original !== img.src) {
-                    swapImgSrc(img, res.original);
+                const target = FEATURES.replaceThumbsWithFull ? res.original : res.medium;
+                if (target && absUrl(target) !== absUrl(img.currentSrc || img.src || '')) {
+                    queueImageQuality(img, target, !!FEATURES.replaceThumbsWithFull);
                 }
             }, img);
         }
@@ -13288,7 +13373,7 @@
                 const currentAbs = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
                 if (targetAbs && targetAbs !== currentAbs) {
                     if (FEATURES.replaceThumbsWithFull) {
-                        swapImgSrc(img, targetAbs);
+                        queueImageQuality(img, targetAbs, true);
                     } else if (!grid || img.classList.contains('smg-wide')) {
                         const fio = getFullIO();
                         if (fio) fio.observe(img);
@@ -13699,9 +13784,9 @@
         const dim = extractMediaDimensions(img);
         return dim ? dim.relH : MASONRY_PH_RELH;
     }
-    // colunas do item: vídeo ou imagem deitada 2, em pé/quadrado 1; caixa morta 1
+    // imagens e caixas mortas usam uma coluna; vídeos deitados podem ocupar duas
     function postItemSpan(item, relH) {
-        return item.classList.contains('smg-dead') ? 1 : masonryOrientSpan(relH);
+        return item.classList.contains('smg-mvid') ? masonryVideoSpan(relH) : 1;
     }
     function postItemIsVideo(item) {
         return item.classList.contains('smg-mvid');
@@ -19611,7 +19696,7 @@
     function collectMediaFrom(root) {
         const items = [];
         const local = new Set();
-        const add = (type, url, native) => { if (url && !local.has(url)) { local.add(url); items.push({ type, url, native }); } };
+        const add = (type, url, native, source) => { if (url && !local.has(url)) { local.add(url); items.push({ type, url, native, source }); } };
 
         root.querySelectorAll('img.bbImage, video.smg-rg-v, iframe.saint-iframe, iframe[src*="turbo.cr"], iframe[src*="saint"], iframe[src*="imagepond.net"], span[data-s9e-mediaembed] iframe, span[data-s9e-mediaembed-iframe], iframe[src*="cyberdrop."], .generic2wide-iframe-div iframe, .generic2wide-iframe-div[onclick*="redgifs"], .bbCodeBlock--unfurl[data-url], a[href*="turbo.cr/"]:not(.smg-turbo-fallback), a[href*="saint.cr/"]:not(.smg-turbo-fallback), a[href*="saint2.cr/"]:not(.smg-turbo-fallback), a[href*="saint.su/"]:not(.smg-turbo-fallback), a[href*="saint2.su/"]:not(.smg-turbo-fallback)').forEach(el => {
             if (el.closest('[hidden]')) return;
@@ -19640,7 +19725,10 @@
                         .find(img => img.dataset.smgFailedUrl === absUrl(url));
                     if (failed) url = imageUrlOf(failed);
                 }
-                add('image', url);
+                const imageLink = el.dataset.smgLink || (el.closest('a[href]') && el.closest('a[href]').getAttribute('href')) || '';
+                const resolvedLink = resolveProxyHref(imageLink);
+                const viewer = goonboxViewer(resolvedLink);
+                add('image', url, null, viewer ? { kind: 'goonbox', url: resolvedLink } : null);
             } else if (el.tagName === 'VIDEO') {   // nosso player já montado: redgifs pelo id; turbo (Simp nativo) pelo _rgFeed
                 if (el.dataset.rgid) add('embed', 'https://www.redgifs.com/ifr/' + el.dataset.rgid);
                 else if (el._rgFeed) {
@@ -19755,14 +19843,36 @@
             tile.classList.add('is-loading');   // shimmer até a imagem pintar (some no load/erro)
             const img = document.createElement('img');
             img.loading = 'lazy'; img.alt = '';
-            const full = it.url, med = getMedUrl(full);   // TILE = médio (perf); o feed abre o FULL no clique (alta)
+            let fallbacks = [];
             const done = () => tile.classList.remove('is-loading');
             img.addEventListener('load', () => { done(); masonrySchedule(tile.parentElement); });   // proporção real → a seção reflui
-            img.addEventListener('error', () => { if (med !== full && img.src !== full) img.src = full; else done(); });   // médio 404 → tenta o full; full falhou → tira o shimmer
-            img.src = med;
+            img.addEventListener('error', () => {
+                const fallback = fallbacks.shift();
+                if (fallback && absUrl(fallback) !== absUrl(img.currentSrc || img.src || '')) img.src = fallback;
+                else done();
+            });
+            const setImageSource = (url, fallbackUrls) => {
+                fallbacks = (fallbackUrls || []).filter((candidate, index, all) => candidate && absUrl(candidate) !== absUrl(url) && all.findIndex(other => absUrl(other) === absUrl(candidate)) === index);
+                img.src = url;
+            };
+            if (it.source && it.source.kind === 'goonbox') {
+                img.src = it.url;   // preview visível enquanto o original é resolvido na fila próxima à viewport
+                tile._galLoad = () => {
+                    if (tile.dataset.smgResolving === '1') return;
+                    tile.dataset.smgResolving = '1';
+                    goonboxResolve(it.source.url, res => {
+                        if (!res || !res.original || !tile.isConnected) return;
+                        it.fullUrl = res.original;
+                        it.mediumUrl = res.medium || res.thumb || it.url;
+                        setImageSource(res.original, [it.mediumUrl, it.url]);
+                    }, tile);
+                };
+            } else {
+                img.src = it.url;
+            }
             if (img.complete && img.naturalWidth) done();   // já em cache → sem shimmer preso
             tile.appendChild(img);
-            tile.addEventListener('click', () => setMediaView('feed', { at: full }));   // tile → Feed naquele item
+            tile.addEventListener('click', () => setMediaView('feed', { at: it.url }));   // tile → Feed naquele item
         } else {
             // vídeo: placeholder → carrega o player (preview/poster) ao entrar na viewport · toca inline · botão maximizar abre no feed
             tile.innerHTML = '<span class="smg-gallery-play">' + svgIcon('<polygon points="6 3 20 12 6 21 6 3"/>') + '</span>';
@@ -19821,9 +19931,9 @@
         if (tile.classList.contains('smg-gallery-tile--image')) return masonryImgRatio(tile.querySelector('img'));
         return 9 / 16;
     }
-    // colunas do tile: vídeo (ou ainda sem proporção = 16:9) ou imagem deitada 2, em pé/quadrado 1; fantasma 1
+    // imagens e tiles-fantasma usam uma coluna; vídeos deitados podem ocupar duas
     function galTileSpan(tile, relH) {
-        return tile.classList.contains('smg-gallery-skel') ? 1 : masonryOrientSpan(relH);
+        return tile.classList.contains('smg-gallery-skel') || tile.classList.contains('smg-gallery-tile--image') ? 1 : masonryVideoSpan(relH);
     }
     // esvazia o scroller soltando cada seção do ResizeObserver do motor
     function galClearScroller(sc) {
@@ -20750,6 +20860,19 @@
                 if (img) {
                     if (!img.src && Math.abs(j - current) <= 1) img.src = img.dataset.src;
                     if (j !== current && img._zoom) { img._zoom = { scale: 1, x: 0, y: 0 }; img.style.transform = ''; } // reseta zoom ao sair
+                    if (j === current && s._smgMedia.source && s._smgMedia.source.kind === 'goonbox') {
+                        const item = s._smgMedia;
+                        goonboxResolve(item.source.url, res => {
+                            if (!res || !res.original || !img.isConnected) return;
+                            item.fullUrl = res.original;
+                            item.mediumUrl = res.medium || res.thumb || item.url;
+                            img.dataset.smgFallback = item.url;
+                            img.dataset.src = res.original;
+                            const preview = thumbs[j] && thumbs[j].querySelector('img');
+                            if (preview) preview.src = item.mediumUrl;
+                            if (slides[current] === s && s.classList.contains('active')) img.src = res.original;
+                        }, s, true);
+                    }
                 }
             });
             syncFeedAudio();
@@ -20786,6 +20909,11 @@
                 const img = document.createElement('img');
                 img.className = 'smg-feed-media';
                 img.dataset.src = it.url; // lazy: src setado no setActive
+                img.dataset.smgFallback = it.url;
+                img.addEventListener('error', () => {
+                    const fallback = img.dataset.smgFallback;
+                    if (fallback && absUrl(fallback) !== absUrl(img.currentSrc || img.src || '')) img.src = fallback;
+                });
                 slide.appendChild(img);
                 mountGifControls(slide, img, it.url);
             } else {

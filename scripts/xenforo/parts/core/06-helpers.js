@@ -1217,6 +1217,7 @@
     // (sem escrita no meio) = 1 reflow, na casa do µs. Item que saiu do DOM é descartado na mesma passada.
     function makeTaskQueue(limit) {
         const items = [];   // { fn, el }
+        const keyedItems = new Map();
         let active = 0;
         const distOf = el => {
             if (!el) return 0;                       // sem âncora → prioridade neutra (nunca descartado)
@@ -1244,16 +1245,18 @@
                 const it = items[i];
                 if (!it.el || it.el.isConnected) continue;
                 items.splice(i, 1);
+                if (it.key != null && keyedItems.get(it.key) === it) keyedItems.delete(it.key);
                 if (it.onDrop) { try { it.onDrop(); } catch (e) {} }
             }
             if (!items.length) return;
             // Materializa a distância antes do sort: o comparador pode ser chamado várias vezes pelo
             // motor JS, e cada chamada a getBoundingClientRect() pode forçar uma leitura de layout.
             items.forEach(it => { it.distance = distOf(it.el); });
-            items.sort((a, b) => a.distance - b.distance);
+            items.sort((a, b) => Number(!!b.priority) - Number(!!a.priority) || a.distance - b.distance);
             const capacity = limit - active;
             const batch = items.splice(0, capacity);
             batch.forEach(it => {
+                if (it.key != null && keyedItems.get(it.key) === it) keyedItems.delete(it.key);
                 active++;
                 delete it.distance;
                 Promise.resolve().then(it.fn).catch(() => {}).finally(() => { active--; pump(); });
@@ -1262,7 +1265,31 @@
         // el = âncora de prioridade (o nó que o trabalho vai preencher). Sem el, o item corre em ordem de chegada.
         // onDrop = chamado se o item for descartado por o el ter saído do DOM (nunca junto com fn).
         return {
-            push(fn, el, onDrop) { items.push({ fn: fn, el: el || null, onDrop: onDrop || null }); schedulePump(); },
+            push(fn, el, onDrop, key) {
+                if (key != null && keyedItems.has(key)) return;
+                const item = { fn, el: el || null, onDrop: onDrop || null, key: key == null ? null : key, priority: false };
+                items.push(item);
+                if (item.key != null) keyedItems.set(item.key, item);
+                schedulePump();
+            },
+            prioritize(key, el) {
+                const item = keyedItems.get(key);
+                if (!item) return false;
+                item.el = el || item.el;
+                item.priority = true;
+                schedulePump();
+                return true;
+            },
+            take(key) {
+                const item = keyedItems.get(key);
+                if (!item) return null;
+                const index = items.indexOf(item);
+                if (index < 0) return null;
+                items.splice(index, 1);
+                keyedItems.delete(key);
+                schedulePump();
+                return { fn: item.fn, el: item.el, onDrop: item.onDrop };
+            },
             pending() { return items.length; },
         };
     }

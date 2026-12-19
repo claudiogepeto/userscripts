@@ -174,7 +174,7 @@
             .smg-gallery-grid {
                 flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden;
                 margin-inline: env(safe-area-inset-left) env(safe-area-inset-right);
-                padding: 0 var(--smg-sp-14) var(--smg-sp-8);
+                padding: 0 var(--smg-sp-6) var(--smg-sp-8);
             }
             /* separador de página "PAGE N" — NÃO sticky (rola junto); linha divisória mais grossa */
             .smg-gallery-pagehdr {

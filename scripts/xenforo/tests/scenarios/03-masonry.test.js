@@ -1,8 +1,8 @@
 'use strict';
 // Masonry engine and the post block model. A post body is read as blocks: a run of 2+ media items
 // (images and players) becomes one masonry group; text, quotes, spoilers and cards stay where the
-// author put them. The engine places by shortest column, at most 3 columns (2 at <= 600px), and a
-// landscape item spans 2 columns.
+// author put them. The engine places by shortest column, using 2 columns up to 600px and 3 above;
+// image tiles stay one column regardless of aspect ratio.
 const assert = require('node:assert/strict');
 const { scenario } = require('../harness');
 const { threadPage, THREAD, attachmentList } = require('../lib');
@@ -46,16 +46,119 @@ function layout(page, group, width) {
     return Array.from(group.children).map(c => parseInt(c.style.width, 10));
 }
 
+function largestMasonryGap(group, width, gap = 8) {
+    const cols = parseInt(group.dataset.smgCols, 10);
+    const colW = (width - gap * (cols - 1)) / cols;
+    const boxes = Array.from(group.children).map(item => {
+        const m = (item.style.transform || '').match(/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/);
+        const x = m ? +m[1] : 0;
+        return {
+            col: Math.round(x / (colW + gap)),
+            span: Math.round((parseInt(item.style.width, 10) + gap) / (colW + gap)),
+            y: m ? +m[2] : 0,
+            h: parseInt(item.style.height, 10),
+        };
+    });
+    let largest = 0;
+    for (let col = 0; col < cols; col++) {
+        const intervals = boxes.filter(b => col >= b.col && col < b.col + b.span)
+            .map(b => [b.y, b.y + b.h]).sort((a, b) => a[0] - b[0]);
+        let bottom = 0;
+        intervals.forEach(([top, end]) => {
+            largest = Math.max(largest, top - bottom - gap);
+            bottom = Math.max(bottom, end + gap);
+        });
+    }
+    return Math.max(0, Math.round(largest));
+}
+
+function largestPlacementGap(result, gap = 8) {
+    let largest = 0;
+    for (let col = 0; col < result.cols; col++) {
+        const intervals = result.boxes.filter(box => col >= box.col && col < box.col + box.span)
+            .map(box => [box.y, box.y + box.h]).sort((a, b) => a[0] - b[0]);
+        let bottom = 0;
+        intervals.forEach(([top, end]) => {
+            largest = Math.max(largest, top - bottom - gap);
+            bottom = Math.max(bottom, end + gap);
+        });
+    }
+    return Math.max(0, Math.round(largest));
+}
+
 // ---- engine (placement math, reached through window.__smgTest) ----
 
-scenario('engine: 2 columns up to 600px, 3 above, never more', async t => {
+scenario('engine: responsive layout uses 2 narrow columns and 3 wide columns', async t => {
     const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 1 }] }), units: true });
     const { masonryPlace } = page.window.__smgTest;
     const cols = w => masonryPlace([1, 1, 1, 1, 1, 1], w).cols;
-    assert.deepEqual([402, 600, 601, 1100, 1500, 2560].map(cols), [2, 2, 3, 3, 3, 3]);
+    assert.deepEqual([402, 600, 601, 800, 1063, 1064, 1100, 1331, 1332, 1599, 1600, 2560].map(cols), [2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
     const wide = masonryPlace([1, 1, 1, 1], 1192, { gap: 8 });
     assert.equal(Math.round(wide.colW), 392, '3 columns of 392px at 1192px');
     assert.equal(masonryPlace([1.3, 1.3], 1192).cols, 2, 'a group smaller than the column count uses only the columns it fills');
+});
+
+scenario('engine: mixed image runs stay in three one-column tracks without overlap', async t => {
+    const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 1 }] }), units: true });
+    const { masonryPlace } = page.window.__smgTest;
+    const ratios = Array.from({ length: 26 }, (_, i) => [13, 15, 16].includes(i) ? 0.665625 : 1.5023474);
+    [{ width: 1120, cols: 3 }, { width: 800, cols: 3 }, { width: 354, cols: 2 }].forEach(({ width, cols }) => {
+        const result = masonryPlace(ratios, width);
+        const trackW = Math.round((width - 8 * (cols - 1)) / cols);
+        assert.equal(result.cols, cols, width + 'px responsive column count');
+        assert.ok(result.boxes.every((box, i) => box.span === 1 && box.w === trackW), width + 'px every image occupies one track');
+        assert.ok(result.boxes.every((box, i) => Math.abs(box.h - Math.round(box.w * ratios[i])) <= 1), width + 'px every image keeps its natural ratio');
+        for (let col = 0; col < cols; col++) {
+            const intervals = result.boxes.filter(box => box.col === col).map(box => [box.y, box.y + box.h]).sort((a, b) => a[0] - b[0]);
+            intervals.slice(1).forEach((interval, i) => assert.ok(interval[0] >= intervals[i][1] + 8, width + 'px column ' + col + ' has no overlap'));
+        }
+        assert.ok(largestPlacementGap(result) < 800, width + 'px no pathological multi-column void');
+    });
+});
+
+scenario('engine: mixed ratio image placement uses one track at every responsive width', async t => {
+    const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 1 }] }), units: true });
+    const { masonryPlace } = page.window.__smgTest;
+    // Ratios from the previously measured 26-image live group; URLs and post content are not needed.
+    const ratios = Array.from({ length: 26 }, (_, i) => [13, 15, 16].includes(i) ? 0.665625 : 1.5023474);
+    [354, 800, 1120, 1600].forEach(width => {
+        const result = masonryPlace(ratios, width);
+        const cols = width <= 600 ? 2 : 3;
+        const expectedW = Math.round((width - 8 * (cols - 1)) / cols);
+        assert.equal(result.cols, cols, width + 'px uses its responsive column count');
+        assert.ok(result.boxes.every(box => box.span === 1 && box.w === expectedW), width + 'px uses one track for all aspect ratios');
+        assert.ok(result.boxes.every((box, i) => Math.abs(box.h - box.w * ratios[i]) <= 1), width + 'px preserves natural ratios');
+        assert.equal(result.boxes.length, ratios.length, width + 'px retains all source items');
+    });
+});
+
+scenario('engine: mixed placement is deterministic and prevents overlaps', async t => {
+    const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 1 }] }), units: true });
+    const { masonryPlace } = page.window.__smgTest;
+    const ratios = Array.from({ length: 8 }, (_, i) => i % 2 ? 2 / 3 : 1.5);
+    [800, 1120, 1600].forEach(width => {
+        const first = masonryPlace(ratios, width);
+        const second = masonryPlace(ratios, width);
+        assert.deepEqual(second, first, width + 'px relayout is deterministic');
+        assert.ok(first.boxes.every(box => box.span === 1), width + 'px every image uses one column');
+        for (let col = 0; col < first.cols; col++) {
+            const items = first.boxes.filter(box => box.col === col).sort((a, b) => a.y - b.y);
+            items.slice(1).forEach((item, i) => assert.ok(item.y >= items[i].y + items[i].h + 8, width + 'px no overlap in column ' + col));
+        }
+    });
+});
+
+scenario('engine: 26 mixed images use the requested columns and preserve natural ratios', async t => {
+    const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 1 }] }), units: true });
+    const { masonryPlace } = page.window.__smgTest;
+    const ratios = [1.5, 2 / 3, 2 / 3, 2 / 3, 2 / 3];
+    [354, 800, 1120, 1600].forEach(width => {
+        const cols = width <= 600 ? 2 : 3;
+        const result = masonryPlace(ratios, width);
+        assert.equal(result.cols, cols, width + 'px maintains its responsive column count');
+        assert.ok(result.boxes.every((box, i) => box.span === 1 && Math.abs(box.h - box.w * ratios[i]) <= 1), width + 'px tiles are one column and keep their ratio');
+        assert.ok(result.height > 0 && largestPlacementGap(result) < result.height, width + 'px all gaps fit within the measured group height');
+    });
 });
 
 scenario('engine: each item goes to the shortest column, ties to the left, at column width x ratio', async t => {
@@ -121,16 +224,14 @@ scenario('engine: an all-landscape group lays out in 2 columns of pairs; a mixed
     assert.deepEqual([single.cols, single.boxes[0].w], [2, 1192], 'a single landscape item keeps the full width');
 });
 
-scenario('engine: a group that would leave a column empty uses one column fewer and the full width', async t => {
+scenario('engine: image tiles stay one column for every aspect ratio', async t => {
     const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 1 }] }), units: true });
     const { masonryPlace } = page.window.__smgTest;
-    const r = masonryPlace([1.25, 1.25, 9 / 16], 1530, { gap: 8, spans: [1, 1, 2] });
-    assert.equal(r.cols, 2, 'two portraits and one landscape: 2 columns, not 3 with the third empty');
-    assert.deepEqual(r.boxes.map(b => [b.col, b.span, b.x, b.w]), [[0, 1, 0, 761], [1, 1, 769, 761], [0, 2, 0, 1530]], 'portraits side by side, the landscape under them across the full width');
-    const full = masonryPlace([1.25, 1.25, 1.25], 1530, { gap: 8, spans: [1, 1, 1] });
-    assert.equal(full.cols, 3, 'three portraits still fill 3 columns');
-    const right = Math.max(...r.boxes.map(b => b.x + b.w));
-    assert.equal(right, 1530, 'the group reaches the right edge of the post');
+    const r = masonryPlace([1.25, 2 / 3, 0.75], 1530, { gap: 8 });
+    assert.equal(r.cols, 3, 'mixed images use the standard three columns');
+    assert.deepEqual(r.boxes.map(b => b.span), [1, 1, 1], 'landscape, square and portrait images all use one track');
+    assert.deepEqual(r.boxes.map(b => b.w), [505, 505, 505], 'every image has equal one-column width');
+    assert.ok(r.boxes.every((b, i) => Math.abs(b.h - b.w * [1.25, 2 / 3, 0.75][i]) <= 1), 'all aspect ratios are preserved');
 });
 
 // ---- post block model (DOM) ----
@@ -175,14 +276,14 @@ scenario('post: images inside a quote never join the post mosaic', async t => {
     assert.equal(page.bodies[0].querySelector('.auto-image-grid'), null);
 });
 
-scenario('post: players join image runs; a landscape player spans 2 of 3 columns, a portrait one 1', async t => {
+scenario('post: images use one column while landscape video can retain its span', async t => {
     const page = await postsWith(t, [img(3) + '<br>' + direct(1920, 1080) + '<br>' + cyber(1080, 1920) + '<br>' + img(4) + '<br>' + img(5)]);
     const g = page.bodies[0].querySelector('.auto-image-grid');
     assert.equal(g.children.length, 5, 'images and players of different hosts form one group');
     assert.deepEqual(layout(page, g, 1192), [392, 792, 392, 392, 392]);
     assert.equal(g.dataset.smgCols, '3');
     const vid = g.children[1];
-    assert.ok(Math.abs(parseInt(vid.style.height, 10) / 792 - 1080 / 1920) < 0.01, 'the player box keeps the video ratio');
+    assert.ok(Math.abs(parseInt(vid.style.height, 10) / parseInt(vid.style.width, 10) - 1080 / 1920) < 0.01, 'the player box keeps the video ratio');
     assert.ok(parseInt(g.style.height, 10) > 0, 'the engine writes the group height');
     assert.deepEqual(layout(page, g, 402).slice(0, 3), [197, 402, 197], 'at 2 columns the landscape player takes the whole row');
 });
@@ -205,10 +306,76 @@ scenario('post: Twitch and TikTok s9e embeds join YouTube as video items in the 
     assert.ok(Array.from(group.children).every(item => item.classList.contains('smg-mvid')), 'each provider is marked as a video item');
 });
 
-scenario('post: a landscape image spans 2 columns; square and near-square (1080x1072) images take 1', async t => {
-    const page = await postsWith(t, [img(20, 1080, 1350) + '<br>' + img(21, 1920, 1080) + '<br>' + img(22, 1000, 1000) + '<br>' + img(23, 1080, 1072) + '<br>' + img(24, 1080, 1920)]);
+scenario('post: every image aspect ratio occupies one column in thread mosaics', async t => {
+    const dimensions = [[1080, 1350], [1200, 900], [1500, 1000], [1000, 1000], [1080, 1072], [1080, 1920]];
+    const page = await postsWith(t, [dimensions.map(([w, h], i) => img(20 + i, w, h)).join('<br>')]);
     const g = page.bodies[0].querySelector('.auto-image-grid');
-    assert.deepEqual(layout(page, g, 1192), [392, 792, 392, 392, 392]);
+    const expected = {
+        desktop: [392, 392, 392, 392, 392, 392],
+        tablet: [261, 261, 261, 261, 261, 261],
+        mobile: [173, 173, 173, 173, 173, 173],
+    };
+    assert.deepEqual(layout(page, g, 1192), expected.desktop);
+    assert.equal(largestMasonryGap(g, 1192), 0, 'desktop tracks leave no internal gaps');
+    assert.deepEqual(layout(page, g, 800), expected.tablet);
+    assert.equal(largestMasonryGap(g, 800), 0, 'tablet tracks leave no internal gaps after reflow');
+    assert.deepEqual(layout(page, g, 354), expected.mobile);
+    assert.equal(largestMasonryGap(g, 354), 0, 'mobile tracks leave no internal gaps after reflow');
+    assert.ok(Array.from(g.children).every((item, i) => {
+        const w = parseInt(item.style.width, 10), h = parseInt(item.style.height, 10);
+        return h === Math.round(w * dimensions[i][1] / dimensions[i][0]);
+    }), 'single-column sizing preserves each image’s natural aspect ratio');
+});
+
+scenario('post: mixed landscape and portrait images retain one-column widths and DOM order', async t => {
+    const dimensions = [[1200, 1800], [1800, 1200], [1800, 1200], [1800, 1200], [1800, 1200]];
+    const page = await postsWith(t, [dimensions.map(([w, h], i) => img(80 + i, w, h)).join('<br>')]);
+    const group = page.bodies[0].querySelector('.auto-image-grid');
+    assert.equal(group.children.length, dimensions.length);
+    const beforeOrder = Array.from(group.children);
+    page.resize(group, 1120);
+    assert.equal(group.dataset.smgCols, '3', 'wide threads use three columns');
+    assert.ok(Array.from(group.children).every(item => parseInt(item.style.width, 10) === 368), 'horizontal and vertical images share one-column width');
+    assert.equal(largestMasonryGap(group, 1120), 0, 'shortest-column layout leaves no internal gaps within tracks');
+    assert.deepEqual(Array.from(group.children), beforeOrder, 'the source and keyboard order stay unchanged');
+    assert.ok(beforeOrder.every((item, i) => {
+        const width = parseInt(item.style.width, 10);
+        const height = parseInt(item.style.height, 10);
+        return height === Math.round(width * dimensions[i][1] / dimensions[i][0]);
+    }), 'every thread image keeps its original aspect ratio');
+});
+
+scenario('post: one-column masonry relayouts stably after lazy images reveal their natural ratios', async t => {
+    const dimensions = [[1200, 1800], [1800, 1200], [1800, 1200], [1800, 1200], [1800, 1200]];
+    const markup = dimensions.map((_, i) => `<img class="bbImage" src="https://example.com/lazy-${i}.jpg" alt="">`).join('<br>');
+    const page = await postsWith(t, [markup]);
+    const group = page.bodies[0].querySelector('.auto-image-grid');
+    page.resize(group, 1120);
+    group.querySelectorAll('img').forEach((image, i) => page.loadImage(image, dimensions[i][0], dimensions[i][1]));
+    await page.settle(30);
+    page.resize(group, 1120);
+    assert.ok(Array.from(group.children).every(item => parseInt(item.style.width, 10) === 368), 'lazy ratios do not change one-column widths');
+    assert.equal(largestMasonryGap(group, 1120), 0, 'lazy ratios reflow without internal gaps');
+    const positions = Array.from(group.children).map(item => [item.style.transform, item.style.width, item.style.height]);
+    page.resize(group, 1120);
+    assert.deepEqual(Array.from(group.children).map(item => [item.style.transform, item.style.width, item.style.height]), positions, 'a same-width refresh keeps the exact deterministic geometry');
+});
+
+scenario('post: long mixed image runs stay stable across resize without overlap', async t => {
+    const dimensions = Array.from({ length: 8 }, (_, i) => i % 2 ? [1800, 1200] : [1200, 1800]);
+    const page = await postsWith(t, [dimensions.map(([w, h], i) => img(100 + i, w, h)).join('<br>')]);
+    const group = page.bodies[0].querySelector('.auto-image-grid');
+    const sourceOrder = Array.from(group.children);
+    page.resize(group, 800);
+    assert.equal(group.dataset.smgCols, '3', 'tablet uses three columns');
+    assert.deepEqual(new Set(Array.from(group.children).map(item => parseInt(item.style.width, 10))), new Set([261]), 'tablet mixed images use equal columns');
+    assert.equal(largestMasonryGap(group, 800), 0, 'tablet tracks have no internal gaps');
+    page.resize(group, 1120);
+    assert.equal(group.dataset.smgCols, '3', 'desktop keeps three columns');
+    assert.deepEqual(new Set(Array.from(group.children).map(item => parseInt(item.style.width, 10))), new Set([368]), 'desktop mixed images use equal columns');
+    assert.equal(largestMasonryGap(group, 1120), 0, 'desktop tracks have no internal gaps');
+    assert.deepEqual(Array.from(group.children), sourceOrder, 'the accessible and keyboard order remains the post source order');
+    assert.ok(sourceOrder.every((item, i) => Math.abs(parseInt(item.style.height, 10) - parseInt(item.style.width, 10) * dimensions[i][1] / dimensions[i][0]) <= 1), 'one-column layout preserves every image ratio');
 });
 
 scenario('post: paint-gate image placeholder ratio is replaced with natural dimensions after load', async t => {
@@ -299,7 +466,7 @@ scenario('post: an image that arrives later next to a group joins it without mov
     assert.ok(!moves.includes(player), 'the player was never detached (an iframe would reload)');
 });
 
-scenario('post: a group of only landscape images lays out in pairs on desktop and one per row on mobile', async t => {
+scenario('post: landscape images use one column while landscape video retains its span', async t => {
     const page = await postsWith(t, [
         img(60, 1920, 1080) + '<br>' + img(61, 1920, 1080),
         img(62, 1920, 1080) + '<br>' + direct(1920, 1080) + '<br>' + img(63, 1600, 900),
@@ -307,11 +474,11 @@ scenario('post: a group of only landscape images lays out in pairs on desktop an
     const [g2, g3] = page.bodies.map(bw => bw.querySelector('.auto-image-grid'));
     assert.deepEqual(layout(page, g2, 1192), [592, 592]);
     assert.equal(g2.dataset.smgCols, '2');
-    assert.deepEqual(layout(page, g3, 1192), [592, 592, 592]);
-    assert.equal(g3.dataset.smgCols, '2');
+    assert.deepEqual(layout(page, g3, 1192), [392, 792, 392]);
+    assert.equal(g3.dataset.smgCols, '3');
     const x = el => el.style.transform.match(/translate\((\d+)px/)[1];
-    assert.deepEqual(Array.from(g3.children).map(x), ['0', '600', '0'], 'the third item starts a new row at the left');
-    assert.deepEqual(layout(page, g3, 402), [402, 402, 402], 'mobile: each landscape item takes the whole row');
+    assert.deepEqual(Array.from(g3.children).map(x), ['0', '400', '0'], 'the third item starts in the left track below the first image');
+    assert.deepEqual(layout(page, g3, 402), [197, 402, 197], 'mobile: the landscape video takes the whole row');
 });
 
 scenario('post: dead image beside one live video is a strip and video is solo', async t => {
@@ -426,6 +593,24 @@ scenario('post: one image attachment becomes a solo full image and hides the leg
     assert.equal(image.style.aspectRatio, '612 / 1331', 'the full image natural ratio replaces the thumbnail placeholder');
 });
 
+scenario('post: full-image preference resolves a protected original from lazy metadata', async t => {
+    const original = 'https://forums.socialmediagirls.com/attachments/protected.jpg.88/';
+    const page = await postsWith(t, [`<img class="bbImage" src="https://media.example.invalid/thumb.jpg?token=fixture" data-original="${original}" alt="">`], {
+        features: { replaceThumbsWithFull: true }, imagesLoad: true,
+    });
+    const image = page.bodies[0].querySelector('img.bbImage');
+    assert.equal(image.dataset.smgFull, original, 'the protected lazy original takes precedence over the visible thumbnail');
+    assert.equal(image.src, original, 'the enabled preference swaps to the protected original');
+});
+
+scenario('post: full-image preference leaves unsupported thumbnail URLs unchanged', async t => {
+    const thumb = 'https://unsupported.example.invalid/thumb.jpg';
+    const page = await postsWith(t, [`<img class="bbImage" src="${thumb}" alt="">`], { features: { replaceThumbsWithFull: true } });
+    const image = page.bodies[0].querySelector('img.bbImage');
+    assert.equal(image.getAttribute('src'), thumb);
+    assert.equal(image.dataset.smgFull, undefined, 'unknown hosts are not guessed');
+});
+
 scenario('post: three image attachments form one masonry group', async t => {
     const page = await t.open({ url: URL, html: threadPage({ posts: [{ id: 702, body: 'Caption', attachments: attachmentList([1, 2, 3].map(i => ({ href: `/attachments/pic-${i}.jpg.${i}/`, type: 'image' }))) }] }) });
     await page.settle(60);
@@ -496,7 +681,7 @@ scenario('post: an unconverted image attachment keeps its thumbnail visible', as
     assert.equal(page.window.getComputedStyle(preview).display, 'block', 'the fallback thumbnail is not hidden by compact-list styling');
 });
 
-scenario('gallery: a section of only landscape media lays out in pairs', async t => {
+scenario('gallery: horizontal images use one column each', async t => {
     const body = '<img class="bbImage" src="https://example.com/media/l1.jpg" width="1920" height="1080">'
         + '<img class="bbImage" src="https://example.com/media/l2.jpg" width="1920" height="1080">'
         + '<img class="bbImage" src="https://example.com/media/l3.jpg" width="1920" height="1080">';
@@ -512,6 +697,6 @@ scenario('gallery: a section of only landscape media lays out in pairs', async t
     assert.equal(sec.querySelectorAll('.smg-gallery-tile').length, 3);
     sec.querySelectorAll('.smg-gallery-tile--image img').forEach(im => page.loadImage(im, 1920, 1080));
     await page.settle(20);
-    assert.deepEqual(layout(page, sec, 1192), [592, 592, 592]);
-    assert.equal(sec.dataset.smgCols, '2');
+    assert.deepEqual(layout(page, sec, 1192), [392, 392, 392]);
+    assert.equal(sec.dataset.smgCols, '3');
 });

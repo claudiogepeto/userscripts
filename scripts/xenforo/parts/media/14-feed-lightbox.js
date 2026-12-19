@@ -56,7 +56,7 @@
     function collectMediaFrom(root) {
         const items = [];
         const local = new Set();
-        const add = (type, url, native) => { if (url && !local.has(url)) { local.add(url); items.push({ type, url, native }); } };
+        const add = (type, url, native, source) => { if (url && !local.has(url)) { local.add(url); items.push({ type, url, native, source }); } };
 
         root.querySelectorAll('img.bbImage, video.smg-rg-v, iframe.saint-iframe, iframe[src*="turbo.cr"], iframe[src*="saint"], iframe[src*="imagepond.net"], span[data-s9e-mediaembed] iframe, span[data-s9e-mediaembed-iframe], iframe[src*="cyberdrop."], .generic2wide-iframe-div iframe, .generic2wide-iframe-div[onclick*="redgifs"], .bbCodeBlock--unfurl[data-url], a[href*="turbo.cr/"]:not(.smg-turbo-fallback), a[href*="saint.cr/"]:not(.smg-turbo-fallback), a[href*="saint2.cr/"]:not(.smg-turbo-fallback), a[href*="saint.su/"]:not(.smg-turbo-fallback), a[href*="saint2.su/"]:not(.smg-turbo-fallback)').forEach(el => {
             if (el.closest('[hidden]')) return;
@@ -85,7 +85,10 @@
                         .find(img => img.dataset.smgFailedUrl === absUrl(url));
                     if (failed) url = imageUrlOf(failed);
                 }
-                add('image', url);
+                const imageLink = el.dataset.smgLink || (el.closest('a[href]') && el.closest('a[href]').getAttribute('href')) || '';
+                const resolvedLink = resolveProxyHref(imageLink);
+                const viewer = goonboxViewer(resolvedLink);
+                add('image', url, null, viewer ? { kind: 'goonbox', url: resolvedLink } : null);
             } else if (el.tagName === 'VIDEO') {   // nosso player já montado: redgifs pelo id; turbo (Simp nativo) pelo _rgFeed
                 if (el.dataset.rgid) add('embed', 'https://www.redgifs.com/ifr/' + el.dataset.rgid);
                 else if (el._rgFeed) {
@@ -200,14 +203,36 @@
             tile.classList.add('is-loading');   // shimmer até a imagem pintar (some no load/erro)
             const img = document.createElement('img');
             img.loading = 'lazy'; img.alt = '';
-            const full = it.url, med = getMedUrl(full);   // TILE = médio (perf); o feed abre o FULL no clique (alta)
+            let fallbacks = [];
             const done = () => tile.classList.remove('is-loading');
             img.addEventListener('load', () => { done(); masonrySchedule(tile.parentElement); });   // proporção real → a seção reflui
-            img.addEventListener('error', () => { if (med !== full && img.src !== full) img.src = full; else done(); });   // médio 404 → tenta o full; full falhou → tira o shimmer
-            img.src = med;
+            img.addEventListener('error', () => {
+                const fallback = fallbacks.shift();
+                if (fallback && absUrl(fallback) !== absUrl(img.currentSrc || img.src || '')) img.src = fallback;
+                else done();
+            });
+            const setImageSource = (url, fallbackUrls) => {
+                fallbacks = (fallbackUrls || []).filter((candidate, index, all) => candidate && absUrl(candidate) !== absUrl(url) && all.findIndex(other => absUrl(other) === absUrl(candidate)) === index);
+                img.src = url;
+            };
+            if (it.source && it.source.kind === 'goonbox') {
+                img.src = it.url;   // preview visível enquanto o original é resolvido na fila próxima à viewport
+                tile._galLoad = () => {
+                    if (tile.dataset.smgResolving === '1') return;
+                    tile.dataset.smgResolving = '1';
+                    goonboxResolve(it.source.url, res => {
+                        if (!res || !res.original || !tile.isConnected) return;
+                        it.fullUrl = res.original;
+                        it.mediumUrl = res.medium || res.thumb || it.url;
+                        setImageSource(res.original, [it.mediumUrl, it.url]);
+                    }, tile);
+                };
+            } else {
+                img.src = it.url;
+            }
             if (img.complete && img.naturalWidth) done();   // já em cache → sem shimmer preso
             tile.appendChild(img);
-            tile.addEventListener('click', () => setMediaView('feed', { at: full }));   // tile → Feed naquele item
+            tile.addEventListener('click', () => setMediaView('feed', { at: it.url }));   // tile → Feed naquele item
         } else {
             // vídeo: placeholder → carrega o player (preview/poster) ao entrar na viewport · toca inline · botão maximizar abre no feed
             tile.innerHTML = '<span class="smg-gallery-play">' + svgIcon('<polygon points="6 3 20 12 6 21 6 3"/>') + '</span>';
@@ -266,9 +291,9 @@
         if (tile.classList.contains('smg-gallery-tile--image')) return masonryImgRatio(tile.querySelector('img'));
         return 9 / 16;
     }
-    // colunas do tile: vídeo (ou ainda sem proporção = 16:9) ou imagem deitada 2, em pé/quadrado 1; fantasma 1
+    // imagens e tiles-fantasma usam uma coluna; vídeos deitados podem ocupar duas
     function galTileSpan(tile, relH) {
-        return tile.classList.contains('smg-gallery-skel') ? 1 : masonryOrientSpan(relH);
+        return tile.classList.contains('smg-gallery-skel') || tile.classList.contains('smg-gallery-tile--image') ? 1 : masonryVideoSpan(relH);
     }
     // esvazia o scroller soltando cada seção do ResizeObserver do motor
     function galClearScroller(sc) {
@@ -1195,6 +1220,19 @@
                 if (img) {
                     if (!img.src && Math.abs(j - current) <= 1) img.src = img.dataset.src;
                     if (j !== current && img._zoom) { img._zoom = { scale: 1, x: 0, y: 0 }; img.style.transform = ''; } // reseta zoom ao sair
+                    if (j === current && s._smgMedia.source && s._smgMedia.source.kind === 'goonbox') {
+                        const item = s._smgMedia;
+                        goonboxResolve(item.source.url, res => {
+                            if (!res || !res.original || !img.isConnected) return;
+                            item.fullUrl = res.original;
+                            item.mediumUrl = res.medium || res.thumb || item.url;
+                            img.dataset.smgFallback = item.url;
+                            img.dataset.src = res.original;
+                            const preview = thumbs[j] && thumbs[j].querySelector('img');
+                            if (preview) preview.src = item.mediumUrl;
+                            if (slides[current] === s && s.classList.contains('active')) img.src = res.original;
+                        }, s, true);
+                    }
                 }
             });
             syncFeedAudio();
@@ -1231,6 +1269,11 @@
                 const img = document.createElement('img');
                 img.className = 'smg-feed-media';
                 img.dataset.src = it.url; // lazy: src setado no setActive
+                img.dataset.smgFallback = it.url;
+                img.addEventListener('error', () => {
+                    const fallback = img.dataset.smgFallback;
+                    if (fallback && absUrl(fallback) !== absUrl(img.currentSrc || img.src || '')) img.src = fallback;
+                });
                 slide.appendChild(img);
                 mountGifControls(slide, img, it.url);
             } else {

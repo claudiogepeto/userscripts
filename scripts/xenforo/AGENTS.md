@@ -100,9 +100,9 @@ toast, pager, skeleton or masonry is a defect even when it works.
 - **Skeleton and paint**: `parts/runtime/22-paint.js` (page kinds,
   `paintSkeletonMarkup`, readiness, release) with `parts/styles/09-paint.js`.
 - **Masonry**: `parts/media/08a-masonry-engine.js` (`masonryMount`,
-  `masonrySchedule`): shortest column, 2 columns up to 600px, 3 above, never
-  more; landscape items span 2, and a group of only landscape items lays out
-  as pairs in 2 columns. In-post groups and the gallery both use it.
+  `masonrySchedule`): shortest column, 2 columns up to 600px and 3 above;
+  images use one column regardless of aspect ratio, while landscape videos may
+  span 2. In-post groups and the gallery both use it.
 - **Post card and thread card**: `buildPostCard`/`buildCommentCard` in
   `parts/thread/17c-post-cards.js`; `decorateThreadCard` in
   `parts/thread/17a-filterbar.js`.

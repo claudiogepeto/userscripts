@@ -13,6 +13,7 @@
     //  · fullIO (alcance médio, 1800px): troca pra full mais perto (qualidade). Como a thumb já carregou
     //    e tem a MESMA proporção, o swap não mexe no layout.
     let thumbIO = null, medIO = null, fullIO = null;
+    const imageQualityTasks = makeTaskQueue(3);
     function markImageFullFailed(img, failedUrl, good) {
         img.dataset.smgFullFailed = '1';
         img.dataset.smgFailedUrl = absUrl(failedUrl);
@@ -31,14 +32,22 @@
     // Swaps in a higher-quality file only once it is downloaded and decoded, so the thumbnail stays visible until
     // the replacement can paint in one frame (no blank/flash). The box size never depends on the file (see
     // setVerticalMaxWidth / the wide rules), so the swap cannot move the page. A failed upgrade keeps the thumbnail.
-    function swapImgSrc(img, url) {
-        if (!img || !url) return;
+    function swapImgSrc(img, url, opts) {
+        opts = opts || {};
+        if (!img || !url) return Promise.resolve(false);
         const targetAbs = absUrl(url);
         const currentAbs = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
-        if (!targetAbs || currentAbs === targetAbs || img.dataset.smgSwapping === targetAbs) return;
+        if (!targetAbs || currentAbs === targetAbs || img.dataset.smgSwapping === targetAbs) return Promise.resolve(false);
         img.dataset.smgSwapping = targetAbs;
         if (img.naturalWidth && img.naturalHeight) setImageAspectRatio(img, img.naturalWidth, img.naturalHeight);
         const initialPolicy = img.getAttribute('referrerpolicy') || img.referrerPolicy || '';
+        return new Promise(resolve => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+            if (img.dataset.smgSwapping === targetAbs) delete img.dataset.smgSwapping;
+            finish(false);
+        }, 15000);
+        const finish = value => { if (!settled) { settled = true; clearTimeout(timeout); resolve(value); } };
         const loadWithPolicy = (policy, canRetry) => {
             const pre = new Image();
             if (policy) pre.referrerPolicy = policy;
@@ -51,8 +60,9 @@
                         else img.removeAttribute('referrerpolicy');
                         img.src = targetAbs;
                         relayoutPostGroupOf(img);
-                    }
-                }
+                        finish(true);
+                    } else finish(false);
+                } else finish(false);
             };
             pre.onload = () => {
                 (pre.decode ? pre.decode().catch(() => {}) : Promise.resolve()).then(apply);
@@ -64,7 +74,8 @@
                 } else {
                     if (img.dataset.smgSwapping === targetAbs) delete img.dataset.smgSwapping;
                     const good = img.dataset.smgGoodSrc;
-                    if (good) markImageFullFailed(img, targetAbs, good);
+                    if (good && opts.fullUpgrade !== false) markImageFullFailed(img, targetAbs, good);
+                    finish(false);
                 }
             };
             pre.src = targetAbs;
@@ -73,6 +84,21 @@
             }
         };
         loadWithPolicy(initialPolicy, !initialPolicy);
+        });
+    }
+    function queueImageQuality(img, url, fullUpgrade) {
+        if (!img || !url) return;
+        const target = absUrl(url);
+        const current = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
+        if (!target || current === target || img.dataset.smgSwapping === target || img.dataset.smgQualityQueued === target) return;
+        img.dataset.smgQualityQueued = target;
+        imageQualityTasks.push(async () => {
+            if (img.dataset.smgQualityQueued !== target) return;
+            delete img.dataset.smgQualityQueued;
+            await swapImgSrc(img, target, { fullUpgrade });
+        }, img, () => {
+            if (img.dataset.smgQualityQueued === target) delete img.dataset.smgQualityQueued;
+        });
     }
     function getThumbIO() {   // tira a THUMB do lazy nativo (loading=eager) bem antes da viewport (3000px)
         return thumbIO || (thumbIO = makeLazyIO(el => { el.loading = 'eager'; }, { rootMargin: '1200px 0px' }));
@@ -80,7 +106,7 @@
     function getMedIO() {     // troca pra MÉDIA (.md.) mais perto da tela (thumb já dá o tamanho → swap sem flash)
         return medIO || (medIO = makeLazyIO(img => {
             const target = (FEATURES.replaceThumbsWithFull && img.dataset.smgFull) ? img.dataset.smgFull : img.dataset.smgMed;
-            if (target && img.getAttribute('src') !== target) swapImgSrc(img, target);
+            if (target && img.getAttribute('src') !== target) queueImageQuality(img, target, !!FEATURES.replaceThumbsWithFull);
         }, { rootMargin: '2000px 0px' }));   // 2000px: troca bem antes de aparecer (mesma proporção da thumb → não desloca nada)
     }
     function getFullIO() {    // troca pra FULL (.jpg) em imagens standalone/sheets perto da tela (ou em todas se replaceThumbsWithFull estiver ativo)
@@ -92,7 +118,7 @@
                 const currentAbs = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
                 if (targetAbs && targetAbs !== currentAbs) {
                     if (img.naturalWidth && img.naturalHeight) setImageAspectRatio(img, img.naturalWidth, img.naturalHeight);
-                    swapImgSrc(img, targetAbs);
+                    queueImageQuality(img, targetAbs, true);
                 }
             }
         }, { rootMargin: '1200px 0px' }));
@@ -223,26 +249,40 @@
         if (!m) return null;
         return { host: u.hostname, id: m[1] };
     }
-    const gbxCache = new Map();      // id → { original, medium, thumb, width, height } | null
+    const gbxCache = new Map();      // id → resolved image; transient failures are retried on demand
     const gbxInflight = new Map();   // id → [cbs]
     const gbxTasks = makeTaskQueue(4);
-    function goonboxResolve(viewerUrl, cb, anchor) {
+    const gbxViewerTasks = makeTaskQueue(1);   // reserved slot: the active overlay image bypasses the thread backlog
+    function goonboxResolve(viewerUrl, cb, anchor, immediate) {
         const info = goonboxViewer(viewerUrl);
         if (!info) { if (cb) cb(null); return; }
         const id = info.id;
-        if (gbxCache.has(id)) { if (cb) cb(gbxCache.get(id)); return; }
-        if (gbxInflight.has(id)) { if (cb) gbxInflight.get(id).push(cb); return; }
+        if (gbxCache.has(id)) {
+            const cached = gbxCache.get(id);
+            if (cached) { if (cb) cb(cached); return; }
+            gbxCache.delete(id);
+        }
+        if (gbxInflight.has(id)) {
+            if (cb) gbxInflight.get(id).push(cb);
+            if (immediate) {
+                const pending = gbxTasks.take(id);
+                if (pending) gbxViewerTasks.push(pending.fn, anchor || pending.el, pending.onDrop, id);
+                else if (!gbxViewerTasks.prioritize(id, anchor)) gbxTasks.prioritize(id, anchor);
+            }
+            return;
+        }
         if (!GMX) { if (cb) cb(null); return; }
         if (cb) gbxInflight.set(id, [cb]);
         else gbxInflight.set(id, []);
         const done = res => {
-            gbxCache.set(id, res || null);
+            if (res) gbxCache.set(id, res);
+            else gbxCache.delete(id);
             const cbs = gbxInflight.get(id) || [];
             gbxInflight.delete(id);
             cbs.forEach(f => { try { f(res || null); } catch (e) {} });
         };
         const apiUrl = 'https://' + info.host + '/api/images/' + id;
-        gbxTasks.push(() => new Promise(release => {
+        const task = () => new Promise(release => {
             GMX({
                 method: 'GET',
                 url: apiUrl,
@@ -268,7 +308,9 @@
                 onerror: () => { done(null); release(); },
                 ontimeout: () => { done(null); release(); }
             });
-        }), anchor, () => done(null));
+        });
+        const queue = immediate ? gbxViewerTasks : gbxTasks;
+        queue.push(task, anchor, () => done(null), id);
     }
     function goonboxEmbed(linkEl, href, gbx) {
         let card; try { card = fhCard({ label: gbx.host, href: href, sub: i18n('Image'), logo: fhLogoChain({ key: 'goonbox' }, href, null) }); } catch (e) { return; }
@@ -384,6 +426,19 @@
             src = img.getAttribute('data-url') || img.getAttribute('data-src') || img.getAttribute('data-original') || src;
         }
 
+        // XenForo/hosts can keep the protected original in a lazy attribute while `src` already
+        // contains a renderable thumbnail URL. Inspect those candidates even when `src` is absolute.
+        for (const candidate of [img.getAttribute('data-original'), img.getAttribute('data-url'), img.getAttribute('data-src')]) {
+            if (!candidate || absUrl(candidate) === absUrl(src)) continue;
+            const candidateBig = getBigUrl(candidate);
+            if (candidateBig && absUrl(candidateBig) !== absUrl(candidate)) return absUrl(candidateBig);
+            if (/[?&](?:thumb|thumbnail)=\d+/i.test(candidate)) {
+                const cleaned = candidate.replace(/([?&])(?:thumb|thumbnail)=\d+(&|$)/i, (m, p1, p2) => (p2 === '&' ? p1 : '')).replace(/[?&]$/, '');
+                if (cleaned && absUrl(cleaned) !== absUrl(candidate)) return absUrl(cleaned);
+            }
+            if (/\/attachments\/[^\s"'>]+/i.test(candidate)) return absUrl(candidate);
+        }
+
         // 1. Hosts e padrões reconhecidos pelo getBigUrl (.md., .th., imgbox _t->_o, pixhost thumbs->images)
         const big = getBigUrl(src);
         if (big && absUrl(big) !== absUrl(src)) return absUrl(big);
@@ -466,7 +521,7 @@
                 const currentAbs = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
                 if (targetAbs && targetAbs !== currentAbs) {
                     if (img.naturalWidth && img.naturalHeight) setImageAspectRatio(img, img.naturalWidth, img.naturalHeight);
-                    swapImgSrc(img, targetAbs);
+                    queueImageQuality(img, targetAbs, true);
                 }
             }
         });
@@ -476,8 +531,13 @@
         if (img.dataset.cdResolving === '1') return;   // Cyberdrop direct-file image is resolving before the generic image pipeline
         // guarda o link do host (jpg6.su/jpg5/…) ENQUANTO a img ainda está no <a> — ANTES do lazy-swap e da masonry mover (depois closest('a') falha) → fallback de link
         if (!img.dataset.smgLink) {
-            const la = img.closest('a.link--external[href]');
-            if (la) img.dataset.smgLink = resolveProxyHref(la.getAttribute('href') || la.href || '');
+            const la = img.closest('a[href]');
+            if (la) {
+                const linked = resolveProxyHref(la.getAttribute('href') || la.href || '');
+                try {
+                    if (linked && new URL(linked, location.href).origin !== location.origin) img.dataset.smgLink = linked;
+                } catch (e) {}
+            }
         }
         const gbx = goonboxViewer(img.dataset.smgLink);
         if (gbx) {
@@ -499,8 +559,9 @@
                         }
                     });
                 }
-                if (FEATURES.replaceThumbsWithFull && res.original !== img.src) {
-                    swapImgSrc(img, res.original);
+                const target = FEATURES.replaceThumbsWithFull ? res.original : res.medium;
+                if (target && absUrl(target) !== absUrl(img.currentSrc || img.src || '')) {
+                    queueImageQuality(img, target, !!FEATURES.replaceThumbsWithFull);
                 }
             }, img);
         }
@@ -572,7 +633,7 @@
                 const currentAbs = absUrl(img.currentSrc || img.src || img.getAttribute('src') || '');
                 if (targetAbs && targetAbs !== currentAbs) {
                     if (FEATURES.replaceThumbsWithFull) {
-                        swapImgSrc(img, targetAbs);
+                        queueImageQuality(img, targetAbs, true);
                     } else if (!grid || img.classList.contains('smg-wide')) {
                         const fio = getFullIO();
                         if (fio) fio.observe(img);
@@ -983,9 +1044,9 @@
         const dim = extractMediaDimensions(img);
         return dim ? dim.relH : MASONRY_PH_RELH;
     }
-    // colunas do item: vídeo ou imagem deitada 2, em pé/quadrado 1; caixa morta 1
+    // imagens e caixas mortas usam uma coluna; vídeos deitados podem ocupar duas
     function postItemSpan(item, relH) {
-        return item.classList.contains('smg-dead') ? 1 : masonryOrientSpan(relH);
+        return item.classList.contains('smg-mvid') ? masonryVideoSpan(relH) : 1;
     }
     function postItemIsVideo(item) {
         return item.classList.contains('smg-mvid');

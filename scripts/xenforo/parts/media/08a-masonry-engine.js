@@ -1,5 +1,5 @@
     // media/08a-masonry-engine.js
-    // Owns: THE masonry engine: shortest column, 2 columns up to 600px and 3 above, landscape items span 2 (a group of only landscape items lays out as pairs in 2 columns; a group that would leave a column empty drops to one column fewer), one ResizeObserver, one rAF.
+    // Owns: THE masonry engine: shortest column, 2 columns up to 600px and 3 above; images use one column regardless of ratio, landscape videos may span 2, one ResizeObserver, one rAF.
     // Exposes: masonryMount, masonryUnmount, masonryDissolve, masonrySchedule, masonryRefresh, masonryPlace, masonryColsFor, masonryImgRatio.
     // Depends on: nothing.
     // =========================================================
@@ -20,18 +20,13 @@
     // each write skipped when the value did not change.
     // =========================================================
     const MASONRY_GAP = 8;                 // = --smg-sp-8
-    const MASONRY_BP_TWO = 600;            // <= 600px wide: 2 columns, above: 3 (never more)
+    const MASONRY_BP_TWO = 600;            // <= 600px wide: 2 columns
     const MASONRY_PH_RELH = 1.3;           // placeholder height/width until the real ratio is known
     function masonryColsFor(width) {
         return width <= MASONRY_BP_TWO ? 2 : 3;
     }
-    // pure placement: ratios (h/w) + width -> boxes. No DOM, so it is testable and costs nothing to read.
-    // opts.spans[i] = columns item i wants (a horizontal image or video wants 2), clamped to the column count. An item
-    // spanning k columns starts at the column c that minimises max(height[c..c+k-1]), ties going left, sits at
-    // that top, and pushes those k columns to its bottom. With every span at 1 this is plain shortest-column.
-    // Exception: when 3 columns are available and every item of a group of 2+ wants 2, the group is laid out as
-    // pairs (2 columns, span 1, row by row) instead of one wide item per row with the third column empty.
-    // And a group that would still leave a whole column empty is laid out with one column fewer.
+    // Pure placement: ratios (height/width) and width in; boxes out. Images request one track.
+    // Video callers may request a wider span; each span sits at the shortest adjacent track.
     function masonryPlace(ratios, width, opts) {
         const gap = (opts && opts.gap != null) ? opts.gap : MASONRY_GAP;
         const want = (opts && opts.cols) || masonryColsFor(width);
@@ -39,65 +34,56 @@
         const videoItems = (opts && opts.videoItems) || [];
         const maxVideoHeight = +(opts && opts.maxVideoHeight) || 0;
         const spanOf0 = i => Math.max(1, Math.min(want, Math.floor(+spansIn[i]) || 1));
-        // every item landscape (span 2) with 3 columns available would leave the third column empty:
-        // lay the group out as pairs instead, 2 columns, each item 1 column, row by row
         const pairs = want > 2 && ratios.length > 1 && ratios.every((_, i) => spanOf0(i) >= 2);
         const spanOf = pairs ? () => 1 : spanOf0;
-        let need = 0;
-        for (let i = 0; i < ratios.length; i++) need += spanOf(i);
-        const cols = pairs ? 2 : Math.max(1, Math.min(want, need || 1));   // a small group uses only the columns its spans fill
+        let needed = 0;
+        for (let i = 0; i < ratios.length; i++) needed += spanOf(i);
+        const cols = pairs ? 2 : Math.max(1, Math.min(want, needed || 1));
         if (pairs) {
             const colW = Math.max(0, (width - gap * (cols - 1)) / cols);
             const heights = new Array(cols).fill(0);
-            // rows of two: each row starts under the taller item of the row above; an odd last item sits alone at the left
             let rowTop = 0;
-            const boxes = ratios.map((r, i) => {
-                const c = i % 2;
-                if (c === 0 && i > 0) rowTop = Math.max(heights[0], heights[1]);
-                const naturalH = Math.max(1, Math.round(colW * (r > 0 ? r : MASONRY_PH_RELH)));
+            const boxes = ratios.map((ratio, i) => {
+                const col = i % 2;
+                if (col === 0 && i > 0) rowTop = Math.max(heights[0], heights[1]);
+                const naturalH = Math.max(1, Math.round(colW * (ratio > 0 ? ratio : MASONRY_PH_RELH)));
                 const h = videoItems[i] && maxVideoHeight ? Math.min(naturalH, maxVideoHeight) : naturalH;
-                heights[c] = rowTop + h + gap;
-                return { col: c, span: 1, x: Math.round(c * (colW + gap)), y: Math.round(rowTop), w: Math.round(colW), h };
+                heights[col] = rowTop + h + gap;
+                return { col, span: 1, x: Math.round(col * (colW + gap)), y: Math.round(rowTop), w: Math.round(colW), h };
             });
             return { cols, colW, boxes, height: Math.max(0, Math.round(Math.max.apply(null, heights) - gap)) };
         }
-        // a group whose spans sum past the column count can still leave a column empty (two portraits and
-        // one landscape: 1 + 1 + 2 = 4 > 3, but the landscape lands under the portraits and the third
-        // column stays blank, a third of the post width unused). Lay it out again with one column fewer.
-        if (!(opts && opts.cols) && cols > 2) {
-            const res = masonryPlaceIn(ratios, cols, width, gap, spanOf, videoItems, maxVideoHeight);
-            if (res.boxes.length && !res.emptyCol) return res.out;
+        const placed = masonryPlaceIn(ratios, cols, width, gap, spanOf, videoItems, maxVideoHeight);
+        if (!(opts && opts.cols) && cols > 2 && placed.emptyCol) {
             return masonryPlaceIn(ratios, cols - 1, width, gap, spanOf, videoItems, maxVideoHeight).out;
         }
-        return masonryPlaceIn(ratios, cols, width, gap, spanOf, videoItems, maxVideoHeight).out;
+        return placed.out;
     }
-    // shortest-column placement in exactly `cols` columns (spans clamped); emptyCol = a column no item touches
+    // Shortest adjacent track placement. Equal heights tie to the left for stable output.
     function masonryPlaceIn(ratios, cols, width, gap, spanOf, videoItems, maxVideoHeight) {
         const colW = Math.max(0, (width - gap * (cols - 1)) / cols);
         const heights = new Array(cols).fill(0);
-        const boxes = ratios.map((r, i) => {
-            const k = Math.min(spanOf(i), cols);
-            let c = 0, top = Infinity;
-            for (let s = 0; s + k <= cols; s++) {
-                let m = 0;
-                for (let j = s; j < s + k; j++) if (heights[j] > m) m = heights[j];
-                if (m < top - 0.5) { top = m; c = s; }
+        const boxes = ratios.map((ratio, i) => {
+            const span = Math.min(spanOf(i), cols);
+            let col = 0, top = Infinity;
+            for (let start = 0; start + span <= cols; start++) {
+                let candidateTop = 0;
+                for (let j = start; j < start + span; j++) candidateTop = Math.max(candidateTop, heights[j]);
+                if (candidateTop < top - 0.5) { top = candidateTop; col = start; }
             }
-            const w = colW * k + gap * (k - 1);
-            const naturalH = Math.max(1, Math.round(w * (r > 0 ? r : MASONRY_PH_RELH)));
+            const w = colW * span + gap * (span - 1);
+            const naturalH = Math.max(1, Math.round(w * (ratio > 0 ? ratio : MASONRY_PH_RELH)));
             const h = videoItems[i] && maxVideoHeight ? Math.min(naturalH, maxVideoHeight) : naturalH;
-            const box = { col: c, span: k, x: Math.round(c * (colW + gap)), y: Math.round(top), w: Math.round(w), h };
-            for (let j = c; j < c + k; j++) heights[j] = top + h + gap;
+            const box = { col, span, x: Math.round(col * (colW + gap)), y: Math.round(top), w: Math.round(w), h };
+            for (let j = col; j < col + span; j++) heights[j] = top + h + gap;
             return box;
         });
         const height = Math.max(0, Math.round(Math.max.apply(null, heights) - gap));
-        return { boxes, emptyCol: heights.some(v => v === 0), out: { cols, colW, boxes, height } };
+        return { boxes, emptyCol: heights.some(value => value === 0), out: { cols, colW, boxes, height } };
     }
-
-    // an image or video item's span from its h/w: horizontal (wider than tall) takes 2 columns, vertical or
-    // square 1. 0.98 and not 1: a "square" upload is often a few pixels off (1080x1072) and must not go wide.
-    function masonryOrientSpan(relH) {
-        return (relH > 0 && relH < 0.98) ? 2 : 1;
+    // Landscape player boxes may span two tracks. Images always use one track.
+    function masonryVideoSpan(relH) {
+        return (relH > 0 && relH < 1) ? 2 : 1;
     }
 
     const masonryState = new WeakMap();    // container -> { width, getRatio, getSpan, getIsVideo, gap }

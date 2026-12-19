@@ -201,7 +201,7 @@
             html.smg-thread .smg-pc .message-cell--main { width: 100%; max-width: none; border: 0 !important; padding: 0 !important; }
             html.smg-thread .smg-pc .message-attribution { display: none !important; }                  /* tempo/#/share/bookmark movidos */
             html.smg-thread .smg-pc .message-actionBar { display: none !important; }                    /* react/comentar/quote/report movidos */
-            html.smg-thread .smg-pc .message-content, .smg-fp-content { padding: var(--smg-sp-18) var(--smg-sp-24) var(--smg-sp-10); }
+            html.smg-thread .smg-pc .message-content, .smg-fp-content { padding: var(--smg-sp-18) var(--smg-sp-18) var(--smg-sp-10); }
             /* mídia que abre o post (markLeadMedia, 08): o padding do conteúdo já separa do header, sem margem a mais */
             html.smg-thread .smg-pc .bbWrapper > .smg-lead-media.smg-lead-media { margin-top: 0 !important; }
             /* HEADER (com divisor border-b) */
@@ -287,6 +287,7 @@
             html.smg-thread .smg-pc-idline .smg-silent-indicator { font-size: var(--smg-fs-11); color: var(--smg-w-40); display: inline-flex; align-items: center; gap: var(--smg-sp-4); }
             /* mobile: barra de ações compacta numa linha só (depois da regra base, senão nunca vale) */
             @media (max-width: 600px) {
+                html.smg-thread .smg-pc .message-content { padding-inline: var(--smg-sp-12); }
                 html.smg-thread .smg-pc-actions { gap: var(--smg-sp-2); flex-wrap: nowrap; padding: var(--smg-sp-10) var(--smg-sp-14) var(--smg-sp-12); }
                 html.smg-thread .smg-pc-act { padding: 0 var(--smg-sp-12) !important; }
                 html.smg-thread .smg-pc-act--save,

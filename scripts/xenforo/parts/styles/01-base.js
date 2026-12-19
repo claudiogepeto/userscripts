@@ -111,9 +111,17 @@
             /* largura do conteúdo (e da topbar): 80% no desktop, 75% em telas >= 3xl (1920px).
                no mobile NÃO se aplica (a regra que usa isto fica num @media min-width:800px) */
             html.smg-sc, html.smg-smg { --smg-cw: 80%; --smg-card-min: 230px; }   /* largura mínima de card em QUALQUER grid: nº de colunas segue o espaço do container (auto-fill), nunca o viewport */
-            @media (min-width: 1920px) { html.smg-sc, html.smg-smg { --smg-cw: 75%; } }
+            /* Threads ganham área para a mídia sem expandir a home nem as listas em telas largas. */
+            @media (min-width: 1100px) and (max-width: 1919px) {
+                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 84%; }
+            }
+            @media (min-width: 1920px) {
+                html.smg-sc, html.smg-smg { --smg-cw: 75%; }
+                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 82%; }
+            }
             @media (max-width: 1400px) and (min-width: 801px) {
                 html.smg-sc, html.smg-smg { --smg-cw: 92%; }
+                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 95%; }
             }
             /* ---- REMOVE a sidebar fora da home · conteúdo a 100% ----
                a sidebar nativa some em todas as páginas (a home esconde a dela no bloco HOME);
