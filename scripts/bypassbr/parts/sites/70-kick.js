@@ -1,6 +1,7 @@
     if (BypassBR.hostIs('kick.com')) {
         BypassBR.addStyle('bypassbr-kick', `
-            [class~="group/player"] [data-nosnippet] { display: none !important; }
+            [class~="group/player"] [data-nosnippet],
+            [class~="group/frame"] [data-nosnippet] { display: none !important; }
             .bypassbr-kick-ui {
                 position: absolute; z-index: 203; inset: 0; color: #fff;
                 font: 600 14px/1.2 system-ui, sans-serif; pointer-events: none; opacity: 0;
@@ -109,7 +110,7 @@
 
         const findPlayer = element => {
             for (let node = element; node && node !== document.documentElement; node = node.parentElement) {
-                if (node.classList?.contains('group/player')) return node;
+                if (node.classList?.contains('group/player') || node.classList?.contains('group/frame')) return node;
             }
             return null;
         };
@@ -312,8 +313,6 @@
             document.querySelectorAll('[data-nosnippet]').forEach(gate => {
                 const player = findPlayer(gate);
                 if (!player) return;
-                // Kick owns this React subtree. Keep its age-gate node mounted and
-                // hide it in place to avoid desynchronizing state.
                 if (gate.style.getPropertyValue('display') !== 'none'
                     || gate.style.getPropertyPriority('display') !== 'important') {
                     gate.style.setProperty('display', 'none', 'important');

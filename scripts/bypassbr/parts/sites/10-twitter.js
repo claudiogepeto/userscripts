@@ -133,6 +133,38 @@
             try { return JSON.stringify(sanitizeGraph(JSON.parse(text))); } catch (error) { return text; }
         };
 
+        // The current X client embeds GraphQL responses in the initial router stream.
+        // Intercept its value as it is assigned, before the router consumes it.
+        if (!Object.getOwnPropertyDescriptor(window, '$R')) {
+            let routerRoot;
+            const wrapStream = stream => Array.isArray(stream) ? new Proxy(stream, {
+                set(target, key, value, receiver) {
+                    if (value && typeof value === 'object' && value.kind === 0 && typeof value.value === 'string') {
+                        value.value = transformText(value.value);
+                    }
+                    return Reflect.set(target, key, value, receiver);
+                },
+            }) : stream;
+            Object.defineProperty(window, '$R', {
+                configurable: true,
+                enumerable: true,
+                get: () => routerRoot,
+                set(value) {
+                    routerRoot = value;
+                    if (!value || typeof value !== 'object' || Object.hasOwn(value, 'tsr')) return;
+                    let stream;
+                    try {
+                        Object.defineProperty(value, 'tsr', {
+                            configurable: true,
+                            enumerable: true,
+                            get: () => stream,
+                            set: next => { stream = wrapStream(next); },
+                        });
+                    } catch (error) { /* Leave the router untouched if it cannot be wrapped. */ }
+                },
+            });
+        }
+
         if (typeof window.fetch === 'function' && !window.__bypassBrTwitterFetch) {
             window.__bypassBrTwitterFetch = true;
             const nativeFetch = window.fetch;
@@ -195,13 +227,14 @@
         BypassBR.addStyle('bypassbr-twitter', `
             [data-testid="tweetPhoto"] img,
             [data-testid="videoPlayer"] video,
-            [data-testid="videoComponent"] video,
-            img[style*="blur"], video[style*="blur"] {
+            [data-testid="videoComponent"] video {
                 filter: none !important;
                 -webkit-filter: none !important;
             }
-            div[style*="backdrop-filter: blur"],
-            div[style*="backdrop-filter:blur"] {
+            [data-testid="tweetPhoto"] div[style*="backdrop-filter: blur"],
+            [data-testid="tweetPhoto"] div[style*="backdrop-filter:blur"],
+            [data-testid="videoPlayer"] div[style*="backdrop-filter: blur"],
+            [data-testid="videoPlayer"] div[style*="backdrop-filter:blur"] {
                 display: none !important;
             }
         `);

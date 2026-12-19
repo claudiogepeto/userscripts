@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BypassBR
 // @namespace    claudiogepeto-bypassbr
-// @version      1.4.5
+// @version      1.4.6
 // @updateURL    https://raw.githubusercontent.com/claudiogepeto/userscripts/main/dist/bypassbr.user.js
 // @downloadURL  https://raw.githubusercontent.com/claudiogepeto/userscripts/main/dist/bypassbr.user.js
 // @description  Site adapters for age gates and sensitive media restrictions, plus AgeGO, AgeChecker, and AgeVerif overlays on any site.
@@ -234,6 +234,38 @@
             try { return JSON.stringify(sanitizeGraph(JSON.parse(text))); } catch (error) { return text; }
         };
 
+        // The current X client embeds GraphQL responses in the initial router stream.
+        // Intercept its value as it is assigned, before the router consumes it.
+        if (!Object.getOwnPropertyDescriptor(window, '$R')) {
+            let routerRoot;
+            const wrapStream = stream => Array.isArray(stream) ? new Proxy(stream, {
+                set(target, key, value, receiver) {
+                    if (value && typeof value === 'object' && value.kind === 0 && typeof value.value === 'string') {
+                        value.value = transformText(value.value);
+                    }
+                    return Reflect.set(target, key, value, receiver);
+                },
+            }) : stream;
+            Object.defineProperty(window, '$R', {
+                configurable: true,
+                enumerable: true,
+                get: () => routerRoot,
+                set(value) {
+                    routerRoot = value;
+                    if (!value || typeof value !== 'object' || Object.hasOwn(value, 'tsr')) return;
+                    let stream;
+                    try {
+                        Object.defineProperty(value, 'tsr', {
+                            configurable: true,
+                            enumerable: true,
+                            get: () => stream,
+                            set: next => { stream = wrapStream(next); },
+                        });
+                    } catch (error) { /* Leave the router untouched if it cannot be wrapped. */ }
+                },
+            });
+        }
+
         if (typeof window.fetch === 'function' && !window.__bypassBrTwitterFetch) {
             window.__bypassBrTwitterFetch = true;
             const nativeFetch = window.fetch;
@@ -296,13 +328,14 @@
         BypassBR.addStyle('bypassbr-twitter', `
             [data-testid="tweetPhoto"] img,
             [data-testid="videoPlayer"] video,
-            [data-testid="videoComponent"] video,
-            img[style*="blur"], video[style*="blur"] {
+            [data-testid="videoComponent"] video {
                 filter: none !important;
                 -webkit-filter: none !important;
             }
-            div[style*="backdrop-filter: blur"],
-            div[style*="backdrop-filter:blur"] {
+            [data-testid="tweetPhoto"] div[style*="backdrop-filter: blur"],
+            [data-testid="tweetPhoto"] div[style*="backdrop-filter:blur"],
+            [data-testid="videoPlayer"] div[style*="backdrop-filter: blur"],
+            [data-testid="videoPlayer"] div[style*="backdrop-filter:blur"] {
                 display: none !important;
             }
         `);
@@ -828,7 +861,8 @@
     }
     if (BypassBR.hostIs('kick.com')) {
         BypassBR.addStyle('bypassbr-kick', `
-            [class~="group/player"] [data-nosnippet] { display: none !important; }
+            [class~="group/player"] [data-nosnippet],
+            [class~="group/frame"] [data-nosnippet] { display: none !important; }
             .bypassbr-kick-ui {
                 position: absolute; z-index: 203; inset: 0; color: #fff;
                 font: 600 14px/1.2 system-ui, sans-serif; pointer-events: none; opacity: 0;
@@ -937,7 +971,7 @@
 
         const findPlayer = element => {
             for (let node = element; node && node !== document.documentElement; node = node.parentElement) {
-                if (node.classList?.contains('group/player')) return node;
+                if (node.classList?.contains('group/player') || node.classList?.contains('group/frame')) return node;
             }
             return null;
         };
@@ -1140,8 +1174,6 @@
             document.querySelectorAll('[data-nosnippet]').forEach(gate => {
                 const player = findPlayer(gate);
                 if (!player) return;
-                // Kick owns this React subtree. Keep its age-gate node mounted and
-                // hide it in place to avoid desynchronizing state.
                 if (gate.style.getPropertyValue('display') !== 'none'
                     || gate.style.getPropertyPriority('display') !== 'important') {
                     gate.style.setProperty('display', 'none', 'important');
