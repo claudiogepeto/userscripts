@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimpCity & SocialMediaGirls — Full Redesign
 // @namespace    http://tampermonkey.net/
-// @version      4.13.1
+// @version      4.13.2
 // @author       claudiogepeto
 // @description  Topbar + dock + filter bar redesign · grid/list thread view w/ placeholders · full images + portrait grid · redgifs embeds · pixeldrain/bunkr link cards · auto-expand spoilers · media feed · skip link warning · reveal like-gated posts
 // @match        https://simpcity.cr/*
@@ -874,18 +874,13 @@
             /* --smg-link-strong = acento mais FUNDO p/ fundos preenchidos (texto branco lê bem nos 2 sites) */
             /* largura do conteúdo (e da topbar): 80% no desktop, 75% em telas >= 3xl (1920px).
                no mobile NÃO se aplica (a regra que usa isto fica num @media min-width:800px) */
-            html.smg-sc, html.smg-smg { --smg-cw: 80%; --smg-card-min: 230px; }   /* largura mínima de card em QUALQUER grid: nº de colunas segue o espaço do container (auto-fill), nunca o viewport */
-            /* Threads ganham área para a mídia sem expandir a home nem as listas em telas largas. */
-            @media (min-width: 1100px) and (max-width: 1919px) {
-                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 84%; }
-            }
+            html.smg-sc, html.smg-smg { --smg-cw: 84%; --smg-card-min: 230px; }   /* largura mínima de card em QUALQUER grid: nº de colunas segue o espaço do container (auto-fill), nunca o viewport */
+            /* A largura da thread é a referência compartilhada para todas as páginas. */
             @media (min-width: 1920px) {
-                html.smg-sc, html.smg-smg { --smg-cw: 75%; }
-                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 82%; }
+                html.smg-sc, html.smg-smg { --smg-cw: 82%; }
             }
             @media (max-width: 1400px) and (min-width: 801px) {
-                html.smg-sc, html.smg-smg { --smg-cw: 92%; }
-                html.smg-sc.smg-thread, html.smg-smg.smg-thread { --smg-cw: 95%; }
+                html.smg-sc, html.smg-smg { --smg-cw: 95%; }
             }
             /* ---- REMOVE a sidebar fora da home · conteúdo a 100% ----
                a sidebar nativa some em todas as páginas (a home esconde a dela no bloco HOME);
@@ -2523,7 +2518,10 @@
             }
             @media (max-width: 600px) {
                 html { --smg-home-gutter: clamp(16px, 5vw, 24px); }
-                html.smg-home .p-body-inner, .smg-home-skeleton-main {
+                html.smg-home .p-body-inner {
+                    width: 100%; box-sizing: border-box; padding-inline: 0 !important;
+                }
+                .smg-home-skeleton-main {
                     width: 100%; box-sizing: border-box;
                     padding-inline: max(var(--smg-home-gutter), env(safe-area-inset-left)) max(var(--smg-home-gutter), env(safe-area-inset-right)) !important;
                 }
@@ -23316,7 +23314,7 @@
     let watchedSyncController = null;
     let watchedIndexBooted = false;
     let watchedMutationEpoch = 0;
-    let watchedSyncState = { state: 'idle', message: '', pages: 0, rows: 0, lastCompleteAt: 0 };
+    let watchedSyncState = { state: 'idle', message: '', pages: 0, rows: 0, lastCompleteAt: 0, diagnostic: null };
     let watchedSyncDialog = null;
     let watchedSyncDialogTrigger = null;
     const WATCHED_INDEX_MAX_PAGES = 200;
@@ -23461,6 +23459,7 @@
             message: watchedSyncState.message,
             pages: watchedSyncState.pages,
             rows: watchedSyncState.rows,
+            diagnostic: watchedSyncState.diagnostic,
             complete: !!(snapshot && snapshot.complete),
             syncedAt: snapshot && snapshot.complete ? snapshot.syncedAt : 0,
             rowCount: snapshot && snapshot.complete ? snapshot.rowCount : null,
@@ -23850,16 +23849,49 @@
         const target = sameSiteThumbTarget(navHref('watchedThreads', 'watched', 'watchedThreads2') || '/watched/threads');
         if (!target) return Promise.resolve({ complete: false, pages: 0 });
         const basePath = target.pathname.replace(/\/+$/, '') || '/';
+        let requestedUrl = target.href;
         let position = 0;
         let pages = 0;
         let rowCount = 0;
+        let requestedPage = 1;
+        let fetchDiagnostic = null;
+        let lastAnnouncedPage = 0;
+        const recordFetchDiagnostic = detail => {
+            if (!detail) { fetchDiagnostic = null; return; }
+            const attempts = fetchDiagnostic && fetchDiagnostic.page === detail.page
+                ? fetchDiagnostic.attempts.slice() : [];
+            attempts.push({ stage: detail.stage, reason: detail.reason });
+            fetchDiagnostic = Object.assign({}, detail, { attempts });
+        };
         watchedIngestFailed = false;
         hideWatchedPagination();
-        watchedStatus(i18n('Loading all followed pages…'), 'loading', false);
+        watchedStatus(i18n('Loading all followed pages…'), 'loading', false, { diagnostic: null });
 
         const collect = doc => {
             if (signal && signal.aborted) return Promise.reject(new Error('watched-sync-aborted'));
-            if (!doc || !doc.querySelector('.structItemContainer')) return Promise.reject(new Error('watched-list-unavailable'));
+            if (!watchedDocHasList(doc)) {
+                if (fetchDiagnostic && fetchDiagnostic.reason === 'no-js-placeholder'
+                    && requestedPage > 1 && requestedPage === lastAnnouncedPage) {
+                    return confirmWatchedTerminalPage(requestedUrl, requestedPage, signal).then(confirmation => {
+                        if (confirmation.confirmed) {
+                            recordFetchDiagnostic(null);
+                            const emptyDoc = new DOMParser().parseFromString(
+                                '<div class="smg-watched-confirmed-empty"></div>', 'text/html');
+                            return collect(emptyDoc);
+                        }
+                        recordFetchDiagnostic({
+                            page: requestedPage,
+                            stage: 'terminal-confirmation',
+                            reason: confirmation.reason,
+                        });
+                        return Promise.reject(Object.assign(new Error('watched-list-response-unrecognized'), {
+                            diagnostic: fetchDiagnostic,
+                        }));
+                    });
+                }
+                const failure = fetchDiagnostic || { stage: 'parse-list', page: requestedPage, reason: 'list-markup-missing' };
+                return Promise.reject(Object.assign(new Error('watched-list-response-unrecognized'), { diagnostic: failure }));
+            }
             pages++;
             watchedStatus(i18n('Loading all followed pages…') + ' ' + pages, 'loading', false, { pages, rows: rowCount });
             const rows = Array.from(doc.querySelectorAll('.structItem--thread'));
@@ -23884,10 +23916,11 @@
             });
             const nextLink = doc.querySelector('.pageNav-jump--next, .pageNavSimple-el--next, a[rel="next"]');
             const next = nextLink && sameSiteThumbTarget(nextLink.getAttribute('href'));
-            const explicitEmpty = doc.querySelector('.blockMessage--none, .blockMessage .blockMessage-header');
-            if (!rowCount && !rows.length && !nextLink && !(explicitEmpty && explicitEmpty.textContent.trim())) {
+            const explicitEmpty = watchedDocHasExplicitEmptyState(doc);
+            if (!rowCount && !rows.length && !nextLink && !explicitEmpty) {
                 throw new Error('watched-empty-list-unconfirmed');
             }
+            lastAnnouncedPage = Math.max(lastAnnouncedPage, watchedAnnouncedLastPage(doc));
             return Promise.all([
                 ingestWatchedPageToFollowed(doc),
                 dbWatchedRowsPutBatch(cacheRows),
@@ -23902,8 +23935,13 @@
                 }
                 if (pages >= WATCHED_INDEX_MAX_PAGES) throw new Error('watched-index-page-limit');
                 visited.add(next.href);
+                requestedPage = pages + 1;
+                requestedUrl = next.href;
                 return watchedSyncDelay(signal)
-                    .then(() => fetchDoc(next.href, { credentials: 'same-origin', signal }))
+                    .then(() => fetchWatchedDoc({
+                        url: next.href, signal, pageNumber: requestedPage,
+                        onDiagnostic: recordFetchDiagnostic,
+                    }))
                     .then(collect);
             });
         };
@@ -23916,7 +23954,10 @@
         const showingSavedSnapshot = !!(container && container.dataset.smgWatchedGeneration);
         const initialDoc = isFirstNativePage && !showingSavedSnapshot && location.pathname.replace(/\/$/, '') === basePath
             ? Promise.resolve(document)
-            : fetchWatchedDoc({ signal });
+            : fetchWatchedDoc({
+                signal, pageNumber: requestedPage,
+                onDiagnostic: recordFetchDiagnostic,
+            });
         watchedSyncFlight = initialDoc.then(collect).then(({ complete }) => {
             if (!complete) throw new Error('watched-index-incomplete');
             if (mutationEpoch !== watchedMutationEpoch) throw new Error('watched-index-invalidated-during-sync');
@@ -23935,12 +23976,27 @@
                     return { complete: true, pages, rows: rowCount };
                 });
             });
-        }).catch(() => {
+        }).catch(error => {
             const aborted = !!(signal && signal.aborted);
+            const diagnostic = error && error.diagnostic || fetchDiagnostic || {
+                stage: 'sync', page: requestedPage,
+                reason: error && error.message || 'unknown-error',
+            };
+            if (!aborted) console.warn('[SMG] Followed list sync incomplete:',
+                'stage=' + diagnostic.stage, 'page=' + diagnostic.page, 'reason=' + diagnostic.reason,
+                'attempts=' + JSON.stringify(diagnostic.attempts || []));
             const message = watchedListCompleteFor === site
                 ? i18n('Sync failed; the last complete saved list is shown.')
                 : (aborted ? i18n('Sync paused; cached results are shown.') : i18n('Partial list: some followed pages may not be loaded.'));
-            watchedStatus(message, aborted ? 'partial' : 'error', !aborted, { pages, rows: rowCount });
+            const diagnosticLabel = diagnostic.reason === 'no-js-placeholder'
+                ? (IS_PT ? 'o servidor retornou um aviso de JavaScript' : 'the server returned a JavaScript placeholder')
+                : diagnostic.reason === 'list-markup-missing'
+                    ? (IS_PT ? 'a resposta não trouxe a lista' : 'the response did not contain the list')
+                    : diagnostic.reason;
+            const diagnosticMessage = aborted ? '' : (IS_PT
+                ? ' (página ' + diagnostic.page + ': ' + diagnosticLabel + ')'
+                : ' (page ' + diagnostic.page + ': ' + diagnosticLabel + ')');
+            watchedStatus(message + diagnosticMessage, aborted ? 'partial' : 'error', !aborted, { pages, rows: rowCount, diagnostic: aborted ? null : diagnostic });
             return { complete: false, pages, rows: rowCount };
         }).then(result => {
             watchedSyncFlight = null;
@@ -24157,40 +24213,155 @@
         }).finally(() => watchedPageInflight.delete(doc));
     }
 
+    function watchedDocHasList(doc) {
+        return !!(doc && doc.querySelector && (doc.querySelector('.structItemContainer') || watchedDocHasExplicitEmptyState(doc)));
+    }
+
+    function watchedDocHasExplicitEmptyState(doc) {
+        if (!doc || !doc.querySelector) return false;
+        if (doc.querySelector('.smg-watched-confirmed-empty')) return true;
+        const marked = doc.querySelector('.blockMessage--none, .blockMessage .blockMessage-header');
+        if (marked && marked.textContent.trim()) return true;
+        const message = doc.querySelector('.blockMessage:not(.u-noJsOnly)');
+        const text = (message && message.textContent || '').replace(/\s+/g, ' ').trim();
+        return /^(?:there are no threads to display|there are no watched threads to display|there are no threads matching your filters|não há tópicos para exibir|não existem tópicos para exibir)[.!]?$/i.test(text);
+    }
+
+    function watchedPageNumberFromUrl(value) {
+        const target = sameSiteThumbTarget(value);
+        if (!target) return 0;
+        const queryPage = Number(target.searchParams.get('page'));
+        if (Number.isInteger(queryPage) && queryPage > 0) return queryPage;
+        const pathPage = target.pathname.match(/\/page-(\d+)(?:\/|$)/);
+        return pathPage ? Number(pathPage[1]) : 1;
+    }
+
+    function watchedAnnouncedLastPage(doc) {
+        let lastPage = 0;
+        doc.querySelectorAll('.pageNav a[href], .pageNavSimple a[href]').forEach(link => {
+            lastPage = Math.max(lastPage, watchedPageNumberFromUrl(link.getAttribute('href')));
+        });
+        const simple = doc.querySelector('.pageNavSimple-el--current');
+        const range = (simple && simple.textContent || '').match(/\b\d+\s+(?:of|de)\s+(\d+)\b/i);
+        if (range) lastPage = Math.max(lastPage, Number(range[1]));
+        return lastPage;
+    }
+
+    function watchedPageUrl(url, pageNumber) {
+        const target = sameSiteThumbTarget(url);
+        if (!target) return '';
+        const pathPage = target.pathname.match(/\/page-\d+(?=\/|$)/);
+        if (pathPage) target.pathname = target.pathname.replace(/\/page-\d+(?=\/|$)/, '/page-' + pageNumber);
+        else target.searchParams.set('page', String(pageNumber));
+        target.searchParams.delete('_xfResponseType');
+        target.searchParams.delete('_xfToken');
+        return target.href;
+    }
+
+    function confirmWatchedTerminalPage(url, pageNumber, signal) {
+        const probeUrl = watchedPageUrl(url, pageNumber + 1);
+        if (!probeUrl) return Promise.resolve({ confirmed: false, reason: 'invalid-probe-target' });
+        return fetch(probeUrl, { credentials: 'same-origin', cache: 'no-store', signal })
+            .then(response => {
+                if (!response.ok) return { confirmed: false, reason: 'http-' + response.status };
+                const landed = sameSiteThumbTarget(response.url);
+                const sameForumRoute = !!(landed && landed.pathname === new URL(probeUrl).pathname.replace(/\/page-\d+(?=\/|$)/, '/page-' + pageNumber));
+                const landedPage = landed && watchedPageNumberFromUrl(landed.href);
+                return response.redirected && sameForumRoute && landedPage === pageNumber
+                    ? { confirmed: true, reason: 'canonical-end-confirmed' }
+                    : { confirmed: false, reason: response.redirected ? 'redirect-did-not-confirm-end' : 'end-not-confirmed' };
+            }).catch(() => ({
+                confirmed: false,
+                reason: signal && signal.aborted ? 'aborted' : 'network-error',
+            }));
+    }
+
     function fetchWatchedDoc(options) {
         options = options || {};
-        const url = (navHref('watchedThreads', 'watched', 'watchedThreads2')) || '/watched/threads';
+        const url = options.url || (navHref('watchedThreads', 'watched', 'watchedThreads2')) || '/watched/threads';
+        const pageNumber = Number.isInteger(options.pageNumber) ? options.pageNumber : 1;
         const csrf = (typeof document !== 'undefined' && document.documentElement.getAttribute('data-csrf'))
             || ((typeof document !== 'undefined' && document.querySelector('input[name="_xfToken"]')) || {}).value || '';
         const full = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_xfResponseType=json'
             + (csrf ? '&_xfToken=' + encodeURIComponent(csrf) : '');
+        const report = (stage, reason) => {
+            if (typeof options.onDiagnostic === 'function') {
+                options.onDiagnostic(stage ? { stage, page: pageNumber, reason } : null);
+            }
+        };
+        const parseListDocument = html => {
+            if (typeof html !== 'string') return null;
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            if (watchedDocHasList(doc)) return doc;
+            return null;
+        };
+        const fetchHtmlPage = () => fetch(url, { credentials: 'same-origin', signal: options.signal })
+            .then(response => {
+                if (!response.ok) {
+                    report('html-response', 'http-' + response.status);
+                    return null;
+                }
+                return response.text().then(html => {
+                    const doc = parseListDocument(html);
+                    if (!doc) {
+                        const failedDoc = new DOMParser().parseFromString(html, 'text/html');
+                        report('html-parse', failedDoc.querySelector('.u-noJsOnly') ? 'no-js-placeholder' : 'list-markup-missing');
+                    }
+                    else report(null, null);
+                    return doc;
+                });
+            }).catch(error => {
+                report('html-request', options.signal && options.signal.aborted ? 'aborted' : 'network-error');
+                return null;
+            });
 
         return fetch(full, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: options.signal })
-            .then(r => r.text())
-            .then(t => {
-                let html = t;
-                try {
-                    const j = JSON.parse(t);
-                    html = (j.html && (j.html.content || j.html)) || j.content || t;
-                } catch (e) {}
-                const doc = new DOMParser().parseFromString(html, 'text/html');
-                if (doc.querySelectorAll('.structItem--thread').length > 0) {
-                    return doc;
+            .then(response => {
+                if (!response.ok) {
+                    report('json-response', 'http-' + response.status);
+                    return fetchHtmlPage();
                 }
-                return fetchDoc(url, { credentials: 'same-origin', signal: options.signal });
-            })
-            .catch(() => fetchDoc(url, { credentials: 'same-origin', signal: options.signal }).catch(() => null));
+                return response.text().then(text => {
+                    let html = text;
+                    try {
+                        const payload = JSON.parse(text);
+                        html = (payload.html && (payload.html.content || payload.html)) || payload.content || '';
+                        if (payload.status && payload.status !== 'ok') {
+                            report('json-payload', 'server-status-' + String(payload.status).replace(/[^a-z0-9_-]/gi, '').slice(0, 24));
+                            return fetchHtmlPage();
+                        }
+                    } catch (error) {
+                        if (/^[\s]*[\[{]/.test(text)) {
+                            report('json-parse', 'invalid-json');
+                            return fetchHtmlPage();
+                        }
+                    }
+                    const doc = parseListDocument(html);
+                    if (doc) { report(null, null); return doc; }
+                    const failedDoc = new DOMParser().parseFromString(String(html), 'text/html');
+                    report('json-parse', failedDoc.querySelector('.u-noJsOnly') ? 'no-js-placeholder' : 'list-markup-missing');
+                    return fetchHtmlPage();
+                });
+            }).catch(() => {
+                if (options.signal && options.signal.aborted) {
+                    report('json-request', 'aborted');
+                    return null;
+                }
+                report('json-request', 'network-error');
+                return fetchHtmlPage();
+            });
     }
 
     // Resolve followed-list thread and latest-post targets in bounded same-origin batches.
     // A post-only alert can be joined safely when its exact post ID is the row's latest post.
-    function fetchFollowedThreadThumbsForTargets(hrefs, postIds, hasCompleteSnapshot) {
+    // Report each page as soon as it resolves an image so visible alert icons need not wait for later pages.
+    function fetchFollowedThreadThumbsForTargets(hrefs, postIds, hasCompleteSnapshot, onResolved) {
         const pending = new Set((hrefs || []).map(href => thumbThreadKey(sameSiteThumbTarget(href))).filter(Boolean));
         const pendingPosts = new Set((postIds || []).map(String).filter(id => /^\d+$/.test(id)));
         if (watchedSyncFlight) {
             return watchedSyncFlight.then(result => result && result.complete
                 ? 0
-                : fetchFollowedThreadThumbsForTargets(hrefs, postIds, hasCompleteSnapshot));
+                : fetchFollowedThreadThumbsForTargets(hrefs, postIds, hasCompleteSnapshot, onResolved));
         }
         // A complete snapshot already covered every followed row. Re-fetching cannot add a safe
         // relation for an unmatched post ID; exact thread URLs can still refresh an expired image.
@@ -24207,6 +24378,7 @@
             if (!doc || !doc.querySelectorAll) return Promise.resolve(0);
             pages++;
             const rows = Array.from(doc.querySelectorAll('.structItem--thread'));
+            let pageResolvedThumb = false;
             let latestLinkCount = 0;
             let latestPostIdentityCount = 0;
             rows.forEach(row => {
@@ -24224,14 +24396,21 @@
                 if (!thumb) return;
                 if (pending.has(id)) {
                     thumbCachePut(href, thumb, 'listing');
-                    if (thumbCacheGet(href)) pending.delete(id);
+                    if (thumbCacheGet(href)) {
+                        pending.delete(id);
+                        pageResolvedThumb = true;
+                    }
                 }
                 if (latestPost && pendingPosts.has(latestPost)) {
                     // This is an exact post-to-thread relation from the forum's own watched row.
                     thumbCachePut(href, thumb, 'listing', latest.getAttribute('href'));
-                    if (thumbCachePut(href, thumb, 'listing', '/posts/' + latestPost + '/')) pendingPosts.delete(latestPost);
+                    if (thumbCachePut(href, thumb, 'listing', '/posts/' + latestPost + '/')) {
+                        pendingPosts.delete(latestPost);
+                        pageResolvedThumb = true;
+                    }
                 }
             });
+            if (pageResolvedThumb && onResolved) { try { onResolved(); } catch (error) {} }
             // The native XenForo /latest URL does not disclose the post ID. When every row on
             // this page uses that form, scanning later pages cannot create a safe post join.
             if (pendingPosts.size && rows.length && latestLinkCount === rows.length && !latestPostIdentityCount) {
@@ -25480,7 +25659,10 @@
                             }
                             if (!watchedLookup.complete) unresolvedPostIds.push(postId);
                         });
-                        return fetchFollowedThreadThumbsForTargets(Array.from(threadTargets), unresolvedPostIds, watchedLookup.complete).then(() => {
+                        return fetchFollowedThreadThumbsForTargets(
+                            Array.from(threadTargets), unresolvedPostIds, watchedLookup.complete,
+                            () => repaintAlertThumbs(alertsList('alerts')),
+                        ).then(() => {
                             joinedPosts.forEach(({ alertHrefs, path }) => {
                                 const thumb = thumbCacheGet(path);
                                 if (thumb) alertHrefs.forEach(href => thumbCachePut(path, thumb, 'listing', href));

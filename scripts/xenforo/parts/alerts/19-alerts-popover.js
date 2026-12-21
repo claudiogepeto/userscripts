@@ -384,7 +384,10 @@
                             }
                             if (!watchedLookup.complete) unresolvedPostIds.push(postId);
                         });
-                        return fetchFollowedThreadThumbsForTargets(Array.from(threadTargets), unresolvedPostIds, watchedLookup.complete).then(() => {
+                        return fetchFollowedThreadThumbsForTargets(
+                            Array.from(threadTargets), unresolvedPostIds, watchedLookup.complete,
+                            () => repaintAlertThumbs(alertsList('alerts')),
+                        ).then(() => {
                             joinedPosts.forEach(({ alertHrefs, path }) => {
                                 const thumb = thumbCacheGet(path);
                                 if (thumb) alertHrefs.forEach(href => thumbCachePut(path, thumb, 'listing', href));

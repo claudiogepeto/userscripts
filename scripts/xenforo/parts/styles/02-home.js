@@ -73,7 +73,10 @@
             }
             @media (max-width: 600px) {
                 html { --smg-home-gutter: clamp(16px, 5vw, 24px); }
-                html.smg-home .p-body-inner, .smg-home-skeleton-main {
+                html.smg-home .p-body-inner {
+                    width: 100%; box-sizing: border-box; padding-inline: 0 !important;
+                }
+                .smg-home-skeleton-main {
                     width: 100%; box-sizing: border-box;
                     padding-inline: max(var(--smg-home-gutter), env(safe-area-inset-left)) max(var(--smg-home-gutter), env(safe-area-inset-right)) !important;
                 }
