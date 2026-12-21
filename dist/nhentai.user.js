@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai 2.0
 // @namespace    nhentai-dark-gallery
-// @version      1.2.0
+// @version      1.2.1
 // @updateURL    https://raw.githubusercontent.com/claudiogepeto/userscripts/main/dist/nhentai.user.js
 // @downloadURL  https://raw.githubusercontent.com/claudiogepeto/userscripts/main/dist/nhentai.user.js
 // @author       claudiogepeto
@@ -2903,10 +2903,12 @@
                     </div>
                     <div class="nh-sb-quick-group">
                         <span class="nh-quick-lbl">Sort:</span>
-                        <button type="button" class="nh-quick-chip" data-sort="">Newest</button>
-                        <button type="button" class="nh-quick-chip" data-sort="popular">Popular All Time</button>
-                        <button type="button" class="nh-quick-chip" data-sort="popular-today">Today</button>
-                        <button type="button" class="nh-quick-chip" data-sort="popular-week">This Week</button>
+                        <select class="nh-quick-sort-select" aria-label="Sort order">
+                            <option value="">Newest</option>
+                            <option value="popular">Popular All Time</option>
+                            <option value="popular-today">Today</option>
+                            <option value="popular-week">This Week</option>
+                        </select>
                     </div>
                 </div>
 
@@ -3012,9 +3014,7 @@
 
             if (initialSort !== null) {
                 selectedSort = initialSort;
-                modal.querySelectorAll(".nh-quick-chip[data-sort]").forEach((b) => {
-                    b.classList.toggle("active", b.dataset.sort === selectedSort);
-                });
+                modal.querySelector(".nh-quick-sort-select").value = selectedSort;
             }
 
             modal.querySelectorAll(".nh-quick-chip[data-token]").forEach((btn) => {
@@ -3058,14 +3058,9 @@
             });
         });
 
-        modal.querySelectorAll(".nh-quick-chip[data-sort]").forEach((btn) => {
-            btn.addEventListener("click", () => {
-                const sort = btn.dataset.sort;
-                selectedSort = sort;
-                modal.querySelectorAll(".nh-quick-chip[data-sort]").forEach((b) => b.classList.remove("active"));
-                btn.classList.add("active");
-                input.focus();
-            });
+        modal.querySelector(".nh-quick-sort-select").addEventListener("change", (event) => {
+            selectedSort = event.currentTarget.value;
+            input.focus();
         });
 
         input.addEventListener("input", () => {
@@ -6112,6 +6107,24 @@
             font-weight: 700;
             color: var(--nh-text-muted);
             margin-right: 4px;
+        }
+
+        .nh-quick-sort-select {
+            min-width: 0;
+            max-width: 100%;
+            height: 30px;
+            padding: 0 9px;
+            border: 1px solid var(--nh-border);
+            border-radius: 4px;
+            color: var(--nh-text-secondary);
+            background: var(--nh-surface);
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .nh-quick-sort-select:focus-visible {
+            outline: 2px solid var(--nh-accent);
+            outline-offset: 2px;
         }
 
         .nh-quick-chip {
