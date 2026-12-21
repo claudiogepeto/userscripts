@@ -492,6 +492,30 @@ scenario('alerts recover thumbnails from later pages of followed threads', async
     assert.equal(page.requested(/mark-read/).length, 0, 'thumbnail recovery never marks alerts read');
 });
 
+scenario('alert thumbnails paint as soon as a followed-list page resolves them', async t => {
+    const page = await t.open({
+        url: URL, html: threadPage({ posts: [{ id: 1 }] }),
+        routes: [
+            ...alertHistory({ 1: [[{ id: 914 }, { id: 915 }], null] }),
+            [/\/watched\/threads/, url => ({
+                body: watchedThreadsPage({
+                    rows: [{ id: /page-2/.test(url) ? 915 : 914, thumb: `https://media.example.invalid/${/page-2/.test(url) ? 915 : 914}.jpg` }],
+                    page: /page-2/.test(url) ? 2 : 1, of: 2,
+                }),
+                delay: /page-2/.test(url) ? 3500 : 0,
+            })],
+        ],
+    });
+    page.click('.smg-tb-bellbtn');
+    assert.ok(await page.waitFor(() => page.$$('#smg-alpop .smg-al-icon--thumb img').length >= 1));
+    assert.match(page.$('#smg-alpop .smg-al-icon--thumb img').src, /914\.jpg$/);
+    assert.equal(page.$$('#smg-alpop .smg-al-icon:not(.smg-al-icon--thumb)').length, 1,
+        'the first page paints while the later page request is still pending; requests=' + page.requested(/\/watched\/threads/).length);
+    assert.ok(await page.waitFor(() => page.$$('#smg-alpop .smg-al-icon--thumb img').length === 2, 5000));
+    assert.equal(page.requested(/\/watched\/threads/).length, 2, 'one batched request resolves each of the two pages');
+    assert.equal(page.requested(/mark-read/).length, 0);
+});
+
 scenario('alert thumbnail recovery stops at an off-site followed-list pagination link', async t => {
     const watched = watchedThreadsPage({ rows: [{ id: 914, thumb: 'https://media.example.invalid/914.jpg' }], of: 2 })
         .replace('href="/watched/threads/page-2"', 'href="https://outside.example/page-2"');

@@ -62,6 +62,97 @@ scenario('following filter stays explicit about partial data when pagination can
     assert.equal(page.$$('.js-threadList .structItem--thread').length, 1);
 });
 
+scenario('a 200 non-list response on a later page falls back to a validated full-page response', async t => {
+    let pageTwoFullRequests = 0;
+    const page = await t.open({
+        url: 'https://forums.socialmediagirls.com/watched/threads',
+        html: watchedThreadsPage({ rows: [{ id: 11, title: 'First fixture thread' }], page: 1, of: 2 }),
+        routes: [[/\/watched\/threads\/page-2(?:\?|$)/, (url, init) => {
+            if (url.includes('_xfResponseType=json')) {
+                return { status: 200, body: '<html><body>Temporary response without list markup</body></html>' };
+            }
+            pageTwoFullRequests++;
+            return { status: 200, body: watchedThreadsPage({
+                rows: [{ id: 22, title: 'Second fixture thread' }], page: 2, of: 2,
+            }) };
+        }]],
+    });
+
+    assert.ok(await page.waitFor(() => page.text('#smg-watched-sync-modal #smg-watched-sync-message')?.includes('All followed pages are loaded. 2')),
+        `status=${page.text('#smg-watched-sync-modal #smg-watched-sync-message')}; pageTwoFullRequests=${pageTwoFullRequests}`);
+    assert.equal(pageTwoFullRequests, 1, 'a 200 body without XenForo list markup triggers the full-page fallback');
+    assert.equal(page.idbRows('meta').some(row => row.key.startsWith('watched-index:') && row.val?.complete), true);
+    assert.deepEqual(page.$$('.js-threadList .structItem-title a').map(a => a.textContent), [
+        'First fixture thread', 'Second fixture thread',
+    ]);
+});
+
+scenario('failed page fetch reports only sanitized page, stage, HTTP and parser diagnostics', async t => {
+    const page = await t.open({
+        url: 'https://forums.socialmediagirls.com/watched/threads',
+        html: watchedThreadsPage({ rows: [{ id: 11, title: 'First fixture thread' }], page: 1, of: 2 }),
+        routes: [[/\/watched\/threads\/page-2(?:\?|$)/, url => url.includes('_xfResponseType=json')
+            ? { status: 403, body: 'blocked' }
+            : { status: 200, body: '<html><body>Non-list response</body></html>' }]],
+    });
+
+    assert.ok(await page.waitFor(() => /Partial list/.test(page.text('#smg-watched-sync-modal #smg-watched-sync-message'))));
+    assert.match(page.text('#smg-watched-sync-modal #smg-watched-sync-message'), /page 2: the response did not contain the list/);
+    const diagnostic = page.logs.find(([level, message]) => level === 'warn' && message.includes('Followed list sync incomplete'))?.[1] || '';
+    assert.match(diagnostic, /stage=html-parse/);
+    assert.match(diagnostic, /page=2/);
+    assert.match(diagnostic, /http-403/);
+    assert.match(diagnostic, /list-markup-missing/);
+    assert.doesNotMatch(diagnostic, /_xfToken|forums\.socialmediagirls|page-2/,
+        'diagnostics do not include request URLs, page paths or session tokens');
+    assert.equal(page.idbRows('meta').some(row => row.key.startsWith('watched-index:') && row.val?.complete), false);
+});
+
+scenario('a 200 no-JavaScript placeholder is not mistaken for a complete empty followed page', async t => {
+    const placeholder = '<div class="blockMessage blockMessage--important u-noJsOnly">JavaScript is required.</div>';
+    const page = await t.open({
+        url: 'https://forums.socialmediagirls.com/watched/threads',
+        html: watchedThreadsPage({ rows: [{ id: 11, title: 'First fixture thread' }], page: 1, of: 2 }),
+        routes: [[/\/watched\/threads\/page-2(?:\?|$)/, url => url.includes('_xfResponseType=json')
+            ? { status: 200, json: { status: 'ok', html: { content: placeholder } } }
+            : { status: 200, body: watchedThreadsPage({ rows: [], page: 2, of: 2 }).replace(/<div class="structItemContainer[^>]*>[\s\S]*?<\/div>/, placeholder) }]],
+    });
+
+    assert.ok(await page.waitFor(() => /Partial list/.test(page.text('#smg-watched-sync-modal #smg-watched-sync-message'))));
+    assert.match(page.text('#smg-watched-sync-modal #smg-watched-sync-message'), /page 2: http-404/,
+        'a non-redirecting request beyond the advertised end does not confirm an empty last page');
+    const diagnostic = page.logs.find(([level, message]) => level === 'warn' && message.includes('Followed list sync incomplete'))?.[1] || '';
+    assert.match(diagnostic, /page=2/);
+    assert.match(diagnostic, /no-js-placeholder/);
+    assert.equal(page.idbRows('meta').some(row => row.key.startsWith('watched-index:') && row.val?.complete), false);
+});
+
+scenario('an advertised final page is accepted as empty only after the next page redirects back', async t => {
+    const placeholder = '<div class="blockMessage blockMessage--important u-noJsOnly">JavaScript is required.</div>';
+    const page = await t.open({
+        url: 'https://forums.socialmediagirls.com/watched/threads',
+        html: watchedThreadsPage({ rows: [{ id: 11, title: 'First fixture thread' }], page: 1, of: 2 }),
+        routes: [
+            [/\/watched\/threads\/page-2(?:\?|$)/, url => url.includes('_xfResponseType=json')
+                ? { status: 200, json: { status: 'ok', html: { content: placeholder } } }
+                : { status: 200, body: '<html><body data-template="watched_threads_list">' + placeholder + '</body></html>' }],
+            [/\/watched\/threads\/page-3(?:\?|$)/, () => ({
+                status: 200,
+                redirect: '/watched/threads/page-2',
+                body: '<html><body data-template="watched_threads_list">' + placeholder + '</body></html>',
+            })],
+        ],
+    });
+
+    assert.ok(await page.waitFor(() => page.text('#smg-watched-sync-modal #smg-watched-sync-message')?.includes('All followed pages are loaded. 1')),
+        `status=${page.text('#smg-watched-sync-modal #smg-watched-sync-message')}; requests=${page.fetches.length}`);
+    const snapshot = page.idbRows('meta').find(row => row.key.startsWith('watched-index:') && row.val?.complete)?.val;
+    assert.equal(snapshot?.pageCount, 2, 'the no-row final page counts only after canonical end confirmation');
+    assert.equal(snapshot?.rowCount, 1);
+    assert.equal(page.fetches.some(request => /page-3(?:\?|$)/.test(request.url)), true,
+        'the next-page GET confirms that the advertised final page is canonical');
+});
+
 scenario('following filter fills earlier and later pages when opened from a non-first page', async t => {
     const page = await t.open({
         url: 'https://simpcity.cr/watched/threads?page=4',
