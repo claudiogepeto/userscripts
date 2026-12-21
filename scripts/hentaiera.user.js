@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HentaiEra 2.0
 // @namespace    hentaiera-dark-gallery
-// @version      1.3.0
+// @version      1.3.1
 // @author       claudiogepeto
 // @description  Modern dark AMOLED theme, responsive gallery grid, infinite scroll, unified navigation, and multi-mode reader for HentaiEra
 // @match        https://hentaiera.com/*
@@ -453,7 +453,7 @@
                     <input type="hidden" name="pp" value="${initialSort === 'pp' ? '1' : '0'}">
                     <input type="hidden" name="dl" value="${initialSort === 'dl' ? '1' : '0'}">
                     <input type="hidden" name="tr" value="${initialSort === 'tr' ? '1' : '0'}">
-                    ${FILTER_SORTS.map(([value, label]) => `<button type="button" class="he-filter-chip he-filter-sort-chip${value === initialSort ? " active is-active" : ""}" data-he-sort-value="${value}" aria-pressed="${value === initialSort}">${label}</button>`).join("")}
+                    <select class="he-filter-sort-select" aria-label="Sort order">${FILTER_SORTS.map(([value, label]) => `<option value="${value}"${value === initialSort ? " selected" : ""}>${label}</option>`).join("")}</select>
                 </div>
                 <button type="button" class="he-filter-clear">Clear</button>
             </div>
@@ -475,19 +475,11 @@
             </div>
         `;
 
-        bar.querySelectorAll(".he-filter-sort-chip").forEach((button) => {
-            button.addEventListener("click", () => {
-                const sortValue = button.dataset.heSortValue;
-                ["lt", "dl", "pp", "tr"].forEach((s) => {
-                    const inp = bar.querySelector(`input[name="${s}"]`);
-                    if (inp) inp.value = s === sortValue ? "1" : "0";
-                });
-                bar.querySelectorAll(".he-filter-sort-chip").forEach((btn) => {
-                    const active = btn === button;
-                    btn.classList.toggle("active", active);
-                    btn.classList.toggle("is-active", active);
-                    btn.setAttribute("aria-pressed", String(active));
-                });
+        bar.querySelector(".he-filter-sort-select").addEventListener("change", (event) => {
+            const sortValue = event.currentTarget.value;
+            ["lt", "dl", "pp", "tr"].forEach((s) => {
+                const inp = bar.querySelector(`input[name="${s}"]`);
+                if (inp) inp.value = s === sortValue ? "1" : "0";
             });
         });
 
@@ -2263,7 +2255,8 @@
             .he-filter-line-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 0; border-top: 0; }
             .he-filter-group { display: flex; flex: 1 1 0; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
             .he-filter-label, .he-filter-sort { color: var(--he-muted); font-size: 11px; font-weight: 750; }
-            .he-filter-chip, .he-filter-sort select, .he-filter-clear { height: 30px; padding: 0 8px; border: 1px solid var(--he-border); border-radius: 6px; color: var(--he-secondary); background: var(--he-elevated); font-size: 10px; font-weight: 700; cursor: pointer; }
+            .he-filter-chip, .he-filter-sort-group select, .he-filter-clear { height: 30px; padding: 0 8px; border: 1px solid var(--he-border); border-radius: 6px; color: var(--he-secondary); background: var(--he-elevated); font-size: 10px; font-weight: 700; cursor: pointer; }
+            .he-filter-sort-group select { min-width: 150px; }
             .he-filter-chip { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
             .he-filter-chip .g_flag {
                 display: inline-block !important;
@@ -2284,13 +2277,12 @@
             .he-filter-chip:hover, .he-filter-chip[aria-pressed="true"], .he-filter-chip.active, .he-filter-chip.is-active { color: #fff; border-color: var(--he-accent); }
             .he-filter-chip[aria-pressed="true"], .he-filter-chip.active, .he-filter-chip.is-active { background: rgba(51,178,239,.16); }
             .he-filter-chip.is-off { opacity: .48; }
-            .he-filter-sort { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-            .he-filter-sort select { outline: 0; }
+            .he-filter-sort-group select:focus-visible { outline: 2px solid var(--he-accent); outline-offset: 2px; }
             .he-filter-clear { color: var(--he-muted); background: transparent; }
             .he-filter-clear:hover { color: #fff; border-color: var(--he-border-light); }
             .he-filter-line-secondary { justify-content: flex-start; }
-            .he-filter-line-secondary .he-filter-sort { flex: 1 1 auto; }
-            .he-filter-line-secondary .he-filter-sort select { flex: 1 1 auto; min-width: 0; }
+            .he-filter-line-secondary .he-filter-sort-group { flex: 1 1 auto; }
+            .he-filter-line-secondary .he-filter-sort-group select { flex: 1 1 auto; min-width: 0; }
             .he-filter-line-tags { border-top: 1px solid var(--he-border); padding-top: 8px; }
             .he-filter-line-tags .he-filter-group { width: 100%; }
             .he-filter-tag { color: var(--he-secondary); }
@@ -2783,8 +2775,8 @@
                 .he-filter-line-options { display: grid; grid-template-columns: 1fr; gap: 7px; }
                 .he-filter-group { width: 100%; flex: none; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
                 .he-filter-group::-webkit-scrollbar { display: none; }
-                .he-filter-label, .he-filter-chip { flex: 0 0 auto; }
-                .he-filter-sort { margin-left: auto; }
+                .he-filter-label, .he-filter-chip, .he-filter-sort-group select { flex: 0 0 auto; }
+                .he-filter-sort-group { margin-left: auto; }
                 .he-card-lang { top: 6px; left: 6px; width: 23px; height: 18px; }
                 .he-card-pages { top: 6px; right: 6px; min-width: 24px; height: 18px; padding: 0 5px; font-size: 10px; }
                 #he-topbar { transition: transform .22s ease; }
