@@ -1,13 +1,16 @@
     if (BypassBR.hostIs('kick.com')) {
         BypassBR.addStyle('bypassbr-kick', `
             [class~="group/player"] [data-nosnippet],
-            [class~="group/frame"] [data-nosnippet] { display: none !important; }
+            [class~="group/frame"] [data-nosnippet],
+            #injected-channel-player [data-nosnippet] { display: none !important; }
             .bypassbr-kick-ui {
                 position: absolute; z-index: 203; inset: 0; color: #fff;
                 font: 600 14px/1.2 system-ui, sans-serif; pointer-events: none; opacity: 0;
                 transition: opacity .18s ease;
             }
             [class~="group/player"]:hover > .bypassbr-kick-ui,
+            [class~="group/frame"]:hover > .bypassbr-kick-ui,
+            #injected-channel-player:hover > .bypassbr-kick-ui,
             .bypassbr-kick-ui:has(:focus-visible) { opacity: 1; }
             .bypassbr-kick-ui *, .bypassbr-kick-ui *::before, .bypassbr-kick-ui *::after { box-sizing: border-box; }
             .bypassbr-kick-bottom {
@@ -58,7 +61,11 @@
             .bypassbr-kick-volume::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
             .bypassbr-kick-time { min-width: 88px; padding: 0 2px; color: #fff; font-size: 14px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
             [class~="group/player"]:hover > .bypassbr-kick-ui .bypassbr-kick-bottom,
+            [class~="group/frame"]:hover > .bypassbr-kick-ui .bypassbr-kick-bottom,
+            #injected-channel-player:hover > .bypassbr-kick-ui .bypassbr-kick-bottom,
             [class~="group/player"]:hover > .bypassbr-kick-ui .bypassbr-kick-seek-wrap,
+            [class~="group/frame"]:hover > .bypassbr-kick-ui .bypassbr-kick-seek-wrap,
+            #injected-channel-player:hover > .bypassbr-kick-ui .bypassbr-kick-seek-wrap,
             .bypassbr-kick-ui:has(:focus-visible) .bypassbr-kick-bottom,
             .bypassbr-kick-ui:has(:focus-visible) .bypassbr-kick-seek-wrap { pointer-events: auto; }
             @media (max-width: 480px) {
@@ -110,7 +117,9 @@
 
         const findPlayer = element => {
             for (let node = element; node && node !== document.documentElement; node = node.parentElement) {
-                if (node.classList?.contains('group/player') || node.classList?.contains('group/frame')) return node;
+                if (node.id === 'injected-channel-player'
+                    || node.classList?.contains('group/player')
+                    || node.classList?.contains('group/frame')) return node;
             }
             return null;
         };
@@ -131,6 +140,8 @@
 
         const createClipControls = player => {
             let video = null;
+            let originalControls = null;
+            let readPreferenceOnNextBind = false;
             const ui = document.createElement('div');
             ui.className = 'bypassbr-kick-ui';
             ui.setAttribute('role', 'group');
@@ -245,9 +256,22 @@
 
             const bindVideo = nextVideo => {
                 if (video === nextVideo) return;
-                if (video) Object.entries(videoEvents).forEach(([name, callback]) => video.removeEventListener(name, callback));
+                if (video) {
+                    Object.entries(videoEvents).forEach(([name, callback]) => video.removeEventListener(name, callback));
+                    if (video.controls !== originalControls) video.controls = originalControls;
+                }
                 video = nextVideo;
-                if (!video) return;
+                if (!video) {
+                    originalControls = null;
+                    readPreferenceOnNextBind = true;
+                    return;
+                }
+                if (readPreferenceOnNextBind) {
+                    audioPreferenceVolume = video.volume;
+                    audioPreferenceMuted = video.muted || video.volume === 0;
+                    readPreferenceOnNextBind = false;
+                }
+                originalControls = video.controls;
                 video.controls = false;
                 video.playsInline = true;
                 applyAudioPreference();
@@ -332,6 +356,7 @@
                 let controller = controlsByPlayer.get(player);
                 if (hasKickControls(player)) {
                     controller?.element.remove();
+                    controller?.bindVideo(null);
                     return;
                 }
                 if (!controller) {
