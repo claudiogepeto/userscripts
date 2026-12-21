@@ -5,6 +5,8 @@
         prev: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" style="display:block"><path d="M6 5a1 1 0 0 1 1 1v12a1 1 0 1 1-2 0V6a1 1 0 0 1 1-1zm12.44 1.34a1 1 0 0 0-1.44-.88l-9 5.5a1 1 0 0 0 0 1.72l9 5.5A1 1 0 0 0 19 17.5v-11a1 1 0 0 0-.56-.86z"/></svg>',
         next: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" style="display:block"><path d="M18 5a1 1 0 0 1 1 1v12a1 1 0 1 1-2 0V6a1 1 0 0 1 1-1zM5.56 6.66a1 1 0 0 0-1.56.84v11a1 1 0 0 0 1.56.84l9-5.5a1 1 0 0 0 0-1.68l-9-5.5z"/></svg>',
         repeat: svgi('<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>'),
+        autoplay: svgi('<path d="M20.5 7A9 9 0 0 0 5 5L3 7"/><path d="M3 3v4h4"/><path d="M3.5 17A9 9 0 0 0 19 19l2-2"/><path d="M21 21v-4h-4"/><path d="m10 8 6 4-6 4z"/>'),
+        speed: svgi('<path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/><circle cx="12" cy="12" r="2"/>'),
         playlist: svgi('<line x1="3" y1="6" x2="15" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><polygon points="17,14 22,17 17,20" fill="currentColor" stroke="none"/>'),
         volume: svgi('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'),
         volumeLow: svgi('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>'),
@@ -87,7 +89,7 @@
         });
         on(video, "dblclick", e => { e.preventDefault(); e.stopPropagation(); if (clickT) { clearTimeout(clickT); clickT = null; } const r = video.getBoundingClientRect(); seek((e.clientX - r.left) < r.width / 2 ? -5 : 5); });
         
-        const playBtn = el("button", { type: "button", class: `${P}-plc-play`, "aria-label": "Play/Pause" }); playBtn.innerHTML = MEDIA_ICONS.play;
+        const playBtn = el("button", { type: "button", class: `${P}-plc-play`, "aria-label": "Reproduzir" }); playBtn.innerHTML = MEDIA_ICONS.play;
         playBtn.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); toggle(); });
         const flash = el("div", { class: `${P}-plc-flash` }, playBtn);
         
@@ -172,14 +174,15 @@
             type: "button",
             class: `${P}-plc-act ${P}-plc-autoplay` + (prefs.autoplay ? " is-active" : ""),
             title: prefs.autoplay ? "Reprodução automática ativada" : "Reprodução automática desativada",
-            "aria-label": "Reprodução automática"
-        },
-            el("span", { class: `${P}-plc-ap-label` }, "Autoplay"),
-            el("span", { class: `${P}-plc-ap-pill` }, el("span", { class: `${P}-plc-ap-knob` }))
-        );
+            "aria-label": "Reprodução automática",
+            role: "switch",
+            "aria-checked": String(!!prefs.autoplay)
+        });
+        apBtn.append(el("span", { class: `${P}-plc-ap-pill`, "aria-hidden": "true" }, el("span", { class: `${P}-plc-ap-knob` })), el("span", { class: `${P}-plc-ap-label` }, "Autoplay"));
         const syncAutoplay = () => {
             apBtn.classList.toggle("is-active", !!prefs.autoplay);
             apBtn.title = prefs.autoplay ? "Reprodução automática ativada" : "Reprodução automática desativada";
+            apBtn.setAttribute("aria-checked", String(!!prefs.autoplay));
         };
         apBtn.addEventListener("click", e => {
             e.stopPropagation();
@@ -200,7 +203,8 @@
         // 2º da direita: Seletor de velocidade moderno (pill + popup blur)
         const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
         const speedMenu = el("div", { class: `${P}-plc-speedmenu` });
-        const speedBtn = el("button", { type: "button", class: `${P}-plc-act ${P}-plc-speed`, title: "Velocidade", "aria-label": "Velocidade" }, "1x");
+        const speedBtn = el("button", { type: "button", class: `${P}-plc-act ${P}-plc-speed`, title: "Velocidade: 1x", "aria-label": "Velocidade: 1x", "aria-expanded": "false" });
+        speedBtn.innerHTML = MEDIA_ICONS.speed;
         const speedWrap = el("div", { class: `${P}-plc-speedwrap` }, speedMenu, speedBtn);
         
         const speedHead = el("div", { class: `${P}-plc-speedhead` },
@@ -217,12 +221,14 @@
         let speedCloser = null;
         const closeSpeed = () => {
             speedMenu.classList.remove("open");
+            speedBtn.setAttribute("aria-expanded", "false");
             wrap.classList.remove("is-menu-open");
             if (speedCloser) { document.removeEventListener("pointerdown", speedCloser, true); speedCloser = null; }
             scheduleControlsHide();
         };
         const openSpeed = () => {
             speedMenu.classList.add("open");
+            speedBtn.setAttribute("aria-expanded", "true");
             wrap.classList.add("is-menu-open");
             speedCloser = ev => { if (!speedWrap.contains(ev.target)) closeSpeed(); };
             document.addEventListener("pointerdown", speedCloser, true);
@@ -243,7 +249,8 @@
         speedBtn.addEventListener("click", e => { e.stopPropagation(); speedMenu.classList.contains("open") ? closeSpeed() : openSpeed(); });
         const syncSpeed = () => {
             const r = video.playbackRate;
-            speedBtn.textContent = r + "x";
+            speedBtn.title = `Velocidade: ${r}x`;
+            speedBtn.setAttribute("aria-label", `Velocidade: ${r}x`);
             speedMenu.querySelectorAll(`.${P}-plc-speeditem`).forEach(it => it.classList.toggle("on", +it.dataset.r === r));
         };
         on(video, "ratechange", () => { prefs.rate = video.playbackRate; saveP(); syncSpeed(); });
@@ -334,8 +341,8 @@
         bottom.addEventListener("focusin", showControls);
         bottom.addEventListener("focusout", e => { if (!bottom.contains(e.relatedTarget)) scheduleControlsHide(); });
 
-        on(video, "play", () => { wrap.classList.add("is-playing"); playBtn.innerHTML = MEDIA_ICONS.pause; barPlay.innerHTML = MEDIA_ICONS.pause; showControls(); });
-        on(video, "pause", () => { wrap.classList.remove("is-playing", "is-controls-hidden"); clearTimeout(controlsTimer); playBtn.innerHTML = MEDIA_ICONS.play; barPlay.innerHTML = MEDIA_ICONS.play; });
+        on(video, "play", () => { wrap.classList.add("is-playing"); playBtn.innerHTML = MEDIA_ICONS.pause; playBtn.setAttribute("aria-label", "Pausar"); barPlay.innerHTML = MEDIA_ICONS.pause; showControls(); });
+        on(video, "pause", () => { wrap.classList.remove("is-playing", "is-controls-hidden"); clearTimeout(controlsTimer); playBtn.innerHTML = MEDIA_ICONS.play; playBtn.setAttribute("aria-label", "Reproduzir"); barPlay.innerHTML = MEDIA_ICONS.play; });
         on(video, "volumechange", syncVol);
         on(video, "seeking", () => { if (hooks.quietSeek && hooks.quietSeek()) return; wrap.classList.add("is-buffering"); });
         ["seeked", "canplay", "playing", "loadeddata", "pause", "suspend", "error", "abort"].forEach(ev => on(video, ev, () => wrap.classList.remove("is-buffering")));

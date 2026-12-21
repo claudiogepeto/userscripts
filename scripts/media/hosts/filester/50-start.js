@@ -27,8 +27,16 @@
             }
             if (mediaMounted) { stop(); return; }
             if (++n > 25) {
+                if (albumLoadPending) { n = 0; return; }
                 stop();
                 if (!mediaMounted) {
+                    if (albumSidebarItems?.length) {
+                        const mid = document.querySelector(".fl-stage-mid");
+                        if (mid && !mid.querySelector(".fl-playlist-empty")) {
+                            mid.appendChild(el("div", { class: "fl-playlist-empty", role: "status" }, "A prévia deste arquivo não está disponível. Use a galeria para continuar navegando."));
+                        }
+                        return;
+                    }
                     document.documentElement.classList.add("fl-fallback");
                     const st = document.querySelector(".fl-stage");
                     if (st) st.remove();

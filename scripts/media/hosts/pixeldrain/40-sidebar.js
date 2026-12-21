@@ -138,7 +138,12 @@
         if (stSidebarEl._tabs) stSidebarEl._tabs.update({ all: countAll, video: countVideos, image: countImages, text: countTexts });
 
         const subTitle = stSidebarEl.querySelector(".pdx-sidebar-count");
-        if (subTitle) subTitle.textContent = `${filtered.length} de ${al.files.length} arquivos`;
+        if (subTitle) {
+            const countLabel = `${filtered.length} de ${al.files.length} arquivos`;
+            subTitle.textContent = `${filtered.length}/${al.files.length}`;
+            subTitle.setAttribute("aria-label", countLabel);
+            subTitle.title = countLabel;
+        }
 
         if (!filtered.length) {
             listEl.innerHTML = `<div class="pdx-playlist-empty">Nenhum item encontrado.</div>`;
@@ -186,16 +191,19 @@
 
         // Header
         const header = el("div", { class: "pdx-sidebar-header" });
-        header.innerHTML = `
-            <div class="pdx-sidebar-title-wrap">
-                <span class="pdx-sidebar-icon">${PL_ICONS.playlist}</span>
-                <span class="pdx-sidebar-title">Arquivos do álbum</span>
-                <span class="pdx-sidebar-count">${al.files.length} arquivos</span>
-            </div>
-        `;
+        const countLabel = `${al.files.length} de ${al.files.length} arquivos`;
+        const playlistIcon = el("span", { class: "pdx-sidebar-icon" });
+        playlistIcon.innerHTML = PL_ICONS.playlist;
+        const titleWrap = el("div", { class: "pdx-sidebar-title-wrap" },
+            playlistIcon,
+            el("span", { class: "pdx-sidebar-title" }, "Arquivos do álbum"),
+            el("span", { class: "pdx-sidebar-count", "aria-label": countLabel, title: countLabel }, `${al.files.length}/${al.files.length}`)
+        );
+        header.appendChild(titleWrap);
         const collapseBtn = el("button", {
             type: "button",
             class: "pdx-sidebar-collapse-btn",
+            "aria-label": "Recolher playlist",
             title: "Recolher playlist (p)",
             onClick: () => toggleSidebar()
         });
@@ -216,6 +224,7 @@
         const searchIn = el("input", {
             type: "search",
             class: "pdx-sidebar-search-in",
+            "aria-label": "Filtrar no álbum",
             placeholder: "Filtrar no álbum…",
             value: ""
         });

@@ -119,7 +119,8 @@
             el("img", { src: "/res/img/pixeldrain_32.png", alt: "pd" }),
             el("span", { class: "pdx-logo-title" }, "Pixeldrain")
         );
-        const nameEl = el("div", { class: "pdx-name", title: "" }, icon("movie"), el("span"));
+        const fileKindIcon = el("span", { class: "pdx-file-kind-icon", "aria-hidden": "true" });
+        const nameEl = el("div", { class: "pdx-name", title: "" }, fileKindIcon, el("span"));
         topRow.append(logoLink, vsep(), nameEl);
 
         // Lado Direito: Stats, Mirror e Playlist Toggle (só quando fechada)
@@ -161,8 +162,8 @@
         if (nameEl) {
             const displayTitle = f.displayTitle || f.name;
             nameEl.title = f.name;
-            const ic = nameEl.querySelector(".icon");
-            if (ic) ic.textContent = isVideoFile(f) ? "movie" : isImageFile(f) ? "image" : "draft";
+            const ic = nameEl.querySelector(".pdx-file-kind-icon");
+            if (ic) ic.innerHTML = kindSvg(getFileKind(f));
             const sp = nameEl.querySelector("span");
             if (sp) sp.textContent = displayTitle;
         }

@@ -110,15 +110,6 @@
     function mountPlayer(f) {
         const preview = document.querySelector(".file_preview");
         if (!preview) return;
-        if (f.allow_video_player === false) {
-            const existing = preview.querySelector(".pdx-download-only");
-            if (existing?.dataset.fileId === String(f.id)) return;
-            teardownPlayer();
-            preview.append(el("section", { class: "pdx-download-only", "data-file-id": f.id },
-                el("p", { role: "status" }, "O Pixeldrain não disponibiliza a reprodução deste vídeo."),
-                officialDownloadLink(f)));
-            return;
-        }
         if (cur && cur.kind === "video" && cur.id === f.id && cur.host.isConnected) { hideNative(preview); return; }
         teardownPlayer();
         hideNative(preview);

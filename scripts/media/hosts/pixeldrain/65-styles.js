@@ -58,6 +58,8 @@
             position: relative !important;
             overflow: hidden !important;
             background: #000 !important;
+            container-name: pdx-stage;
+            container-type: inline-size;
         }
         .file_viewer.pdx-mode-content .file_preview {
             flex: 1 1 auto !important;
@@ -252,16 +254,18 @@
             white-space: nowrap;
             box-sizing: border-box;
         }
-        .pdx-vrow-top { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
-        .pdx-vrow-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+        .pdx-vrow-top { display: flex; align-items: center; gap: 8px; flex: 1 1 0%; min-width: 0; }
+        .pdx-vrow-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-width: 0; }
+        .pdx-vrow > .pdx-spacer { flex: 0 1 8px; }
 
         .pdx-logo-link { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: #fff; font-weight: 700; font-size: 14px; padding: 4px 6px; border-radius: 6px; flex: 0 0 auto; }
         .pdx-logo-link img { width: 20px; height: 20px; display: block; }
         .pdx-logo-title { font-weight: 800; letter-spacing: -0.02em; }
 
-        .pdx-name { display: inline-flex; align-items: center; gap: 7px; color: #fff; font-weight: 600; font-size: 13.5px; flex: 0 1 auto; min-width: 60px; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .pdx-name .icon { color: var(--pdx-green); font-size: 18px; flex: 0 0 auto; }
-        .pdx-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pdx-name { display: inline-flex; align-items: center; gap: 7px; color: #fff; font-weight: 600; font-size: 13.5px; flex: 1 1 0%; min-width: 0; max-width: min(55vw, 720px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pdx-file-kind-icon { color: var(--pdx-green); flex: 0 0 18px; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
+        .pdx-file-kind-icon svg { width: 18px; height: 18px; display: block; }
+        .pdx-name > span:not(.pdx-file-kind-icon) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
         .pdx-stats { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
         .pdx-stat { display: inline-flex; align-items: baseline; gap: 5px; }
@@ -344,20 +348,22 @@
 
         /* ===================== SIDEBAR DA PLAYLIST ===================== */
         .pdx-sidebar {
-            width: 420px; flex: 0 0 420px; max-width: 45vw; box-sizing: border-box; height: 100%; display: flex; flex-direction: column;
+            width: 420px; flex: 0 0 420px; max-width: 45vw; min-width: 0; box-sizing: border-box; height: 100%; display: flex; flex-direction: column;
             background: #080908; border-left: 1px solid var(--pdx-line, #1c1c1c); overflow: hidden; z-index: 25;
+            container-name: pdx-sidebar;
+            container-type: inline-size;
             transition: width .18s ease, margin .18s ease;
         }
         .pdx-sidebar-collapsed .pdx-sidebar { display: none !important; }
 
         .pdx-sidebar-header {
-            display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px;
+            display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px 8px;
             border-bottom: 1px solid rgba(255,255,255,.06); flex: 0 0 auto;
         }
-        .pdx-sidebar-title-wrap { display: flex; align-items: center; gap: 8px; }
+        .pdx-sidebar-title-wrap { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
         .pdx-sidebar-icon svg { width: 18px; height: 18px; color: var(--pdx-green); }
-        .pdx-sidebar-title { font-size: 14.5px; font-weight: 700; color: #fff; }
-        .pdx-sidebar-count { font-size: 11.5px; font-weight: 600; color: var(--pdx-muted); background: rgba(255,255,255,.06); padding: 2px 7px; border-radius: 999px; }
+        .pdx-sidebar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 700; color: #fff; }
+        .pdx-sidebar-count { flex: 0 0 auto; white-space: nowrap; font-size: 11.5px; font-weight: 600; color: var(--pdx-muted); background: rgba(255,255,255,.06); padding: 2px 7px; border-radius: 999px; }
         .pdx-sidebar-collapse-btn { background: transparent; border: 0; color: var(--pdx-muted); cursor: pointer; display: flex; padding: 4px; border-radius: 6px; }
         .pdx-sidebar-collapse-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
         .pdx-sidebar-collapse-btn svg { width: 16px; height: 16px; }
@@ -368,7 +374,7 @@
         .pdx-playlist-dates { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
         .pdx-playlist-dates { min-width: 0; }
         .pdx-playlist-date-row { display: block; min-width: 0; font-size: 12.5px; line-height: 1.3; white-space: nowrap; }
-        .pdx-playlist-date-val { display: block; overflow: visible; white-space: nowrap; color: rgba(255,255,255,.72); font-weight: 500; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+        .pdx-playlist-date-val { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255,255,255,.72); font-weight: 500; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
         .pdx-playlist-now-playing { position: absolute; top: 5px; left: 5px; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #111; display: flex; align-items: center; justify-content: center; }
         .pdx-playlist-now-playing svg { width: 12px; height: 12px; }
 
@@ -387,7 +393,7 @@
         .pdx-playlist-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,.28); border-radius: 4px; }
 
         .pdx-playlist-item {
-            display: flex; align-items: flex-start; gap: 12px; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.02);
+            display: flex; align-items: flex-start; gap: 12px; min-width: 0; box-sizing: border-box; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.02);
             border: 1px solid transparent; cursor: pointer; transition: background .12s, border-color .12s, transform .1s; position: relative;
         }
         .pdx-playlist-item:hover { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.08); transform: translateX(2px); }
@@ -448,11 +454,11 @@
 
         /* Velocidade limpa (sem pill pesado) */
 
-        .pdx-plc-side { position: absolute; top: 50%; transform: translateY(-50%); z-index: 4; width: 46px; height: 46px; border: 0; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .18s; }
+        .pdx-plc-side { position: absolute; top: 50%; transform: translateY(-50%); z-index: 4; width: 46px; height: 46px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .18s; }
         .pdx-plc-sprev { left: 12px; } .pdx-plc-snext { right: 12px; }
         .pdx-pl:hover .pdx-plc-side, .pdx-img-host:hover .pdx-plc-side { opacity: 1; pointer-events: auto; }
         @media (hover:none), (pointer:coarse) { .pdx-plc-side { display: none !important; opacity: 0 !important; pointer-events: none !important; } }
-        .pdx-plc-side:hover { background: rgba(0,0,0,.75); }
+        .pdx-plc-side:hover { background: transparent; }
         .pdx-plc-side svg { width: 26px; height: 26px; }
 
         .pdx-fail { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; color: #fff; background: rgba(0,0,0,.92); font: 14px Inter; }
@@ -496,7 +502,7 @@
                 flex: 0 0 auto !important; width: 100% !important; height: 55vh !important; min-height: 270px !important;
             }
             .pdx-sidebar {
-                width: 100% !important; flex: 1 1 auto !important; height: auto !important; max-height: none !important;
+                width: 100% !important; max-width: none !important; flex: 1 1 auto !important; height: auto !important; max-height: none !important;
                 border-left: none !important; border-top: 1px solid var(--pdx-line) !important;
             }
             .pdx-playlist-list { max-height: 65vh !important; overflow-y: auto !important; }
@@ -515,6 +521,42 @@
             .pdx-vrow-top { width: 100% !important; justify-content: flex-start !important; }
             .pdx-vrow-actions { width: 100% !important; justify-content: space-between !important; overflow-x: auto !important; }
             .pdx-name { max-width: calc(100vw - 120px) !important; }
+        }
+
+        /* Layouts estreitos causados pela sidebar também reorganizam a topbar. */
+        @container pdx-stage (max-width: 640px) {
+            .pdx-vrow { display: grid; grid-template-columns: minmax(0, 1fr); height: auto; min-height: 52px; padding-block: 8px; white-space: normal; }
+            .pdx-vrow-top { width: 100%; }
+            .pdx-vrow > .pdx-spacer { display: none; }
+            .pdx-vrow-actions { width: 100%; flex-wrap: wrap; justify-content: space-between; overflow: visible !important; }
+            .pdx-stats { min-width: 0; flex-wrap: wrap; gap: 4px 10px; }
+        }
+
+        @container pdx-sidebar (max-width: 500px) {
+            .pdx-sidebar-header { gap: 6px; padding: 10px; }
+            .pdx-sidebar-title-wrap { gap: 6px; }
+            .pdx-sidebar-title { font-size: 13px; }
+            .pdx-sidebar-count { padding: 2px 6px; font-size: 10.5px; }
+            .pdx-sidebar-actions { gap: 4px; }
+            .pdx-sidebar-gallery-btn { gap: 5px; padding-inline: 8px; }
+            .pdx-sidebar-search { margin: 8px 10px 4px; }
+            .pdx-sidebar-controls { padding-inline: 10px; }
+            .pdx-sidebar-controls .pdx-sidebar-sort { gap: 5px; }
+            .pdx-sidebar-controls .pdx-sb-chip { height: 26px; padding-inline: 9px; font-size: 11px; }
+            .pdx-playlist-list { gap: 7px; padding: 7px 8px; }
+            .pdx-playlist-item { gap: 9px; padding: 7px; }
+            .pdx-playlist-thumb-wrap { flex: 0 0 min(140px, 34cqi); width: min(140px, 34cqi); height: auto; aspect-ratio: 16 / 9; }
+            .pdx-playlist-info { gap: 3px; }
+            .pdx-playlist-name { font-size: 13px; line-height: 1.3; }
+            .pdx-playlist-date-val { font-size: 11px; }
+            .pdx-playlist-meta { flex-wrap: wrap; font-size: 11px; }
+        }
+
+        @container pdx-sidebar (max-width: 360px) {
+            .pdx-sidebar-header { flex-wrap: wrap; }
+            .pdx-sidebar-title-wrap { flex: 1 1 100%; }
+            .pdx-sidebar-actions { width: 100%; justify-content: flex-end; }
+            .pdx-playlist-thumb-wrap { flex-basis: min(108px, 32cqi); width: min(108px, 32cqi); }
         }
         
         /* Barra de ações do bunkr na galeria e controles da sidebar */

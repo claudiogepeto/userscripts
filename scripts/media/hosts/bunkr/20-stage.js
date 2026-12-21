@@ -183,62 +183,40 @@
         });
         sbSearch.appendChild(sbInput);
 
-        const sbSortBar = el("div", { class: "bunkr-sidebar-sort" });
-        sbSortBar.innerHTML = `
-            <span class="bunkr-sidebar-sort-label">Ordem:</span>
-            <button type="button" class="bunkr-sb-chip is-active" data-pl-sort="default">Padrão</button>
-            <button type="button" class="bunkr-sb-chip" data-pl-sort="upload-date" title="Ordenar por data de envio">
-                <span>Data de Envio</span>
-                <span class="bunkr-sb-dir">⬇</span>
-            </button>
-            <button type="button" class="bunkr-sb-chip" data-pl-sort="title-date" title="Ordenar por data extraída do nome">
-                <span>Data Extraída</span>
-                <span class="bunkr-sb-dir">⬇</span>
-            </button>
-            <button type="button" class="bunkr-sb-chip" data-pl-sort="name">A-Z</button>
-        `;
+        const sbSortBar = el("div", { class: "bunkr-sidebar-sort" },
+            el("span", { class: "bunkr-sidebar-sort-label" }, "Ordem:"));
+        const sbSort = el("select", { class: "bunkr-sort-select", "aria-label": "Ordenar playlist" },
+            el("option", { value: "default" }, "Padrão"),
+            el("option", { value: "upload-date" }, "Data de envio"),
+            el("option", { value: "title-date" }, "Data extraída"),
+            el("option", { value: "name" }, "Nome A–Z"));
+        const sbSortDir = el("select", { class: "bunkr-sort-direction-select", "aria-label": "Direção da ordenação" },
+            el("option", { value: "asc" }, "Crescente"),
+            el("option", { value: "desc" }, "Decrescente"));
+        sbSortBar.append(sbSort, sbSortDir);
         sbSearch.appendChild(sbSortBar);
 
-        const updateSbChips = () => {
-            sbSortBar.querySelectorAll(".bunkr-sb-chip").forEach(c => {
-                const sm = c.dataset.plSort;
-                c.classList.toggle("is-active", sm === plSortMode);
-                if (sm === "upload-date") {
-                    const dirEl = c.querySelector(".bunkr-sb-dir");
-                    if (dirEl) dirEl.textContent = plUploadDateDir === "desc" ? "⬇" : "⬆";
-                } else if (sm === "title-date") {
-                    const dirEl = c.querySelector(".bunkr-sb-dir");
-                    if (dirEl) dirEl.textContent = plTitleDateDir === "desc" ? "⬇" : "⬆";
-                }
-            });
+        const updateSbSort = () => {
+            sbSort.value = plSortMode;
+            const directional = plSortMode === "upload-date" || plSortMode === "title-date";
+            sbSortDir.hidden = !directional;
+            sbSortDir.disabled = !directional;
+            sbSortDir.value = plSortMode === "upload-date" ? plUploadDateDir : plTitleDateDir;
         };
-        updateSbChips();
-
-        sbSortBar.querySelectorAll(".bunkr-sb-chip").forEach(c => {
-            c.addEventListener("click", () => {
-                const sm = c.dataset.plSort;
-                if (sm === "upload-date") {
-                    if (plSortMode === "upload-date") {
-                        plUploadDateDir = plUploadDateDir === "desc" ? "asc" : "desc";
-                    } else {
-                        plSortMode = "upload-date";
-                    }
-                } else if (sm === "title-date") {
-                    if (plSortMode === "title-date") {
-                        plTitleDateDir = plTitleDateDir === "desc" ? "asc" : "desc";
-                    } else {
-                        plSortMode = "title-date";
-                    }
-                } else {
-                    plSortMode = sm;
-                }
-                safeSetStorage("bunkr_pl_sort", plSortMode);
-                safeSetStorage("bunkr_pl_upload_dir", plUploadDateDir);
-                safeSetStorage("bunkr_pl_sort_dir", plTitleDateDir);
-                updateSbChips();
-                if (albumFilesCache) renderPlaylist(sidebarList, albumFilesCache, sbCount);
-                else renderRelatedToPlaylist(sidebarList, sbCount);
-            });
+        updateSbSort();
+        const persistAndRenderSort = () => {
+            safeSetStorage("bunkr_pl_sort", plSortMode);
+            safeSetStorage("bunkr_pl_upload_dir", plUploadDateDir);
+            safeSetStorage("bunkr_pl_sort_dir", plTitleDateDir);
+            updateSbSort();
+            if (albumFilesCache) renderPlaylist(sidebarList, albumFilesCache, sbCount);
+            else renderRelatedToPlaylist(sidebarList, sbCount);
+        };
+        sbSort.addEventListener("change", () => { plSortMode = sbSort.value; persistAndRenderSort(); });
+        sbSortDir.addEventListener("change", () => {
+            if (plSortMode === "upload-date") plUploadDateDir = sbSortDir.value;
+            if (plSortMode === "title-date") plTitleDateDir = sbSortDir.value;
+            persistAndRenderSort();
         });
 
         const sidebarList = el("div", { class: "bunkr-playlist-list" });

@@ -46,7 +46,20 @@
 
         renderPlaylist();
 
-        const grid = document.querySelector(".related-files-grid");
+        const grid = document.querySelector(".related-files-grid, main .grid.gap-4");
         if (grid) { try { new MutationObserver(() => renderPlaylist()).observe(grid, { childList: true }); } catch (e) {} }
+        const folderPath = albumHref();
+        if (folderPath) {
+            const ac = new AbortController();
+            albumLoadPending = true;
+            window.addEventListener("pagehide", () => ac.abort(), { once: true });
+            fetchAlbumPages(folderPath, { signal: ac.signal, persist: true, onPage: (items, page, total, added, limited) => {
+                albumSidebarItems = items;
+                albumSidebarLimited = !!limited;
+                if (page === 1 || page >= total || limited) renderPlaylist();
+            } })
+                .catch(error => { if (error.name !== "AbortError") { albumSidebarItems = null; renderPlaylist(); } })
+                .finally(() => { albumLoadPending = false; });
+        }
         return stage;
     }

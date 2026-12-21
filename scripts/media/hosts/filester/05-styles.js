@@ -57,15 +57,28 @@
         .fl-card-date-lbl { color: rgba(255,255,255,.55); font-weight: 600; font-size: 11.5px; }
         .fl-card-date-val { color: rgba(255,255,255,.9); font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
 
-        html.fl-album .files-list.grid-view { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)) !important; gap: 32px 24px !important; }
-        @media (min-width: 1600px) { html.fl-album .files-list.grid-view { grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)) !important; gap: 36px 28px !important; } }
+        html.fl-album main { max-width: none !important; }
+        html.fl-album .pagination { display: none !important; }
+        html.fl-album .files-list.grid-view { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)) !important; gap: 28px 20px !important; padding: 18px 0 48px !important; box-sizing: border-box !important; width: 100% !important; max-width: none !important; justify-items: stretch !important; align-items: start !important; }
+        @media (min-width: 1600px) { html.fl-album .files-list.grid-view { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)) !important; gap: 32px 24px !important; } }
         @media (max-width: 768px) { html.fl-album .files-list.grid-view { grid-template-columns: 1fr !important; gap: 20px 16px !important; } }
-        html.fl-album .file-item { border-radius: 14px !important; background: transparent !important; }
-        html.fl-album .file-item img { width: 100% !important; aspect-ratio: 16 / 9 !important; object-fit: cover !important; border-radius: 14px !important; }
+        html.fl-album .files-list.grid-view > .file-item { width: 100% !important; min-width: 0 !important; max-width: none !important; box-sizing: border-box !important; border-radius: 12px !important; background: transparent !important; }
+        html.fl-album .file-item img { width: 100% !important; aspect-ratio: 16 / 9 !important; object-fit: cover !important; border-radius: 12px !important; }
 
         html.fl-album .files-list.grid-view.is-full-names .file-name { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; -webkit-line-clamp: unset !important; display: block !important; word-break: break-all; }
         .fl-gallery-actionbar, .fl-gallery-actionbar input, .fl-gallery-actionbar button { font-family: Inter, system-ui, sans-serif; box-sizing: border-box; }
         .fl-gallery-actionbar { margin: 12px 0 16px; }
+        .fl-gallery-pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 8px 0 12px; color: rgba(255,255,255,.7); font: 13px Inter, system-ui, sans-serif; }
+        .fl-gallery-page-button { min-height: 38px; padding: 0 13px; border: 1px solid rgba(255,255,255,.1); border-radius: 9px; background: #1c202b; color: #65e4d2; font: 600 13px Inter, system-ui, sans-serif; cursor: pointer; }
+        .fl-gallery-page-button:disabled { opacity: .45; cursor: not-allowed; }
+        .fl-gallery-page-button:focus-visible, .fl-gallery-page-input:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
+        .fl-gallery-page-input { width: 68px; height: 38px; padding: 0 8px; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; background: #11141c; color: #fff; text-align: center; font: 600 13px Inter, system-ui, sans-serif; }
+        .fl-gallery-page-total { min-width: 34px; font-variant-numeric: tabular-nums; }
+        @media (max-width: 520px) { .fl-gallery-pager { justify-content: center; gap: 6px; } .fl-gallery-page-button { padding: 0 10px; } }
+        .fl-gallery-load-status { display: block; width: 100%; min-height: 24px; padding: 10px; border: 0; background: transparent; text-align: center; color: rgba(255,255,255,.58); font: 12px Inter, system-ui, sans-serif; cursor: default; }
+        .fl-gallery-load-status:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
+        .fl-gallery-load-status.is-retry { cursor: pointer; }
+        .fl-gallery-load-status.is-searching { cursor: pointer; }
         /* Toast */
         .fl-toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(12px); z-index: 100001; padding: 10px 18px; border-radius: 20px; background: #14161a; border: 1px solid ${ACCENT}66; color: #fff; font: 13px Inter, system-ui, sans-serif; box-shadow: 0 6px 22px rgba(0,0,0,.6); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
         .fl-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }

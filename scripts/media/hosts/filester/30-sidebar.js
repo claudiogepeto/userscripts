@@ -1,5 +1,8 @@
     /* ===================== SIDEBAR PLAYLIST (Estilo YouTube AMOLED) ===================== */
     let stSidebarEl = null;
+    let albumSidebarItems = null;
+    let albumSidebarLimited = false;
+    let playlistRendered = false;
     let isSidebarCollapsed = !!prefs.sidebarCollapsed;
 
     function toggleSidebar(forceState) {
@@ -25,11 +28,11 @@
     function parseSidebarItems() {
         const stage = document.querySelector(".fl-stage");
         const cur = stage && stage._cur;
-        const grid = document.querySelector(".related-files-grid");
-        const related = grid ? Array.from(grid.querySelectorAll(":scope > .related-file-item, :scope > a.related-file-item")) : [];
+        const grid = document.querySelector(".related-files-grid, main .grid.gap-4");
+        const related = grid ? Array.from(grid.querySelectorAll(":scope > .related-file-item, :scope > a.related-file-item, :scope > a.group[href^='/d/']")) : [];
 
         const items = [];
-        if (cur) {
+        if (cur && !albumSidebarItems) {
             items.push({
                 name: cur.name,
                 href: cur.href,
@@ -38,8 +41,20 @@
                 kind: cur.kind || (cur.isVid ? "video" : "image")
             });
         }
-        related.forEach(it => {
-            const href = it.getAttribute("href") || "#";
+        if (albumSidebarItems) albumSidebarItems.forEach(it => {
+            const slug = it.slug || itemSlug(it);
+            if (!slug) return;
+            const href = "/d/" + slug;
+            const img = it.querySelector?.("img");
+            const name = (it.name || it.dataset?.name || it.querySelector?.(".file-name")?.textContent || img?.alt || "").trim();
+            if (!name) return;
+            let isCurrent = false;
+            try { isCurrent = !!cur && new URL(cur.href, location.origin).pathname === href; } catch {}
+            items.push({ name, href, thumb: it.thumb || img?.getAttribute("data-src") || img?.getAttribute("src") || "", isCurrent, kind: getMediaKind(name) });
+        });
+        else related.forEach(it => {
+            const link = it.matches("a[href]") ? it : it.querySelector("a[href]");
+            const href = link?.getAttribute("href") || "#";
             const img = it.querySelector("img");
             const nameEl = it.querySelector(".related-file-name");
             const name = (nameEl ? nameEl.textContent : (img ? img.getAttribute("alt") : "") || "").trim();
@@ -60,6 +75,7 @@
         if (!stSidebarEl) return;
         const listEl = stSidebarEl.querySelector(".fl-playlist-list");
         if (!listEl) return;
+        const previousScrollTop = listEl.scrollTop;
         listEl.textContent = "";
 
         const allItems = parseSidebarItems();
@@ -83,7 +99,7 @@
         filtered = mediaSortItems(filtered, sidebarSortMode(), prefs.sidebarSortDir || "desc", { name: it => it.name });
 
         const countEl = stSidebarEl.querySelector(".fl-sidebar-count");
-        if (countEl) countEl.textContent = `${filtered.length} arquivos`;
+        if (countEl) countEl.textContent = `${filtered.length} arquivos${albumSidebarLimited ? " (limite: 100 páginas)" : ""}`;
 
         const tabs = stSidebarEl._tabs;
         if (tabs) tabs.update({
@@ -95,6 +111,8 @@
 
         if (!filtered.length) {
             listEl.innerHTML = `<div class="fl-playlist-empty">Nenhum item encontrado.</div>`;
+            listEl.scrollTop = previousScrollTop;
+            playlistRendered = true;
             return;
         }
 
@@ -164,13 +182,18 @@
             listEl.appendChild(card);
         });
 
-        // Scroll auto para o item atual
-        setTimeout(() => {
-            const curItem = listEl.querySelector(".is-current");
-            if (curItem) {
-                try { curItem.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch { curItem.scrollIntoView(); }
-            }
-        }, 50);
+        listEl.scrollTop = previousScrollTop;
+        if (!playlistRendered) {
+            playlistRendered = true;
+            // Na entrada da página, leva a sidebar ao arquivo aberto; atualizações posteriores
+            // mantêm a posição que o usuário escolheu durante a rolagem.
+            setTimeout(() => {
+                const curItem = listEl.querySelector(".is-current");
+                if (curItem) {
+                    try { curItem.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch { curItem.scrollIntoView(); }
+                }
+            }, 50);
+        }
     }
 
     // Modo salvo de versões antigas ("az") vira o A-Z das fichas do bunkr.

@@ -14,7 +14,7 @@
 //  output carries a GENERATED marker with a hash of its own content; if the
 //  file on disk no longer matches its hash it was edited by hand, and the
 //  build stops instead of overwriting that edit.
-//  Usage: node scripts/media/build.js
+//  Usage: node scripts/media/build.js [host]
 // =============================================================================
 const fs = require('fs');
 const path = require('path');
@@ -84,6 +84,7 @@ const MANIFEST = {
         'core/position.js',
         'core/stage.js',
         '10-helpers.js',
+        '20-collection.js',
         '15-dates.js',
         '25-cdn.js',
         '30-sidebar.js',
@@ -218,8 +219,9 @@ for (const [host, entries] of Object.entries(MANIFEST)) {
         const handEdited = parsed ? sha(parsed.body) !== parsed.hash : cur !== body;
         if (handEdited) edited.push('scripts/' + host + '.user.js');
     }
-    outputs[file] = { host, out: withMarker(host, body), parts: entries.length };
+    if (!process.argv[2] || process.argv[2] === host) outputs[file] = { host, out: withMarker(host, body), parts: entries.length };
 }
+if (process.argv[2] && !MANIFEST[process.argv[2]]) fail('host desconhecido: ' + process.argv[2]);
 if (edited.length) {
     fail('arquivo gerado editado à mão (o hash do marcador GENERATED não confere):\n  ' + edited.join('\n  ') +
         '\n  Leve a mudança para scripts/media/ e apague o arquivo gerado, ou descarte-a com git checkout.');

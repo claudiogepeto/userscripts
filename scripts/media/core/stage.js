@@ -1,34 +1,58 @@
     /* ===================== CORE: STAGE, SIDEBAR E ACTION BAR DO BUNKR (scripts/media/core/stage.js) ===================== */
-    // Fichas de ordenação (as do bunkr). spec = { kind: "sidebar" | "bar", label, chips: [{ key, label, dir, title }],
-    // mode, dirs: { key: "desc"|"asc" }, onChange(mode, dir) }. Ficha com dir alterna ⬇/⬆ ao clicar de novo.
+    // Controles de ordenação. spec = { kind: "sidebar" | "bar", label, chips: [{ key, label, dir, title }],
+    // mode, dirs: { key: "desc"|"asc" }, onChange(mode, dir) }.
     // Hosts sem data de envio simplesmente não passam a ficha "upload".
+    function mediaBindSelectFocus(select) {
+        select.addEventListener("pointerdown", () => { select.dataset.pointerFocused = "true"; });
+        select.addEventListener("keydown", event => {
+            if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) delete select.dataset.pointerFocused;
+        });
+        select.addEventListener("blur", () => { delete select.dataset.pointerFocused; });
+        return select;
+    }
+
     function mediaSortChips(spec) {
         const P = MEDIA_PREFIX, side = spec.kind === "sidebar";
         const wrap = el("div", { class: side ? `${P}-sidebar-sort` : `${P}-actionbar-chips` });
         wrap.append(el("span", { class: side ? `${P}-sidebar-sort-label` : `${P}-actionbar-label` }, spec.label || (side ? "Ordem:" : "Ordenar:")));
         const state = { mode: spec.mode || "default", dirs: Object.assign({}, spec.dirs || {}) };
-        const btns = spec.chips.map(c => {
-            const b = el("button", { type: "button", class: side ? `${P}-sb-chip` : `${P}-chip`, title: c.title || c.label });
-            b.dataset.sort = c.key;
-            if (!side && c.icon) b.insertAdjacentHTML("beforeend", c.icon);
-            b.append(el("span", null, c.label));
-            if (c.dir) b.append(el("span", { class: side ? `${P}-sb-dir` : `${P}-sort-direction` }, ""));
-            b.addEventListener("click", () => {
-                if (c.dir && state.mode === c.key) state.dirs[c.key] = state.dirs[c.key] === "asc" ? "desc" : "asc";
-                state.mode = c.key;
-                if (c.dir && !state.dirs[c.key]) state.dirs[c.key] = c.key === "name" ? "asc" : "desc";
-                sync();
-                spec.onChange(state.mode, state.dirs[state.mode] || "asc", state);
-            });
-            return b;
+        const mode = el("select", { class: `${P}-sort-select`, "aria-label": spec.label || "Critério de ordenação" });
+        mediaBindSelectFocus(mode);
+        spec.chips.forEach(c => mode.append(el("option", { value: c.key, title: c.title || c.label }, c.label)));
+        mode.value = state.mode;
+        wrap.append(mode);
+        const directional = spec.chips.some(c => c.dir);
+        let direction = null;
+        if (directional) {
+            direction = el("select", { class: `${P}-sort-direction-select`, "aria-label": "Direção da ordenação" },
+                el("option", { value: "asc" }, "Crescente"),
+                el("option", { value: "desc" }, "Decrescente")
+            );
+            mediaBindSelectFocus(direction);
+            wrap.append(direction);
+        }
+        const currentChip = () => spec.chips.find(c => c.key === state.mode);
+        const sync = () => {
+            mode.value = state.mode;
+            if (direction) {
+                const isDirectional = !!(currentChip() && currentChip().dir);
+                direction.disabled = !isDirectional;
+                direction.hidden = !isDirectional;
+                if (isDirectional && !state.dirs[state.mode]) state.dirs[state.mode] = state.mode === "name" ? "asc" : "desc";
+                direction.value = state.dirs[state.mode] || "desc";
+            }
+        };
+        mode.addEventListener("change", () => {
+            state.mode = mode.value;
+            sync();
+            spec.onChange(state.mode, state.dirs[state.mode] || "asc", state);
         });
-        const sync = () => btns.forEach(b => {
-            const k = b.dataset.sort;
-            b.classList.toggle("is-active", k === state.mode);
-            const d = b.querySelector(side ? `.${P}-sb-dir` : `.${P}-sort-direction`);
-            if (d) d.textContent = (state.dirs[k] || "desc") === "desc" ? "⬇" : "⬆";
+        if (direction) direction.addEventListener("change", () => {
+            const c = currentChip();
+            if (!c || !c.dir) return;
+            state.dirs[state.mode] = direction.value;
+            spec.onChange(state.mode, state.dirs[state.mode], state);
         });
-        wrap.append(...btns);
         sync();
         wrap._state = state;
         return wrap;
@@ -129,25 +153,27 @@
         return { stage, main, mid, sidebar, list, count, input, gallery: gal };
     }
 
-    // Abas de tipo (Todos/Vídeos/Fotos/Textos) no mesmo visual das fichas; aba sem itens some.
+    // Filtro de tipo (Todos/Vídeos/Fotos/Textos); opção sem itens some.
     // spec = { active, onChange(key) }. Devolve o elemento; .update(counts) atualiza números e visibilidade.
     function mediaTypeTabs(spec) {
         const P = MEDIA_PREFIX;
         const wrap = el("div", { class: `${P}-sidebar-sort ${P}-sidebar-tabs` });
-        wrap.append(el("span", { class: `${P}-sidebar-sort-label` }, "Tipo:"));
         const defs = [["all", "Todos"], ["video", "Vídeos"], ["image", "Fotos"], ["text", "Textos"]];
         let active = spec.active || "all";
-        const btns = defs.map(([key, label]) => {
-            const b = el("button", { type: "button", class: `${P}-sb-chip` + (key === active ? " is-active" : "") }, el("span", null, label), el("span", { class: `${P}-sb-dir` }, ""));
-            b.dataset.tab = key;
-            b.addEventListener("click", () => { active = key; btns.forEach(x => x.classList.toggle("is-active", x === b)); spec.onChange(key); });
-            return b;
+        const select = el("select", { class: `${P}-type-select`, "aria-label": "Filtrar por tipo" });
+        mediaBindSelectFocus(select);
+        const options = defs.map(([key, label]) => {
+            const option = el("option", { value: key }, label);
+            select.append(option);
+            return { key, label, option };
         });
-        wrap.append(...btns);
-        wrap.update = counts => btns.forEach(b => {
-            const n = counts[b.dataset.tab] || 0;
-            b.lastChild.textContent = String(n);
-            b.style.display = b.dataset.tab !== "all" && !n ? "none" : "";
+        select.value = active;
+        select.addEventListener("change", () => { active = select.value; spec.onChange(active); });
+        wrap.append(select);
+        wrap.update = counts => options.forEach(({ key, label, option }) => {
+            const n = counts[key] || 0;
+            option.textContent = `${label} (${n})`;
+            option.hidden = key !== "all" && !n;
         });
         return wrap;
     }

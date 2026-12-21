@@ -13,12 +13,16 @@
         /* Big Play central */
         .${P}-plc-flash { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .2s ease; }
         .${P}-pl:not(.is-playing):not(.is-buffering) .${P}-plc-flash { opacity: 1; }
-        .${P}-plc-play { width: 68px; height: 68px; border: 1px solid rgba(255,255,255,.18); border-radius: 50%; cursor: pointer; padding: 0; background: rgba(14,16,22,.75); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 30px rgba(0,0,0,.5); transition: transform .14s cubic-bezier(0.4, 0, 0.2, 1), background .14s ease, border-color .14s ease; pointer-events: none; }
-        .${P}-plc-play svg { width: 28px; height: 28px; margin-left: 3px; fill: currentColor; }
+        .${P}-plc-play { width: 68px; height: 68px; border: 0; border-radius: 0; cursor: pointer; padding: 0; background: transparent; color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: none; transition: transform .14s cubic-bezier(0.4, 0, 0.2, 1), color .14s ease; pointer-events: none; }
+        .${P}-pl button.${P}-plc-play, .${P}-pl button.${P}-plc-act { -webkit-appearance: none !important; appearance: none !important; border: 0 !important; border-radius: 0 !important; outline: 0; background: transparent !important; background-image: none !important; box-shadow: none !important; }
+        .${P}-pl button.${P}-plc-play::before, .${P}-pl button.${P}-plc-play::after, .${P}-pl button.${P}-plc-act::before, .${P}-pl button.${P}-plc-act::after { content: none !important; display: none !important; }
+        .${P}-pl button.${P}-plc-play:focus-visible, .${P}-pl button.${P}-plc-act:focus-visible { outline: 2px solid var(--${P}-accent, ${t.accent}) !important; outline-offset: 2px; }
+        .${P}-plc-play svg { width: 42px; height: 42px; margin-left: 3px; fill: currentColor; filter: none !important; }
         .${P}-pl:not(.is-playing) .${P}-plc-play { pointer-events: auto; }
-        .${P}-plc-play:hover { transform: scale(1.1); background: rgba(22,24,34,.9); border-color: var(--${P}-accent, ${t.accent}); }
+        .${P}-plc-play:hover { transform: scale(1.1); color: var(--${P}-accent, ${t.accent}); }
         .${P}-plc-play:active { transform: scale(.95); }
-        @media (max-width: 600px) { .${P}-plc-play { width: 54px; height: 54px; } .${P}-plc-play svg { width: 22px; height: 22px; } }
+        .${P}-plc-play:focus-visible { outline: 2px solid var(--${P}-accent, ${t.accent}); outline-offset: 3px; }
+        @media (max-width: 600px) { .${P}-plc-play { width: 54px; height: 54px; } .${P}-plc-play svg { width: 34px; height: 34px; } }
 
         /* Barra inferior de controles */
         .${P}-plc-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; padding: 0 14px 10px; background: linear-gradient(to top, rgba(0,0,0,.88) 0%, rgba(0,0,0,.45) 55%, transparent 100%); opacity: 0; pointer-events: none; transition: opacity .2s cubic-bezier(0.4, 0, 0.2, 1); display: flex; flex-direction: column; gap: 4px; }
@@ -44,19 +48,20 @@
         .${P}-plc-left, .${P}-plc-right { display: flex; align-items: center; gap: 3px; }
 
         /* Botões de controle universais */
-        .${P}-plc-act { position: relative; width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer; padding: 0; background: transparent; color: rgba(255,255,255,.9); display: flex; align-items: center; justify-content: center; transition: background .12s, color .12s, transform .1s, opacity .12s; flex: 0 0 auto; }
-        .${P}-plc-act:hover { background: rgba(255,255,255,.12); color: #fff; }
+        .${P}-plc-act { position: relative; width: 36px; height: 36px; border: 0; border-radius: 0; cursor: pointer; padding: 0; background: transparent; color: rgba(255,255,255,.9); display: flex; align-items: center; justify-content: center; transition: color .12s, transform .1s, opacity .12s; flex: 0 0 auto; }
+        .${P}-plc-act:hover { background: transparent; color: #fff; }
         .${P}-plc-act:active { transform: scale(.9); }
-        .${P}-plc-act.is-active { color: var(--${P}-accent, ${t.accent}); background: rgba(${t.accentRgb},.18); }
+        .${P}-plc-act.is-active { color: var(--${P}-accent, ${t.accent}); background: transparent; }
+        .${P}-plc-act:focus-visible { outline: 2px solid var(--${P}-accent, ${t.accent}); outline-offset: 2px; }
         .${P}-plc-act.is-disabled { opacity: .35 !important; pointer-events: none !important; }
-        .${P}-plc-act svg { width: 20px; height: 20px; display: block; filter: drop-shadow(0 0 1px rgba(0,0,0,.4)); }
+        .${P}-plc-act svg { width: 20px; height: 20px; display: block; filter: none !important; }
 
         /* Play/pause na barra */
         .${P}-plc-barplay { width: 38px; height: 38px; }
         .${P}-plc-barplay svg { width: 22px; height: 22px; fill: currentColor; }
 
         /* Pular 5s (arcos arredondados quase completos) */
-        .${P}-plc-skip { position: relative; width: 36px; height: 36px; border-radius: 50%; }
+        .${P}-plc-skip { position: relative; width: 36px; height: 36px; border-radius: 0; }
         .${P}-plc-skip svg { width: 22px; height: 22px; display: block; }
         .${P}-plc-skip .${P}-plc-skipn { position: absolute; left: 0; right: 0; top: 51%; transform: translateY(-50%); text-align: center; font: 800 8.5px/1 Inter, system-ui, sans-serif; color: currentColor; pointer-events: none; }
 
@@ -77,10 +82,10 @@
         @keyframes ${P}-spin { to { transform: rotate(360deg); } }
 
         /* Switch moderno de Autoplay com label */
-        .${P}-plc-autoplay { width: auto; height: 30px; padding: 0 8px 0 10px; border-radius: 15px; gap: 8px; font: 600 12px/1 Inter, system-ui, sans-serif; color: rgba(255,255,255,.8); background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); transition: background .12s, border-color .12s, color .12s; }
-        .${P}-plc-autoplay:hover { background: rgba(255,255,255,.12); color: #fff; }
-        .${P}-plc-autoplay.is-active { background: rgba(${t.accentRgb},.14); border-color: rgba(${t.accentRgb},.35); color: #fff; }
-        .${P}-plc-ap-label { font-size: 11.5px; font-weight: 600; letter-spacing: -0.01em; user-select: none; }
+        .${P}-plc-autoplay { width: auto; min-width: 36px; height: 36px; padding: 0 6px; border: 0; border-radius: 0; background: transparent; gap: 6px; }
+        .${P}-plc-autoplay:hover, .${P}-plc-autoplay.is-active { background: transparent; color: var(--${P}-accent, ${t.accent}); }
+        .${P}-plc-autoplay svg, .${P}-plc-speed svg { width: 20px; height: 20px; display: block; }
+        .${P}-plc-ap-label { display: inline; color: inherit; font: 600 11px/1 Inter, system-ui, sans-serif; white-space: nowrap; }
         .${P}-plc-ap-pill { position: relative; width: 28px; height: 16px; border-radius: 9px; background: rgba(255,255,255,.24); transition: background .18s ease; display: block; flex: 0 0 28px; }
         .${P}-plc-ap-knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .18s cubic-bezier(0.4, 0, 0.2, 1), background .18s ease; box-shadow: 0 1px 3px rgba(0,0,0,.4); display: block; }
         .${P}-plc-autoplay.is-active .${P}-plc-ap-pill { background: var(--${P}-accent, ${t.accent}); }
@@ -88,7 +93,7 @@
 
         /* Seletor de Velocidade moderno (texto limpo + popup) */
         .${P}-plc-speedwrap { position: relative; display: flex; align-items: center; }
-        .${P}-plc-speed { width: auto; height: 38px; padding: 0 6px; border: 0; background: transparent; color: rgba(255,255,255,.9); font: 700 15px/1 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; transition: color .12s, transform .1s; display: inline-flex; align-items: center; justify-content: center; }
+        .${P}-plc-speed { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 0; background: transparent; color: rgba(255,255,255,.9); cursor: pointer; transition: color .12s, transform .1s; display: inline-flex; align-items: center; justify-content: center; }
         .${P}-plc-speed:hover { background: transparent; color: #fff; transform: scale(1.08); }
         .${P}-plc-speedmenu { position: absolute; bottom: calc(100% + 10px); right: 0; z-index: 10; display: none; flex-direction: column; padding: 6px; min-width: 140px; max-height: 280px; overflow-y: auto; background: rgba(16,18,25,.96); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.14); border-radius: 12px; box-shadow: 0 16px 36px rgba(0,0,0,.65); scrollbar-width: thin; }
         .${P}-plc-speedmenu.open { display: flex; animation: ${P}-fadein .15s ease; }
@@ -373,7 +378,7 @@
                 border-top: 1px solid rgba(255,255,255,.08) !important;
                 gap: 3px !important;
             }
-            .${P}-plc-act:not(.${P}-plc-autoplay):not(.${P}-plc-speed) {
+            .${P}-plc-act:not(.${P}-plc-speed) {
                 width: 40px !important;
                 min-width: 40px !important;
                 height: 40px !important;
@@ -389,42 +394,19 @@
                 width: 17px !important;
                 height: 17px !important;
             }
-            .${P}-plc-autoplay {
+            .${P}-plc-act.${P}-plc-autoplay {
                 width: auto !important;
-                min-width: 86px !important;
-                flex: 0 0 auto !important;
+                min-width: 40px !important;
+                flex: 0 1 auto !important;
                 margin-right: auto !important;
                 min-height: 40px !important;
-                padding: 0 8px 0 10px !important;
-                gap: 6px !important;
-                white-space: nowrap !important;
+                padding: 0 6px !important;
             }
             .${P}-plc-speed {
                 min-width: 40px !important;
                 height: 40px !important;
             }
-            .${P}-plc-ap-label {
-                font-size: 11px !important;
-                white-space: nowrap !important;
-            }
-            .${P}-plc-ap-pill {
-                width: 24px !important;
-                height: 14px !important;
-                flex: 0 0 24px !important;
-            }
-            .${P}-plc-ap-knob {
-                width: 10px !important;
-                height: 10px !important;
-            }
-            .${P}-plc-autoplay.is-active .${P}-plc-ap-knob {
-                transform: translateX(10px) !important;
-            }
-            .${P}-plc-speed {
-                width: auto !important;
-                height: 30px !important;
-                font-size: 13.5px !important;
-                padding: 0 3px !important;
-            }
+            .${P}-plc-speed { width: 40px !important; min-width: 40px !important; height: 40px !important; padding: 0 !important; }
 
 `;
         const mobileB = `            /* 5. Próximos vídeos (Sidebar de Playlist) aparecem abaixo do player */
@@ -546,6 +528,13 @@
         .${P}-sb-chip:hover { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.18); }
         .${P}-sb-chip.is-active { background: var(--${P}-accent, ${t.accent}); border-color: var(--${P}-accent, ${t.accent}); color: ${t.onAccent}; font-weight: 700; box-shadow: 0 2px 8px rgba(${t.accentRgb},.3); }
         .${P}-sb-dir { font-size: 10px; }
+        .${P}-sort-select, .${P}-sort-direction-select, .${P}-type-select { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; height: 34px; padding: 0 32px 0 12px; border: 1px solid rgba(255,255,255,.16) !important; border-radius: 10px !important; background-color: #16181d !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b8bec8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 11px center !important; color: rgba(255,255,255,.9); font: 600 12px/1.2 Inter, system-ui, sans-serif; box-shadow: none !important; }
+        .${P}-sidebar-sort .${P}-sort-select, .${P}-sidebar-sort .${P}-sort-direction-select, .${P}-sidebar-sort .${P}-type-select { flex: 1 1 110px; width: 100%; height: 32px; }
+        .${P}-sort-select:focus-visible, .${P}-sort-direction-select:focus-visible, .${P}-type-select:focus-visible { outline: 2px solid var(--${P}-accent, ${t.accent}); outline-offset: 2px; }
+        .${P}-sort-select[data-pointer-focused]:focus-visible, .${P}-sort-direction-select[data-pointer-focused]:focus-visible, .${P}-type-select[data-pointer-focused]:focus-visible { outline: none !important; }
+        .${P}-sort-select:focus:not(:focus-visible), .${P}-sort-direction-select:focus:not(:focus-visible), .${P}-type-select:focus:not(:focus-visible) { outline: none; }
+        .${P}-sort-select:disabled, .${P}-sort-direction-select:disabled, .${P}-type-select:disabled { opacity: .65; }
+        .${P}-sort-select option, .${P}-sort-direction-select option, .${P}-type-select option { background: #16181d; color: #fff; }
 `,
             dates: `        /* Datas em texto simples nos itens da playlist da sidebar (sem badge, sem ícones) */
         .${P}-playlist-dates { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; }

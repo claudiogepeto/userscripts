@@ -523,28 +523,20 @@
             // 2. Divisor
             const div1 = el("div", { class: "bunkr-actionbar-divider" });
 
-            // 3. Chips de Ordenação estilo YouTube (rounded-full)
+            // 3. Ordenação em selects para reduzir o espaço ocupado pela barra.
             const chipsWrap = el("div", { class: "bunkr-actionbar-chips" });
             chipsWrap.innerHTML = `
-                <span class="bunkr-actionbar-label">Ordenar:</span>
-                <button type="button" class="bunkr-chip is-active" data-sort="upload-date" id="bunkrChipUploadDate" title="Ordenar por data de envio">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    <span>Data de Envio</span>
-                    <span class="bunkr-sort-direction" id="bunkrUploadDateDir">⬇</span>
-                </button>
-                <button type="button" class="bunkr-chip" data-sort="title-date" id="bunkrChipTitleDate" title="Ordenar por data extraída do nome do arquivo">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    <span>Data Extraída</span>
-                    <span class="bunkr-sort-direction" id="bunkrTitleDateDir">⬇</span>
-                </button>
-                <button type="button" class="bunkr-chip" data-sort="name" id="bunkrChipName" title="Ordenar por nome alfabético">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="8" y2="18"/></svg>
-                    <span>A-Z</span>
-                </button>
-                <button type="button" class="bunkr-chip" data-sort="size" id="bunkrChipSize" title="Ordenar por tamanho de arquivo">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-                    <span>Tamanho</span>
-                </button>
+                <label class="bunkr-actionbar-label" for="bunkrGallerySort">Ordenar:</label>
+                <select class="bunkr-sort-select" id="bunkrGallerySort" aria-label="Critério de ordenação">
+                    <option value="upload-date">Data de envio</option>
+                    <option value="title-date">Data extraída</option>
+                    <option value="name">Nome A–Z</option>
+                    <option value="size">Tamanho</option>
+                </select>
+                <select class="bunkr-sort-direction-select" id="bunkrGallerySortDirection" aria-label="Direção da ordenação">
+                    <option value="asc">Crescente</option>
+                    <option value="desc">Decrescente</option>
+                </select>
             `;
 
             // 4. Divisor
@@ -615,52 +607,39 @@
                 searchWrap.classList.add("has-text");
             }
 
-            // Sincroniza chips de ordenação
+            // Sincroniza os selects de ordenação
             let uploadDateDir = "desc";
             let titleDateSortDir = "desc";
-            const chips = bar.querySelectorAll(".bunkr-chip");
-            chips.forEach(chip => {
-                chip.addEventListener("click", () => {
-                    const st = chip.dataset.sort;
-                    if (st === "upload-date") {
-                        if (chip.classList.contains("is-active")) {
-                            uploadDateDir = uploadDateDir === "desc" ? "asc" : "desc";
-                        }
-                        const dirEl = chip.querySelector("#bunkrUploadDateDir");
-                        if (dirEl) dirEl.textContent = uploadDateDir === "desc" ? "⬇" : "⬆";
-                        chips.forEach(c => c.classList.remove("is-active"));
-                        chip.classList.add("is-active");
-                        sortGalleryByUploadDate(uploadDateDir);
-                        return;
-                    }
-
-                    if (st === "title-date") {
-                        if (chip.classList.contains("is-active")) {
-                            titleDateSortDir = titleDateSortDir === "desc" ? "asc" : "desc";
-                        }
-                        const dirEl = chip.querySelector("#bunkrTitleDateDir");
-                        if (dirEl) dirEl.textContent = titleDateSortDir === "desc" ? "⬇" : "⬆";
-                        chips.forEach(c => c.classList.remove("is-active"));
-                        chip.classList.add("is-active");
-                        sortGalleryByTitleDate(titleDateSortDir);
-                        return;
-                    }
-
-                    chips.forEach(c => c.classList.remove("is-active"));
-                    chip.classList.add("is-active");
-                    if (st === "name") {
-                        sortGalleryByName("asc");
-                        document.querySelector(".btnName")?.click();
-                    } else if (st === "size") {
-                        document.querySelector(".btnSize")?.click();
-                    }
-                    setTimeout(() => {
-                        enhanceCards();
-                        if (isGroupByType) groupGalleryByType(true);
-                        updateCount();
-                    }, 200);
-                });
+            const sortSelect = bar.querySelector("#bunkrGallerySort");
+            const sortDirection = bar.querySelector("#bunkrGallerySortDirection");
+            const syncSortControls = () => {
+                const directional = sortSelect.value === "upload-date" || sortSelect.value === "title-date";
+                sortDirection.hidden = !directional;
+                sortDirection.disabled = !directional;
+                sortDirection.value = sortSelect.value === "upload-date" ? uploadDateDir : titleDateSortDir;
+            };
+            const applyGallerySort = () => {
+                const mode = sortSelect.value;
+                syncSortControls();
+                if (mode === "upload-date") { sortGalleryByUploadDate(uploadDateDir); return; }
+                if (mode === "title-date") { sortGalleryByTitleDate(titleDateSortDir); return; }
+                if (mode === "name") {
+                    sortGalleryByName("asc");
+                    document.querySelector(".btnName")?.click();
+                } else if (mode === "size") document.querySelector(".btnSize")?.click();
+                setTimeout(() => {
+                    enhanceCards();
+                    if (isGroupByType) groupGalleryByType(true);
+                    updateCount();
+                }, 200);
+            };
+            sortSelect.addEventListener("change", applyGallerySort);
+            sortDirection.addEventListener("change", () => {
+                if (sortSelect.value === "upload-date") uploadDateDir = sortDirection.value;
+                if (sortSelect.value === "title-date") titleDateSortDir = sortDirection.value;
+                applyGallerySort();
             });
+            syncSortControls();
 
             // Sincroniza toggle de agrupamento por tipo
             const btnGroupToggle = bar.querySelector("#bunkrToggleGroup");
